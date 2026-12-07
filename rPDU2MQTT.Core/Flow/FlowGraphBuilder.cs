@@ -3,21 +3,12 @@ using rPDU2MQTT.Models.PDU;
 
 namespace rPDU2MQTT.Core.Flow;
 
-/// <summary>
-/// Builds a <see cref="FlowGraph"/> from a PDU snapshot, merged with the optional user-defined
-/// hierarchy (<see cref="EnergyFlowConfig"/>, #129). The base flow is auto-derived PDU → outlet,
-/// weighted by a per-outlet measurement (default <c>realpower</c>); custom upstream nodes/parents
-/// (breakers, transfer switch, "Total") are layered on top, and every link value aggregates up from the
-/// leaf (outlet) measurements.
-/// </summary>
+/// <summary>Builds a <see cref="FlowGraph"/> from a PDU snapshot, merged with the optional user-defined hierarchy (<see cref="EnergyFlowConfig"/>, #129).</summary>
 public static class FlowGraphBuilder
 {
     public const string DefaultMetric = "realpower";
 
-    /// <summary>
-    /// Where a group's anchor node feeds a target and its members feed that same target, re-point the
-    /// members at the anchor so the chain reads members → anchor → target.
-    /// </summary>
+    /// <summary>Where a group's anchor node feeds a target and its members feed that same target, re-point the members at the anchor so the chain reads members → anchor → target.</summary>
     public static IReadOnlyList<EnergyFlowLink> NestGroupMembers(EnergyFlowConfig flow)
     {
         if (flow.Groups.Count == 0 || flow.Links.Count == 0) return flow.Links;
@@ -123,9 +114,7 @@ public static class FlowGraphBuilder
                 var m = outlet.Measurements.FirstOrDefault(x => string.Equals(x.Type, metric, StringComparison.OrdinalIgnoreCase));
 
                 double value;
-                // An exclusive source answers for every node or not at all: the snapshot is what the device
-                // reads NOW, and dropping it into a view of an hour ago is how a past instant ends up half
-                // then and half now with nothing marking which is which.
+                // An exclusive source answers for every node or not at all.
                 if (live is { Exclusive: true })
                 {
                     if (!live.TryGetValue(outletId, metric, out var stored)) continue;
@@ -145,11 +134,7 @@ public static class FlowGraphBuilder
                 }
                 else continue;
 
-                // A switched-off outlet reads 0, and that is a fact about it — the outlet is there and it
-                // is drawing nothing. Dropping it made its series vanish from every export, so a consumer
-                // could not tell "switched off" from "stopped reporting", and an energy dashboard saw a gap
-                // where it should have seen a flat zero. A negative reading is a different matter (see
-                // NegativeReading below); it cannot flow forwards, so it is still not a leaf.
+                // A switched-off outlet reads 0.
                 if (value < 0) continue;
 
                 label[outletId] = outlet.Entity_DisplayName; kind[outletId] = "outlet"; leaf[outletId] = value;
@@ -164,9 +149,7 @@ public static class FlowGraphBuilder
                     AddEdge(pduId, outletId);
             }
 
-            // The PDU's own meter, for an instantaneous metric: the outlets' rounded readings and the unit's own
-            // draw fall short of it, and that shortfall is what the PDU feeds beyond its outlets. Counters stay
-            // the outlets' roll-up — the unit's lifetime counter does not share their epoch.
+            // The PDU's own meter, for an instantaneous metric.
             if (live is not { Exclusive: true } && label.ContainsKey(pduId) && FlowUnits.Epoch(metric) == "instant"
                 && RootMeasurement(device, metric) is { } own && own >= 0)
                 leaf[pduId] = own;
@@ -192,14 +175,11 @@ public static class FlowGraphBuilder
                     leaf[n.Id] = Math.Max(0, liveValue);
                 }
                 // The static Value is a power figure (watts) — the field is offered and labelled as one.
-                // Applying it to every graph published a 5000 W node as 5000 kWh of energy, and 5000 kWh
-                // used today, which then flowed into the exports and the history behind them.
                 else if (n.Value is > 0 && string.Equals(metric, DefaultMetric, StringComparison.OrdinalIgnoreCase))
                     leaf[n.Id] = n.Value.Value;
             }
 
-        // Breakers are named before the links are read, so a device wired to a breaker no channel measures
-        // (breaker:panel:number) has that breaker to hang from.
+        // Breakers are named before the links are read.
         var breakers = PanelNodes.For(flow, new HashSet<string>(label.Keys, StringComparer.OrdinalIgnoreCase));
         foreach (var b in breakers)
             if (b.Derived && !label.ContainsKey(b.Id))
@@ -221,15 +201,11 @@ public static class FlowGraphBuilder
                 if (AddEdgeSafe(parent, child)) wiredEdges.Add(EdgeKey(parent, child));
         bool Wired(string from, string to) => wiredEdges.Contains(EdgeKey(from, to));
 
-        // Each mapped breaker is a tier of its own (#458): beneath its panel, above the channels measuring it,
-        // so per-breaker power and energy reach the diagram and the exports without being wired again by hand.
-        // A breaker whose legs are not all reading is left unknown rather than summed from the legs that are —
-        // half of a 240 V circuit is not the circuit.
+        // Each mapped breaker is a tier between its panel and its channels (#458).
         var breakerUnknown = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var b in breakers)
         {
-            // A channel named after itself takes the name of the breaker measuring it: "n30_1_5" is an input
-            // number, not a circuit. A name someone has given it is left alone.
+            // A channel named after itself takes the name of the breaker measuring it.
             if (!b.Derived && !string.IsNullOrWhiteSpace(b.Chain.Breaker.Description)
                 && label.TryGetValue(b.Id, out var own) && (string.IsNullOrWhiteSpace(own) || string.Equals(own, b.Id, StringComparison.OrdinalIgnoreCase)))
                 label[b.Id] = b.Label;
@@ -248,8 +224,7 @@ public static class FlowGraphBuilder
             if (!string.IsNullOrEmpty(b.PanelNode) && label.ContainsKey(b.PanelNode)) AddEdgeSafe(b.PanelNode, b.Id);
         }
 
-        // What a measured node carries beyond its children, as a node of its own where it asks for one. A node
-        // already wired with an untracked or residual child by hand keeps that one.
+        // What a measured node carries beyond its children, as a node of its own where it asks for one.
         var takesSpare = new HashSet<string>(flow.Nodes.Where(n => !string.IsNullOrEmpty(n.Id) && UntrackedNode.TakesSpare(n)).Select(n => n.Id),
                                              StringComparer.OrdinalIgnoreCase);
         var untrackedIds = new HashSet<string>(flow.Nodes.Where(n => !string.IsNullOrEmpty(n.Id) && UntrackedNode.Is(n)).Select(n => n.Id),
@@ -282,15 +257,26 @@ public static class FlowGraphBuilder
         foreach (var id in untrackedIds) mode[id] = UntrackedNode.Mode;
         string Mode(string id) => mode.TryGetValue(id, out var m) ? m : "auto";
 
+        // Return lanes (charging, export) leave through the node's first child, beyond that child's reading.
+        var inKey = FlowMetricKey.For(metric, "in");
+        var lanes = new List<(string Node, string Hub, double Drawn)>();
+        if (live is not null)
+            foreach (var n in flow.Nodes)
+                if (!string.IsNullOrEmpty(n.Id) && outgoing.TryGetValue(n.Id, out var fed) && fed.Count > 0
+                    && live.TryGetValue(n.Id, inKey, out var drawn) && drawn > 0)
+                    lanes.Add((n.Id, fed[0], drawn));
+        var returned = lanes.GroupBy(l => l.Hub, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.Sum(l => l.Drawn), StringComparer.OrdinalIgnoreCase);
+
         // Need(id): power this node must receive = its known value (outlet sink or producer).
         var needMemo = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
         double Need(string id, HashSet<string> path)
         {
             if (needMemo.TryGetValue(id, out var cached)) return cached;
             if (!path.Add(id)) return 0;   // cycle guard
-            double v = leaf.TryGetValue(id, out var lv)
+            double v = (leaf.TryGetValue(id, out var lv)
                 ? lv
-                : (outgoing.TryGetValue(id, out var kids) ? kids.Sum(k => EdgeFlow(id, k, path)) : 0);
+                : (outgoing.TryGetValue(id, out var kids) ? kids.Sum(k => EdgeFlow(id, k, path)) : 0)) + returned.GetValueOrDefault(id);
             path.Remove(id);
             needMemo[id] = v;
             return v;
@@ -308,16 +294,11 @@ public static class FlowGraphBuilder
         // A 'none' node never infers a value.
         static bool Inert(string m) => m is "none" or "static";
 
-        // What a node's leftover should be CALLED. Power a panel carries beyond its metered circuits is
-        // load nobody is metering; power an inverter or the grid puts out beyond what the modelled paths
-        // account for is output going somewhere this hierarchy does not describe. Same arithmetic, and
-        // calling the second one "load" on the thing producing it reads as a fault that is not there.
+        // Whether a node's leftover is output rather than load.
         bool Produces(string id)
             => kind.TryGetValue(id, out var k) && k is "solar" or "grid" or "battery" or "inverter";
 
-        // A node whose reading is power arriving to be shared out among things that meter themselves: a
-        // panel, a PDU, a metered circuit. Named kinds only — an unclassified node says nothing either way
-        // and keeps conservation down a single path; set its Kind to say what it is.
+        // A node whose reading is shared out among things that meter themselves.
         bool Distributes(string id)
             => kind.TryGetValue(id, out var k) && k is "panel" or "breaker" or "pdu" or "outlet" or "load";
 
@@ -331,13 +312,11 @@ public static class FlowGraphBuilder
                     FlowMetricKey.ForAccumulation(src.Metric ?? "", src.Accumulation), metric, StringComparison.OrdinalIgnoreCase)))
                 expectsReading.Add(n.Id);
         }
-        // A breaker missing a leg's reading is in the same position as a node whose source has stopped: its
-        // children's sum is not a stand-in for it.
+        // A breaker missing a leg's reading is unavailable.
         foreach (var id in breakerUnknown) expectsReading.Add(id);
         bool Unavailable(string id) => expectsReading.Contains(id);
 
-        // A solar node fed only by measured solar nodes supplies their sum (panels → string), so two such
-        // strings on one MPPT each carry their own figure instead of an undetermined split.
+        // A solar node fed only by measured solar nodes supplies their sum.
         var rolledUp = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         bool IsSolar(string id) => kind.TryGetValue(id, out var k) && k == "solar";
         for (var grew = true; grew;)
@@ -356,7 +335,7 @@ public static class FlowGraphBuilder
         // Every node that ended up carrying a conservation back-fill.
         var inferred = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        // Did this node have a CHOICE of feeders? That is the line between a roll-up and an attribution.
+        // Does this node have more than one feeder?
         bool HasAlternatives(string to)
             => (incoming.TryGetValue(to, out var fs) ? fs.Count : 0) > 1;
 
@@ -392,13 +371,12 @@ public static class FlowGraphBuilder
             var residuals = unmeasured.Count(f => Mode(f) == "residual");
             if (residuals > 0) return Mode(from) == "residual" && residuals == 1;
 
-            // One unmeasured path is determined by conservation. Several is a real unknown.
+            // One unmeasured path is determined by conservation.
             if (HasAlternatives(to) && !flow.InferFromConservation) return false;
             return unmeasured.Count <= 1;
         }
 
-        // A child's share of a measured parent that nothing determines: more than one child left to apportion
-        // among, and nothing measured beneath this one.
+        // A child's share of a measured parent that nothing determines.
         bool Undetermined(string from, string to)
         {
             if (Inert(Mode(to))) return false;
@@ -422,8 +400,7 @@ public static class FlowGraphBuilder
         // A child with several feeders: what each one supplies is not measured.
         bool MultiFed(string id) => incoming.TryGetValue(id, out var f) && f.Count > 1;
 
-        // ...unless every other feeder is a meter feeding only that child: those supply their reading, so this
-        // one supplies the rest. The grid beside a solar array into an inverter is the usual case.
+        // Every other feeder is a meter feeding only that child, so this one supplies the rest.
         bool FedAlongside(string from, string to)
             => incoming.TryGetValue(to, out var fs) && fs.Count > 1
                && fs.All(f => string.Equals(f, from, StringComparison.OrdinalIgnoreCase)
@@ -446,28 +423,7 @@ public static class FlowGraphBuilder
                     return Mode(to) == "untracked" ? spare : ShareOf(from, to, path);
                 }
 
-                // A metered circuit draws what its own clamp says, not a share of its parent scaled to
-                // make the total add up. That scaling replaced a measurement with arithmetic: a 1,418 W
-                // sub-panel feeding a 1.8 W circuit and a 1.2 W circuit drew the water heater at 845 W —
-                // a figure nothing reported, 477x its own reading, and a ribbon that dwarfed the panel.
-                // What the parent carries beyond its metered circuits is unmeasured load, named as such
-                // below rather than pushed onto whichever circuits happen to be metered.
-                //
-                // Only TERMINAL children qualify. A measured child with children of its own is a
-                // pass-through whose reading may be on one leg — the inverter bound to load_power while
-                // also charging a battery — so conservation, not its reading, governs what reaches it.
-                //
-                // Only where there is something to apportion. Down a SINGLE path conservation is sound and
-                // is the only thing that can be said: 750 W of solar feeding one outlet puts 750 W on that
-                // link, and a shortfall against the outlet's own reading is a gap in the topology. It is
-                // the splitting across several children that must not overwrite their meters — including
-                // children that are themselves panels, which is where this bit hardest: an inverter
-                // reading 6.97 kW pushed 2.9 kW and 4.1 kW into two panels metering 1.04 kW and 1.47 kW,
-                // so each panel's bar was drawn nearly three times its own reading.
-                // …and, for a node that DISTRIBUTES, even when there is only one child: a 1,040 W panel
-                // feeding one circuit metered at 90 W is the same overwrite with one child instead of six.
-                // Out of a PRODUCER down a single path, conservation is still the only thing that can be
-                // said, so that case keeps it.
+                // A metered child draws its own reading.
                 var metered = kids.Count > 1 || Distributes(from)
                     ? kids.Where(leaf.ContainsKey).ToList()
                     : new List<string>();
@@ -477,8 +433,7 @@ public static class FlowGraphBuilder
                     if (metered.Contains(to, StringComparer.OrdinalIgnoreCase)) return ShareOf(from, to, path);
                     if (Inert(Mode(to))) return 0;
 
-                    // What the metered children leave goes to the one child nothing measures; with several, each
-                    // carries only what is measured beneath it.
+                    // What the metered children leave goes to the one unmeasured child.
                     var estimated = kids.Where(c => !metered.Contains(c, StringComparer.OrdinalIgnoreCase) && !Inert(Mode(c))).ToList();
                     if (estimated.Count == 0) return 0;
                     var spare = Math.Max(0, produced - meteredDraw);
@@ -509,9 +464,7 @@ public static class FlowGraphBuilder
             return share;
         }
 
-        // Every edge the topology has, valued by the flow it carries. This is what the graph KNOWS; the
-        // list below is what it DRAWS, and they are not the same — a zero-width ribbon is not worth drawing,
-        // but it is still the reason a node's value is zero rather than unknown.
+        // Every edge the topology has, valued by the flow it carries.
         var edges = new List<FlowLink>();
         var links = new List<FlowLink>();
         // Every node the topology wires up, whether or not its link survives the filter below.
@@ -531,10 +484,7 @@ public static class FlowGraphBuilder
                 // The same reasoning one step earlier, for the link into an inert node that sits mid-chain.
                 var midChainInert = Inert(Mode(to)) && outgoing.TryGetValue(to, out var below) && below.Count > 0;
 
-                // A measured-zero LEAF stays attached: it is reported now, so leaving its edge out would
-                // float it off the diagram with no parent and cost it its tier label in the exports. The
-                // ribbon is zero-width either way — this is about the node being placed, not drawn. A node
-                // with something below it is a different case, handled by passThroughZero above.
+                // A measured-zero leaf stays attached.
 
                 var measuredZeroLeaf = leaf.ContainsKey(to)
                     && !(outgoing.TryGetValue(to, out var beneath) && beneath.Count > 0);
@@ -545,27 +495,17 @@ public static class FlowGraphBuilder
             }
 
         // The return lane: a battery being charged, a grid being exported to.
-        if (live is not null)
+        foreach (var (nodeId, hub, drawn) in lanes)
         {
-            var inKey = FlowMetricKey.For(metric, "in");
-            foreach (var n in flow.Nodes)
-            {
-                if (string.IsNullOrEmpty(n.Id) || !outgoing.TryGetValue(n.Id, out var fed) || fed.Count == 0) continue;
-                if (!live.TryGetValue(n.Id, inKey, out var drawn) || drawn <= 0) continue;
-
-                // Attach it where the node sends its supply, so the pair sits either side of one hub.
-                var hub = fed[0];
-                var sinkId = n.Id + FlowMetricKey.InSuffix;
-                var k = kind.TryGetValue(n.Id, out var nk) ? nk : "node";
-                label[sinkId] = FlowMetricKey.ReturnLabel(label.TryGetValue(n.Id, out var nl) ? nl : n.Id, k);
-                kind[sinkId] = k;
-                leaf[sinkId] = drawn;
-                // The same tags as the node it belongs to.
-                if (tags.TryGetValue(n.Id, out var nt)) tags[sinkId] = nt;
-                links.Add(new FlowLink(hub, sinkId, drawn, true));
-                edges.Add(new FlowLink(hub, sinkId, drawn, true));
-                wired.Add(hub); wired.Add(sinkId);
-            }
+            var sinkId = nodeId + FlowMetricKey.InSuffix;
+            var k = kind.TryGetValue(nodeId, out var nk) ? nk : "node";
+            label[sinkId] = FlowMetricKey.ReturnLabel(label.TryGetValue(nodeId, out var nl) ? nl : nodeId, k);
+            kind[sinkId] = k;
+            leaf[sinkId] = drawn;
+            if (tags.TryGetValue(nodeId, out var nt)) tags[sinkId] = nt;
+            links.Add(new FlowLink(hub, sinkId, drawn, true));
+            edges.Add(new FlowLink(hub, sinkId, drawn, true));
+            wired.Add(hub); wired.Add(sinkId);
         }
 
         // Name the load nobody is metering, instead of drawing it as a blank slab.
@@ -599,24 +539,14 @@ public static class FlowGraphBuilder
         {
             if (leaf.TryGetValue(id, out var measured)) return measured;
 
-            // A node whose own source has stopped reporting is unknown, not the sum of its children. Its
-            // links are already refused on the same grounds; the node's own figure has to be too, because
-            // children can meter the same energy from a different origin — a solar node's counter and its
-            // MPPTs' — and standing one in for the other moves the number without saying so. On a
-            // cumulative metric that is worse than a gap: the export keeps a high-water mark, latches the
-            // higher origin, and then withholds every later reading from the real counter.
+            // A node whose own source has stopped reporting is unknown.
             if (Unavailable(id)) return null;
 
             var (inflow, outflow, anyIn, anyOut) = Sides(id);
             return anyIn || anyOut ? Math.Max(inflow, outflow) : null;
         }
 
-        // What this node's known edges say arrives at it and leaves it. Read from the topology, not from
-        // the drawn links: whether a ribbon was worth drawing has nothing to do with what is true.
-        //
-        // A zero edge only counts as knowledge when the node at the far end is itself measured. Otherwise
-        // "a link exists" gets read as "the value is known", and a node whose only source said it did not
-        // know — an unavailable Home Assistant entity, say — comes out as a confident zero.
+        // What this node's known edges say arrives at it and leaves it.
         (double In, double Out, bool AnyIn, bool AnyOut) Sides(string id)
         {
             double inflow = 0, outflow = 0;

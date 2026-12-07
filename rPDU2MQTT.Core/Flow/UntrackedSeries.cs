@@ -1,37 +1,25 @@
 namespace rPDU2MQTT.Core.Flow;
 
-/// <summary>
-/// An untracked node's counter over a window, rebuilt from the counters it is the difference of.
-///
-/// <para>
-/// What history holds for an untracked node is its parent's counter less its tracked siblings' counters, taken
-/// at each sweep. That difference is not a counter: it falls whenever a sibling's counter climbs faster than
-/// the parent's, and leaps whenever a sibling's counter resets. Read as a counter, every fall was booked as a
-/// reset and the whole difference landed on one bar, so a panel whose every breaker is metered showed hundreds
-/// of kWh a day it never used. Differencing each member on its own and subtracting the rises gives what the
-/// parent used beyond its tracked children in each step, which is what the node means.
-/// </para>
-/// </summary>
+/// <summary>An untracked node's counter over a window, rebuilt from the counters it is the difference of.</summary>
 public static class UntrackedSeries
 {
     private static readonly StringComparer Ids = StringComparer.OrdinalIgnoreCase;
 
     /// <summary>One untracked node, the parent it is a slice of, and the siblings that account for the rest.</summary>
-    public sealed record Plan(string Node, string Parent, IReadOnlyList<string> Tracked);
+    /// <param name="Added">Return lanes leaving through a tracked sibling, drawn from the parent on top of the sibling's reading.</param>
+    /// <param name="Removed">The tracked siblings' other feeders, whose supply the parent does not carry.</param>
+    public sealed record Plan(string Node, string Parent, IReadOnlyList<string> Tracked,
+                              IReadOnlyList<string>? Added = null, IReadOnlyList<string>? Removed = null)
+    {
+        public IReadOnlyList<string> Added { get; init; } = Added ?? [];
+        public IReadOnlyList<string> Removed { get; init; } = Removed ?? [];
+    }
 
-    /// <summary>
-    /// Is <paramref name="metric"/> read as a counter and differenced by the reader? A lifetime total always is;
-    /// a period total only when sampled within its days, since a per-day reading is already that day's total.
-    /// </summary>
+    /// <summary>Is <paramref name="metric"/> read as a counter and differenced by the reader?</summary>
     public static bool Differenced(string metric, bool perDay)
         => FlowUnits.Epoch(metric) switch { "lifetime" => true, "period" => !perDay, _ => false };
 
-    /// <summary>
-    /// The untracked nodes in <paramref name="graph"/> that can be rebuilt: one feeder, and the only untracked
-    /// child of it. Several untracked children of one parent share a spare that nothing apportions, so those
-    /// are left as recorded. Siblings come from the graph's edges, so a panel's breakers count as they do on
-    /// the diagram.
-    /// </summary>
+    /// <summary>The untracked nodes in <paramref name="graph"/> that can be rebuilt: one feeder, and the only untracked child of it.</summary>
     public static IReadOnlyList<Plan> For(FlowGraph graph) => For(graph, graph.Untracked);
 
     /// <summary>As <see cref="For(FlowGraph)"/>, for the given slices — residual nodes take a parent's spare too.</summary>
@@ -46,20 +34,21 @@ public static class UntrackedSeries
             var siblings = graph.Edges.Where(e => Ids.Equals(e.Source, parent) && !e.Target.Contains('#'))
                 .Select(e => e.Target).Distinct(Ids).ToList();
             if (siblings.Count(slices.Contains) != 1) continue;
-            plans.Add(new Plan(node, parent, siblings.Where(c => !slices.Contains(c)).ToList()));
+            var tracked = siblings.Where(c => !slices.Contains(c)).ToList();
+            var added = graph.Edges.Where(e => tracked.Contains(e.Source, Ids) && e.Target.EndsWith(FlowMetricKey.InSuffix, StringComparison.Ordinal))
+                .Select(e => e.Target).Distinct(Ids).ToList();
+            var removed = graph.Edges.Where(e => tracked.Contains(e.Target, Ids) && !Ids.Equals(e.Source, parent))
+                .Select(e => e.Source).Distinct(Ids).ToList();
+            plans.Add(new Plan(node, parent, tracked, added, removed));
         }
         return plans;
     }
 
     /// <summary>The ids whose readings a rebuild needs besides the node itself.</summary>
     public static IEnumerable<string> Inputs(IEnumerable<Plan> plans)
-        => plans.SelectMany(p => p.Tracked.Prepend(p.Parent)).Distinct(Ids);
+        => plans.SelectMany(p => p.Tracked.Concat(p.Added).Concat(p.Removed).Prepend(p.Parent)).Distinct(Ids);
 
-    /// <summary>
-    /// The rise of a counter at each step, read the way the Trends pages read one: a fall is a reset and the
-    /// reading is what has accumulated since, unless the counter recovers later or fell by less than 10%.
-    /// The first reading, and the first after a gap, has nothing to rise from.
-    /// </summary>
+    /// <summary>The rise of a counter at each step, read the way the Trends pages read one: a fall is a reset and the reading is what has accumulated since, unless the counter recovers later or fell by less than 10%.</summary>
     public static double?[] Rises(IReadOnlyList<double?> raw)
     {
         var rises = new double?[raw.Count];
@@ -82,11 +71,7 @@ public static class UntrackedSeries
         return rises;
     }
 
-    /// <summary>
-    /// The node's counter rebuilt over the steps: zero at the first step its parent has a reading, then rising by
-    /// whatever the parent rose beyond its tracked siblings. A step where the parent or a sibling that reports in
-    /// the window has no rise is a gap. Null when the parent has nothing in the window.
-    /// </summary>
+    /// <summary>The node's counter rebuilt over the steps: zero at the first step its parent has a reading, then rising by whatever the parent rose beyond its tracked siblings.</summary>
     public static double?[]? Rebuild(Plan plan, IReadOnlyList<IReadOnlyDictionary<string, double>> perStep)
     {
         double?[] Raw(string id) => perStep.Select(s => s.TryGetValue(id, out var v) ? (double?)v : null).ToArray();
@@ -96,6 +81,9 @@ public static class UntrackedSeries
         var parent = Rises(parentRaw);
         // A sibling with nothing at all in the window is not part of the parent's draw here, as in the live graph.
         var tracked = plan.Tracked.Select(Raw).Where(r => r.Any(v => v is not null)).Select(Rises).ToList();
+        var added = plan.Added.Select(Raw).Select(Rises).ToList();
+        var removed = plan.Removed.Select(Raw).Select(Rises).ToList();
+        double Sum(List<double?[]> rises, int i) => rises.Sum(r => r[i] ?? 0);
 
         var counter = new double?[perStep.Count];
         double? total = null;
@@ -107,7 +95,8 @@ public static class UntrackedSeries
                 continue;
             }
             if (parent[i] is not { } rise || tracked.Any(t => t[i] is null)) continue;
-            total += Math.Max(0, rise - tracked.Sum(t => t[i]!.Value));
+            var draw = Math.Max(0, tracked.Sum(t => t[i]!.Value) + Sum(added, i) - Sum(removed, i));
+            total += Math.Max(0, rise - draw);
             counter[i] = total;
         }
         return counter;
