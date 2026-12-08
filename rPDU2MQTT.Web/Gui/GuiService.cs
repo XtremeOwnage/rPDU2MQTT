@@ -550,6 +550,9 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                     {
                         s.node, s.label, s.kind, s.tags, s.values,
                         within = holder is null ? null : holder + suffix,
+                        // Every charted node that already counts this one.
+                        counted = ids.Where(o => CountOnce.CountedBy(config.EnergyFlow, baseId, [o], topology) is not null)
+                            .Select(o => o + suffix).ToList(),
                         balance = balance.GetValueOrDefault(baseId),
                     };
                 })
