@@ -4,10 +4,6 @@ using System.Text;
 namespace rPDU2MQTT.Core.History;
 
 /// <summary>One resolution of one series: how often it is stored, how it is chunked, and how long it is kept.</summary>
-/// <param name="Name">The directory the tier's chunks live in, and what a read names when it says where a figure came from.</param>
-/// <param name="IntervalSeconds">Seconds a slot covers.</param>
-/// <param name="Chunk">How much time one file holds.</param>
-/// <param name="KeepDays">How long a chunk is kept once it is complete.</param>
 public sealed record SeriesTier(string Name, int IntervalSeconds, ChunkSpan Chunk, int KeepDays);
 
 /// <summary>How much time one file holds.</summary>
@@ -367,6 +363,59 @@ public sealed class LocalSeriesStore
             }
         }
         return runs;
+    }
+
+    // --- Renaming -----------------------------------------------------------------------------------
+
+    /// <summary>Move each node's series to its new id. Where the new id already holds a reading, that reading is kept. Returns the series moved.</summary>
+    public int Rename(IReadOnlyList<(string From, string To)> nodes, IEnumerable<string> metrics)
+    {
+        var moved = 0;
+        var metricList = metrics.Distinct().ToList();
+        lock (gate)
+        {
+            // Staged first, so a swap of two ids does not merge one into the other.
+            var staged = new List<(string Dir, string To)>();
+            foreach (var (from, to) in nodes)
+            {
+                if (string.IsNullOrWhiteSpace(from) || string.IsNullOrWhiteSpace(to) || from == to) continue;
+                foreach (var metric in metricList)
+                {
+                    var src = Path.Combine(Root, FolderFor(from, metric));
+                    if (!Directory.Exists(src)) continue;
+                    var stage = Path.Combine(Root, $".rename.{staged.Count}.{FolderFor(from, metric)}");
+                    Directory.Move(src, stage);
+                    staged.Add((stage, Path.Combine(Root, FolderFor(to, metric))));
+                }
+            }
+            foreach (var (dir, to) in staged)
+            {
+                MergeInto(dir, to);
+                moved++;
+            }
+        }
+        return moved;
+    }
+
+    private static void MergeInto(string src, string dst)
+    {
+        if (!Directory.Exists(dst)) { Directory.Move(src, dst); return; }
+        foreach (var file in Directory.GetFiles(src, "*.rts", SearchOption.AllDirectories))
+        {
+            var target = Path.Combine(dst, Path.GetRelativePath(src, file));
+            if (!File.Exists(target))
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.Move(file, target);
+                continue;
+            }
+            var from = SeriesFile.Open(file);
+            var into = SeriesFile.Open(target);
+            if (from is null || into is null) continue;
+            var values = from.Read(0, (int)Math.Min(from.Slots(), int.MaxValue));
+            into.WriteGaps(values.Select((v, i) => ((long)i, v)).Where(r => !double.IsNaN(r.v)));
+        }
+        Directory.Delete(src, true);
     }
 
     // --- Keeping it small ----------------------------------------------------------------------------
