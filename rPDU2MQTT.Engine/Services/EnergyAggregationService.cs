@@ -21,10 +21,17 @@ public sealed class EnergyAggregationService : BackgroundService, IFlowValueSour
     /// <summary>Nodes whose device zeroes its energy counter each day (<c>Accumulation: period</c>).</summary>
     private readonly HashSet<string> dailyCounters;
 
+    /// <summary>Recorded readings of a node's metric between two instants, oldest first.</summary>
+    public delegate IReadOnlyList<(DateTime At, double Value)> HistoryReadings(string node, string metric, DateTime fromUtc, DateTime toUtc);
+
+    private readonly HistoryReadings? history;
+    private readonly HashSet<string> rebuildTried = new(StringComparer.OrdinalIgnoreCase);
+
     public EnergyAggregationService(Config cfg, IFlowValueSource upstream, IEnergyStore store, Core.ISnapshotCache? snapshots = null,
-                                    Core.LeaderState? leader = null)
+                                    Core.LeaderState? leader = null, HistoryReadings? history = null)
     {
         this.cfg = cfg;
+        this.history = history;
         this.upstream = upstream;
         this.store = store;
         this.snapshots = snapshots;
@@ -215,7 +222,7 @@ public sealed class EnergyAggregationService : BackgroundService, IFlowValueSour
             // A node bound to a real cumulative energy source is re-based exactly as an outlet is.
             if (Periods && upstream.TryGetValue(id, EnergyMetric, out var counter))
             {
-                next[id] = ObserveLifetime(id, "energy", Resume(Prev(next, id)), counter, now, periodKey);
+                next[id] = Rebuild(id, ObserveLifetime(id, "energy", Resume(Prev(next, id)), counter, now, periodKey), now);
                 sampled++;
             }
             // A daily counter's rises are just as real, so they add up to the cumulative total nothing else gives this node.
@@ -235,7 +242,7 @@ public sealed class EnergyAggregationService : BackgroundService, IFlowValueSour
             var inId = id + FlowMetricKey.InSuffix;
             if (Periods && upstream.TryGetValue(id, EnergyInMetric, out var inCounter))
             {
-                next[inId] = ObserveLifetime(id, "energy (in)", Resume(Prev(next, inId)), inCounter, now, periodKey);
+                next[inId] = Rebuild(inId, ObserveLifetime(id, "energy (in)", Resume(Prev(next, inId)), inCounter, now, periodKey), now);
                 sampled++;
 
                 // Now that both energy directions are known for this node.
@@ -258,6 +265,29 @@ public sealed class EnergyAggregationService : BackgroundService, IFlowValueSour
 
         states = next;
         if (sampled > 0) store.Save(next);
+    }
+
+    /// <summary>Completes a period that began mid-way from the lifetime counter's recorded readings since the period start.</summary>
+    internal EnergyState Rebuild(string key, EnergyState s, DateTime now)
+    {
+        if (!s.PeriodPartial || s.PeriodKey is null || s.LastCounterKWh is not { } counter || history is null) return s;
+        if (!rebuildTried.Add(key + "|" + s.PeriodKey)) return s;
+
+        var start = EnergyPeriod.PeriodStart(now, zone, cfg.EnergyFlow.Aggregation.PeriodStartHour);
+        IReadOnlyList<(DateTime At, double Value)> points;
+        try { points = history(key, EnergyMetric, start, now); }
+        catch (Exception ex) { Log.Warning($"Energy-flow: could not read history to rebuild today's total for '{key}': {ex.Message}"); return s; }
+
+        const double Slack = 0.05;
+        if (points.Count == 0 || points[0].At > start.AddMinutes(15)) return s;
+        for (var i = 1; i < points.Count; i++)
+            if (points[i].Value < points[i - 1].Value - Slack) return s;
+        var first = points[0].Value;
+        if (first > counter + Slack || points[^1].Value > counter + Slack) return s;
+
+        var rise = Math.Max(0, counter - first);
+        Log.Information($"Energy-flow: rebuilt today's total for '{key}' from history: {rise:0.###} kWh since {start:u}.");
+        return s with { PeriodStartKWh = s.KWh - rise, PeriodPartial = false };
     }
 
     // Integrate power; a known counter is marked so its next reading does not count the same span again.
