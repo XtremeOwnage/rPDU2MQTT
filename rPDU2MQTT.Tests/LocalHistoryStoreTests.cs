@@ -179,6 +179,18 @@ public class LocalHistoryStoreTests : IDisposable
     }
 
     [Fact]
+    public void AStepIsAnsweredByTheLatestReadingWithinIt()
+    {
+        var store = Store();
+        var t = new DateTime(2026, 9, 20, 5, 0, 0, DateTimeKind.Utc);
+        store.Write("grid", "realpower", t.AddMinutes(3), 1500);
+        store.Rollup("grid", "realpower", t.AddMinutes(20));
+
+        var steps = new[] { t, t.AddMinutes(15) };
+        Assert.Equal(1500, store.Series("grid", "realpower", steps, t.AddDays(10))[1]);
+    }
+
+    [Fact]
     public void RetentionDeletesWholeChunks_AndKeepsTheRecentOnes()
     {
         var store = new LocalSeriesStore(root, rawIntervalSeconds: 10, rawKeepDays: 2);

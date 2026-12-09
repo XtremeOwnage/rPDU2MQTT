@@ -213,6 +213,8 @@ public sealed class LocalSeriesStore
             ? Math.Max(1, (int)Math.Round((steps[^1] - steps[0]).TotalSeconds / (steps.Count - 1)))
             : 1;
         var tier = TierFor(steps[0], stepSeconds, now);
+        // A step may stand on the latest reading within it.
+        var reach = Math.Max(LookBack(tier), stepSeconds / tier.IntervalSeconds);
 
         // Walked chunk by chunk: the steps of one file are read in one pass rather than a seek per step.
         var at = 0;
@@ -225,13 +227,13 @@ public sealed class LocalSeriesStore
 
             if (chunk is not null)
             {
-                var first = Math.Max(0, chunk.SlotOf(steps[at]) - LookBack(tier));
+                var first = Math.Max(0, chunk.SlotOf(steps[at]) - reach);
                 var end = chunk.SlotOf(steps[last]);
                 var window = chunk.Read(first, (int)(end - first + 1));
                 for (var i = at; i <= last; i++)
                 {
                     var slot = chunk.SlotOf(steps[i]) - first;
-                    for (var back = Math.Min(slot, window.Length - 1); back >= 0 && slot - back <= LookBack(tier); back--)
+                    for (var back = Math.Min(slot, window.Length - 1); back >= 0 && slot - back <= reach; back--)
                         if (!double.IsNaN(window[back])) { values[i] = window[back]; break; }
                 }
             }
