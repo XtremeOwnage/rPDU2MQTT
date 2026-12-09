@@ -735,15 +735,6 @@ function holdWhileBusy(sec     , handler                     , maxHoldMs = 60_00
 
 // ── dirty.ts ────────────────────────────────────────────────────
 // Unsaved-change tracking.
-//
-// The form binds straight to `state.data`, so editing was invisible: the Save button looked identical
-// whether you'd changed nothing or rewritten half the config, there was no way to see what a save would
-// write, and no way back short of a reload. This module keeps a baseline of the config as loaded, diffs
-// the live document against it, and lets the shell say exactly what is pending — per field, per page,
-// and as a reviewable list.
-//
-// The diff runs over the *pruned* document (the same shape that gets POSTed), so the empty objects the
-// renderer creates on the way past — ensure(obj, key, {}) — never register as edits.
 
 let dirtyBaseline      = {};
 let dirtyChanges        = [];
@@ -753,16 +744,30 @@ const dirtyFields = new Map             ();
 // Paths whose values must never be shown in the review list.
 const dirtySecrets = new Set        ();
 
+let renames                     = [];
+
 function pathKey(path          ) { return path.join('.'); }
+
+// Node renames since the last save, chained so a→b then b→c is a→c.
+function noteRename(from        , to        ) {
+  const prior = renames.find(r => r[1] === from);
+  if (prior) prior[1] = to; else renames.push([from, to]);
+  renames = renames.filter(([a, b]) => a !== b);
+}
+
+// The save URL, carrying pending renames so the server moves their history.
+function configSaveUrl() {
+  return renames.length ? `/api/config?renames=${encodeURIComponent(JSON.stringify(renames))}` : '/api/config';
+}
 
 // Take the current document as "saved" — on load, and again after a successful save.
 function setBaseline(data      ) {
   dirtyBaseline = JSON.parse(JSON.stringify(data ?? exportData()));
+  renames = [];
   refreshDirty();
 }
 
 // Register a rendered scalar field so it can be marked when its value differs from the baseline.
-// Called by the form renderer; the map is cleared on every rebuild.
 function registerField(path          , fieldEl     , secret          ) {
   dirtyFields.set(pathKey(path), fieldEl);
   if (secret) dirtySecrets.add(pathKey(path));
@@ -795,10 +800,11 @@ function refreshDirty() {
 // Throw the edits away and go back to the last saved document. The caller rebuilds the form from it.
 function discardChanges() {
   state.data = JSON.parse(JSON.stringify(dirtyBaseline));
+  renames = [];
   return state.data;
 }
 
-// Pending edits under a nav entry's paths ("EnergyFlow.Groups,EnergyFlow.Nodes"). "X.*" takes what no other entry claims under X.
+// Pending edits under a nav entry's paths ("EnergyFlow.Groups,EnergyFlow.Nodes").
 function changeCountFor(spec        , claimed           = []) {
   const under = (path          , p        ) => p.split('.').every((k, i) => path[i] === k);
   const prefixes = spec.split(',').map(s => s.trim()).filter(Boolean);
@@ -812,8 +818,7 @@ function changeCountFor(spec        , claimed           = []) {
 
 function isPlainObject(v     ) { return v != null && typeof v === 'object' && !Array.isArray(v); }
 
-// Empty is empty however it's spelled: an absent key, null, '', {} and [] all mean "not set", and the
-// renderer produces all of them. Without this, opening a tab would look like an edit.
+// Empty is empty however it's spelled.
 function prune(v     )      {
   if (v === null || v === undefined || v === '') return undefined;
   if (Array.isArray(v)) {
@@ -846,8 +851,7 @@ function entryName(entry     , index        ) {
 function walk(a     , b     , path          , label          , out       ) {
   if (same(a, b)) return;
 
-  // Recurse while both sides are object-shaped (or absent), so a whole new section still reports one
-  // row per setting rather than a wall of JSON.
+  // Recurse while both sides are object-shaped (or absent).
   const objectish = (v     ) => v === undefined || isPlainObject(v);
   if ((isPlainObject(a) || isPlainObject(b)) && objectish(a) && objectish(b)) {
     const keys = [...new Set([...Object.keys(a || {}), ...Object.keys(b || {})])];
@@ -5742,7 +5746,7 @@ function migrateEnergyFlow(flow     ) {
 
 async function saveConfig(onSaved            ) {
   const payload = exportData();
-  const r = await api('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+  const r = await api(configSaveUrl(), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
   const ok = r.ok && r.body.ok;
   toast(r.body.message || (ok ? 'Saved.' : 'Save failed.'), ok);
   if (ok) { setBaseline(payload); onSaved(); }
@@ -7101,12 +7105,6 @@ let pickerSeq = 0;
 /// A modal panel over the page. Returns the body to fill; closes on the button, the backdrop, or Escape.
 function overlay(title        , onClose             , opts                                                     = {})                                   {
   const back = el('div', { class: 'sheet-backdrop' });
-  // The node editor's widest row is a table of eleven columns, which wants about 1,640px. At 75vw that
-  // overflowed a 2,039px screen by ~110px and the Remove button rendered as "Re…", so the sheet takes what
-  // the screen actually has. Vertical scrolling only: the table below manages its own width.
-  // overflowX was hidden, on the reasoning that the table below manages its own width. Nothing did: the
-  // widest row wants ~1,640px, so on a phone the panel clipped it at ~340px with no way to reach the rest.
-  // Both axes scroll; the sizing is in .sheet-panel so a phone can be given different numbers.
   const panel = el('div', { class: 'sheet-panel' + (opts.className ? ' ' + opts.className : '') });
   // Header and footer stay put while the body scrolls under them: Close and Save are always in reach.
   const head = el('div', { class: 'sheet-head' });
@@ -7118,15 +7116,6 @@ function overlay(title        , onClose             , opts                      
   head.appendChild(x);
   const body = el('div');
   // Every edit inside a sheet reports itself, once, here.
-  //
-  // The controls in this file write straight into the config object and most of them returned without
-  // telling the dirty tracker, so the save bar stayed silent until something else happened to refresh it —
-  // closing the sheet, or a control that did remember. Editing a topic and looking at the save bar said
-  // nothing had changed. Adding refreshDirty() to two dozen handlers fixes today's controls and not
-  // tomorrow's; `change` bubbles, so one listener on the sheet covers every control it will ever contain.
-  //
-  // refreshDirty() diffs the whole document, so it does not matter which control fired: what changed is
-  // read off the document rather than reported by the handler.
   body.addEventListener('change', () => refreshDirty());
   panel.append(head, body);
   if (opts.footer) panel.appendChild(el('div', { class: 'sheet-foot sheet-sticky-foot' }, opts.footer));
@@ -7271,9 +7260,6 @@ function openTopicPicker(current        , onPick                         ) {
 }
 
 /// Every feed on the EmonCMS server, fetched once per page and shared by every binding's picker.
-///
-/// One request rather than one per row: a node with eight bindings would otherwise ask the server for the
-/// same list eight times the moment its editor opened.
 let emonFeeds                        = null;
 function emonCmsFeeds(force = false)                 {
   if (force || !emonFeeds) {
@@ -7307,8 +7293,7 @@ function openEmonCmsPicker(current        , onPick                     ) {
   const draw = (feeds       ) => {
     const q = search.value.trim().toLowerCase();
     const shown = feeds.filter(f => !q || (f.name || '').toLowerCase().includes(q) || (f.tag || '').toLowerCase().includes(q));
-    // A name that exists under several tags cannot be stored as a bare name, so the row that offers it
-    // stores the id instead — the ambiguity is settled here rather than reported later as a missing value.
+    // Names repeated across tags are stored by id.
     const counts = new Map                ();
     feeds.forEach(f => counts.set(f.name, (counts.get(f.name) || 0) + 1));
 
@@ -7344,8 +7329,7 @@ function emonCmsSourceEditor(src     , onChange            )             {
   const browse = btn('Browse…');
   browse.title = 'List the feeds on the EmonCMS server and pick one.';
   browse.onclick = () => openEmonCmsPicker(feedIn.value.trim(), f => {
-    // Stored by name where the name identifies it, so the binding survives a re-provision that renumbers
-    // the feed; by id only where a name would be ambiguous.
+    // Stored by name where the name identifies it, so the binding survives a re-provision that renumbers the feed.
     emonCmsFeeds().then(all => {
       const dupes = all.filter(o => o.name === f.name).length > 1;
       feedIn.value = dupes ? String(f.id) : f.name;
@@ -7456,23 +7440,55 @@ function openModbusExplorer(src     , onPick            ) {
   read.onclick(null);
 }
 
-/// Rename a node and carry its wiring with it; the id is the node's identity everywhere.
-function openRenameDialog(node     , flow     , existingIds             , onRenamed                      ) {
+/// Every config slot holding a node id, except the legacy Parents map.
+function eachNodeRef(data     , visit                                                   ) {
+  const flow = data?.EnergyFlow || {};
+  const field = (o     , k        ) => { if (o && typeof o[k] === 'string') visit(o[k], v => { o[k] = v; }); };
+  const list = (a     ) => { if (Array.isArray(a)) a.forEach((x, i) => { if (typeof x === 'string') visit(x, v => { a[i] = v; }); }); };
+  (flow.Links || []).forEach((l     ) => { field(l, 'From'); field(l, 'To'); });
+  (flow.Groups || []).forEach((g     ) => list(g.Members));
+  BALANCE_ROLES.forEach(([, key]) => list(flow.Balance?.[key]));
+  (flow.Panels || []).forEach((p     ) => { field(p, 'Node'); (p.Breakers || []).forEach((b     ) => field(b, 'Node')); });
+  (flow.Clamps || []).forEach((c     ) => field(c, 'Channel'));
+  (flow.AutoTags || []).forEach((r     ) => field(r, 'Match'));
+  const loc = data?.Plugins?.locations || {};
+  (loc.Placements || []).forEach((p     ) => field(p, 'Node'));
+  (loc.AutoLocations || []).forEach((r     ) => field(r, 'Match'));
+  const climate = (c     ) => { if (c) { list(c.Temperature); list(c.Humidity); } };
+  (loc.Sites || []).forEach((s     ) => (s.Floors || []).forEach((f     ) => {
+    (f.Rooms || []).forEach((r     ) => climate(r.Climate));
+    (f.Areas || []).forEach((a     ) => climate(a.Climate));
+  }));
+}
+
+function countNodeRefs(data     , id        ) {
+  let n = 0;
+  eachNodeRef(data, v => { if (v === id) n++; });
+  const parents = data?.EnergyFlow?.Parents || {};
+  return n + Object.entries(parents).filter(([c, p]) => c === id || p === id).length;
+}
+
+function renameNodeRefs(data     , from        , to        ) {
+  eachNodeRef(data, (v, set) => { if (v === from) set(to); });
+  const parents = data?.EnergyFlow?.Parents;
+  if (parents) Object.keys(parents).forEach(child => {
+    if (parents[child] === from) parents[child] = to;
+    if (child === from) { parents[to] = parents[child]; delete parents[child]; }
+  });
+}
+
+function openRenameDialog(node     , existingIds             , onRenamed                      ) {
   const { body, close } = overlay(`Rename ${node.Label || node.Id}`);
-  const links        = ensure(flow, 'Links', []);
-  const parents      = ensure(flow, 'Parents', {});
-  const wired = links.filter(l => l.From === node.Id || l.To === node.Id).length
-    + Object.entries(parents).filter(([c, p]) => c === node.Id || p === node.Id).length;
+  const refs = countNodeRefs(state.data, node.Id);
 
-  body.appendChild(el('div', { class: 'desc', text: `Its ${wired} wiring reference(s) move with it automatically.` }));
+  body.appendChild(el('div', { class: 'desc', text: `${refs} reference(s) and the local history move with it.` }));
 
-  // The id is what every integration keys off, so a rename is a rename downstream too.
   const warn = el('div', {
     class: 'desc',
     style: { border: '1px solid var(--bad)', borderRadius: '6px', padding: '8px', margin: '8px 0', color: 'var(--fg)' },
   });
-  warn.appendChild(el('b', { text: 'This changes how the node appears downstream.' }));
-  warn.appendChild(el('div', { text: 'The MQTT topic, the Home Assistant entity/unique id, the Prometheus series and the EmonCMS feed are all derived from the id. Anything already recording under the old name — HA history, an energy dashboard entry, a Grafana query, an emonCMS feed — will see this as a new thing and stop following the old one. Rename deliberately, and fix those up afterwards.' }));
+  warn.appendChild(el('b', { text: 'Not moved: Home Assistant, Prometheus, EmonCMS.' }));
+  warn.appendChild(el('div', { text: 'The MQTT topic, HA entity, Prometheus series and EmonCMS feed follow the id. Their history stays under the old id.' }));
   body.appendChild(warn);
 
   const row = el('div', { class: 'ld-toolbar' });
@@ -7490,17 +7506,10 @@ function openRenameDialog(node     , flow     , existingIds             , onRena
 
     const from = node.Id;
     node.Id = next;
-    links.forEach(l => { if (l.From === from) l.From = next; if (l.To === from) l.To = next; });
-    // It keeps its place in the energy balance and in any group that holds it.
-    renameInBalance(flow, from, next);
-    (flow.Groups || []).forEach((g     ) => { g.Members = (g.Members || []).map((m        ) => m === from ? next : m); });
-    // The legacy Parents map keys by child id and stores the parent id, so both sides can name this node.
-    Object.keys(parents).forEach(child => {
-      if (parents[child] === from) parents[child] = next;
-      if (child === from) { parents[next] = parents[child]; delete parents[child]; }
-    });
+    renameNodeRefs(state.data, from, next);
+    noteRename(from, next);
 
-    toast(`Renamed ${from} → ${next}; ${wired} reference(s) updated. Save to apply.`, true);
+    toast(`Renamed ${from} → ${next}; ${refs} reference(s) updated. Save to apply.`, true);
     close();
     onRenamed(next);
   };
@@ -7517,10 +7526,6 @@ function field(labelText        , control             , hint         ) {
 }
 
 // Per-node editor (#129): what the node is, where its readings come from, and how it is wired.
-//
-// Laid out as sections a phone can stack: the basics, then one card per live binding, then the wiring,
-// then the filing details (tags, place, EmonCMS) folded away until wanted. The bindings were a table of
-// up to eleven columns — about 1,640px — which a phone could only show by scrolling it sideways.
 function renderNodeEditor(node     , links       , cand                  , rerender                           ) {
   const meta = kindMeta(node.Kind);
   const allowed = meta[2];
@@ -7547,8 +7552,7 @@ function renderNodeEditor(node     , links       , cand                  , reren
   kindSel.onchange = () => { node.Kind = kindSel.value === 'node' ? undefined : kindSel.value; rerender(); };
   grid.appendChild(field('Kind', kindSel));
 
-  // What it counts toward is not what it is: stored in EnergyFlow.Balance, so the Balance page and this
-  // field are one setting and a node sits under one total at most.
+  // What it counts toward is not what it is.
   const flowCfg = ensure(state.data, 'EnergyFlow', {});
   const roleSel = el('select')                     ;
   roleSel.appendChild(el('option', { value: '', text: 'Nothing' }));
@@ -7661,8 +7665,7 @@ function renderNodeEditor(node     , links       , cand                  , reren
     // Body: where it reads from, then how the reading is taken.
     const bodyRow = el('div', { class: 'ne-bind-body' });
     if (type === 'derived') {
-      // Nothing to point at: the value comes from this node's other bindings. Which sum it will actually
-      // do, and what it still needs to do any of them, are the useful things to say.
+      // Nothing to point at: the value comes from this node's other bindings.
       const m = metric.toLowerCase();
       const rule = (state.derivations || []).find((d     ) => d.metric === m);
       const bound = (x        ) => sources.some((o     ) => o !== src
@@ -7676,13 +7679,11 @@ function renderNodeEditor(node     , links       , cand                  , reren
         const r = (state.derivations || []).find((d     ) => d.metric === x);
         return (r?.from || []).some((f     ) => have(f.a, seen) && have(f.b, seen));
       };
-      // Seeded with the metric being worked out, or it can be "reached" through a relation that needs
-      // itself — which would offer a sum the backend will not do.
+      // Seeded with the metric being worked out, or it can be "reached" through a relation that needs itself.
       const reach = (x        ) => have(x, new Set([m]));
       const usable = (rule?.from || []).find((f     ) => reach(f.a) && reach(f.b));
       const what = el('div', { class: 'ne-derived' });
-      // A backend that does not serve the relations (an older one, mid-rollout) leaves us unable to say
-      // which sum this is — but "cannot be calculated" would be a claim, and we do not have it to make.
+      // No relations from the backend.
       if (!(state.derivations || []).length) {
         what.appendChild(el('span', { class: 'desc', style: { margin: '0' }, text: 'calculated from this node’s other readings' }));
       } else if (!rule) {
@@ -7886,8 +7887,7 @@ function renderNodeEditor(node     , links       , cand                  , reren
   const addLink = (from        , to        ) => {
     if (from === to || links.some(l => l.From === from && l.To === to)) return;
     if (wouldLoop(links, from, to)) { toast('That would create a feeder loop.', false); return; }
-    // A panel is fed from one place. Two feeders split its power across both on the diagram and count a
-    // supply that is not there, so the second one is refused rather than quietly wired.
+    // A panel is fed from one place.
     const already = (cand.get(to) || {}).kind === 'panel' ? links.find(l => l.To === to) : null;
     if (already) { toast(`${nm(to)} is a panel, and a panel is fed from one place — it is already fed by ${nm(already.From)}. Drop that first.`, false); return; }
     links.push({ From: from, To: to });
@@ -7952,8 +7952,7 @@ function renderNodeEditor(node     , links       , cand                  , reren
     el('span', { class: 'ne-count', text: filed ? `${filed} set` : '' })));
   const moreGrid = el('div', { class: 'node-editor-fields' });
 
-  // Tags (#342). Every kind can be tagged — a panel or a plain node is exactly the sort of thing an
-  // export filter names.
+  // Tags (#342).
   const tags = ensure(node, 'Tags', []);
   moreGrid.appendChild(field('Tags', tagInput(tags, {
     placeholder: 'critical, rack-1',
@@ -8209,7 +8208,6 @@ function syncNodeModal(node     , links       , cand                  , editing 
 }
 
 /// The node editor on its own, over whatever is open (a breaker's editor, say) rather than on the Nodes page.
-/// `graph` is what the bridge reads, for the editor's pickers; `onClose` runs once it is put away.
 function openNodeSheet(id        , graph                                               , onClose             ) {
   const flow = ensure(state.data, 'EnergyFlow', {});
   const customNodes = ensure(flow, 'Nodes', []);
@@ -8336,7 +8334,7 @@ function renderNodeManager(flow     , customNodes       , links       , cand    
     rename.onclick = () => {
       const taken = new Set        ([...cand.keys(), ...customNodes.map((x     ) => x.Id)]);
       taken.delete(n.Id);
-      openRenameDialog(n, flow, taken, id => { if (editing.id === n.Id) editing.id = id; rerender(); });
+      openRenameDialog(n, taken, id => { if (editing.id === n.Id) editing.id = id; rerender(); });
     };
 
     const copy = btn('Copy');
@@ -9575,10 +9573,12 @@ function addEnergyOverviewSection(nav     , sections     ) {
   };
 
   let trendSeries                                                                               = null;
+  let trendMetric = '';
+  let trendLoading = false;
 
   const loadTrend = async (metric        ) => {
-    trendSeries = null;
-    if (hist.at() || hist.span() > 1) return;
+    if (metric !== trendMetric) { trendSeries = null; trendMetric = metric; }
+    if (hist.at() || hist.span() > 1) { trendSeries = null; return; }
     try {
       const minutes = 180, step = 300;
       const r = await api(withInstance(
@@ -9602,6 +9602,11 @@ function addEnergyOverviewSection(nav     , sections     ) {
     const held = board.offsetHeight || 0;
     if (held) board.style.minHeight = held + 'px';
     try { await fillBoard(); } finally { board.style.minHeight = ''; }
+    // The trend is drawn once it arrives, so the board never waits on it.
+    const metric = showSel.value || 'realpower';
+    if (trendLoading) return;
+    trendLoading = true;
+    loadTrend(metric).then(() => { if (trendSeries && !loading) fillBoard(); }).finally(() => { trendLoading = false; });
   };
 
   const fillBoard = async () => {
@@ -9614,7 +9619,7 @@ function addEnergyOverviewSection(nav     , sections     ) {
     if (past) path += (path.includes('?') ? '&' : '?') + past.slice(1);
     try { r = await api(path); }
     catch (e     ) { r = { body: { ok: false, message: 'Could not reach the bridge: ' + (e?.message || 'the request failed') } }; }
-    await loadTrend(metric);
+    if (metric !== trendMetric) trendSeries = null;
     const grid = el('div'), summary = el('div');
     const move = (from     , to     ) => { to.innerHTML = ''; [...from.children].forEach((c     ) => to.appendChild(c)); };
     const swap = () => { move(grid, gridEl); move(summary, summaryEl); };
@@ -11637,8 +11642,9 @@ function trendsPage(nav     , sections     , spec            ) {
         if (v == null) return null;
         if (i === 0 || raw[i - 1] == null || mark == null) { mark = v; return null; }
         if (v >= mark) { const d = v - mark; mark = v; return d; }
-        if (ahead[i] >= mark) return 0;
-        if (v >= mark * 0.9) { mark = v; return 0; }
+        if (v >= mark * 0.9) { if (ahead[i] < mark) mark = v; return 0; }
+        // A single low reading the next one recovers from is not a reset.
+        if ((raw[i + 1] ?? -Infinity) >= mark) return 0;
         s.reset[i] = true;
         resets++;
         mark = v;
@@ -16427,7 +16433,7 @@ async function saveConfigChanges() {
   saving = true; renderSaveBar();
   if (save) save.textContent = 'Saving…';
 
-  const r = await api('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+  const r = await api(configSaveUrl(), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
   saving = false;
   if (save) { save.innerHTML = ''; save.append('Save', el('kbd', { text: 'Ctrl' }), el('kbd', { text: 'S' })); }
 

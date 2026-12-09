@@ -3,10 +3,7 @@ using Xunit;
 
 namespace rPDU2MQTT.Tests;
 
-/// <summary>
-/// The bridge's own history (#502): fixed-interval files, a slot found by arithmetic, and "no reading"
-/// stored as no reading rather than a zero.
-/// </summary>
+/// <summary>The bridge's own history.</summary>
 public class LocalHistoryStoreTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "rpdu-history-" + Guid.NewGuid().ToString("N")[..8]);
@@ -157,6 +154,58 @@ public class LocalHistoryStoreTests : IDisposable
     }
 
     [Fact]
+    public void AMomentInsideACoarserBucket_IsNotAnsweredWithItsLaterReading()
+    {
+        var store = Store();
+        var hour = new DateTime(2026, 9, 20, 5, 0, 0, DateTimeKind.Utc);
+        store.Write("grid", "energy", hour.AddMinutes(5), 94.3);
+        store.Write("grid", "energy", hour.AddMinutes(55), 111.2);
+        store.Rollup("grid", "energy", hour.AddHours(1).AddMinutes(5));
+
+        var at = hour.AddMinutes(30);
+        Assert.True(double.IsNaN(store.ValueAt("grid", "energy", at, hour.AddDays(30))));
+    }
+
+    [Fact]
+    public void AGapInTheRawTier_IsAnsweredWithTheLastCompletedMinute()
+    {
+        var store = Store();
+        var t = new DateTime(2026, 9, 20, 5, 0, 0, DateTimeKind.Utc);
+        store.Write("grid", "energy", t.AddSeconds(40), 94.3);
+        store.Write("grid", "energy", t.AddMinutes(1).AddSeconds(50), 95.1);
+        store.Rollup("grid", "energy", t.AddMinutes(3));
+
+        Assert.Equal(94.3, store.ValueAt("grid", "energy", t.AddMinutes(1).AddSeconds(45), t.AddMinutes(3)));
+    }
+
+    [Fact]
+    public void AStepIsAnsweredByTheLatestReadingWithinIt()
+    {
+        var store = Store();
+        var t = new DateTime(2026, 9, 20, 5, 0, 0, DateTimeKind.Utc);
+        store.Write("grid", "realpower", t.AddMinutes(3), 1500);
+        store.Rollup("grid", "realpower", t.AddMinutes(20));
+
+        var steps = new[] { t, t.AddMinutes(15) };
+        Assert.Equal(1500, store.Series("grid", "realpower", steps, t.AddDays(10))[1]);
+    }
+
+    [Fact]
+    public void ALocalDayEnd_IsNotAnsweredWithTheUtcDayBucketsLaterReading()
+    {
+        var store = Store();
+        var day = new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc);
+        for (var m = 0; m < 2 * 24 * 60; m += 10) store.Write("inverter", "energy", day.AddMinutes(m), m);
+        store.Rollup("inverter", "energy", day.AddDays(2), buckets: 5000);
+
+        var steps = new[] { day.AddHours(6).AddSeconds(-1), day.AddDays(1).AddHours(6).AddSeconds(-1) };
+        var values = store.Series("inverter", "energy", steps, day.AddDays(2));
+
+        Assert.Equal(350, values[0]);
+        Assert.Equal(24 * 60 + 350, values[1]);
+    }
+
+    [Fact]
     public void RetentionDeletesWholeChunks_AndKeepsTheRecentOnes()
     {
         var store = new LocalSeriesStore(root, rawIntervalSeconds: 10, rawKeepDays: 2);
@@ -218,5 +267,46 @@ public class LocalHistoryStoreTests : IDisposable
         Assert.Equal(1, store.ValueAt("a", "realpower", At(10), At(11)));
         Assert.Equal(2, store.ValueAt("b", "realpower", At(10), At(11)));
         Assert.Equal(3, store.ValueAt("a", "energy", At(10), At(11)));
+    }
+
+    [Fact]
+    public void ARenameMovesTheSeriesToTheNewId()
+    {
+        var store = Store();
+        store.Write("n30_3_4", "realpower", At(10), 340);
+        store.Write("n30_3_4", "energy", At(10), 12);
+
+        Assert.Equal(2, store.Rename([("n30_3_4", "n31_3_6")], ["realpower", "energy", "current"]));
+
+        Assert.Equal(340, store.ValueAt("n31_3_6", "realpower", At(10), At(11)));
+        Assert.Equal(12, store.ValueAt("n31_3_6", "energy", At(10), At(11)));
+        Assert.True(double.IsNaN(store.ValueAt("n30_3_4", "realpower", At(10), At(11))));
+    }
+
+    [Fact]
+    public void ARenameKeepsWhatTheNewIdAlreadyHolds()
+    {
+        var store = Store();
+        store.Write("old", "realpower", At(10), 1);
+        store.Write("old", "realpower", At(10, 0, 10), 2);
+        store.Write("new", "realpower", At(10, 0, 10), 9);
+
+        store.Rename([("old", "new")], ["realpower"]);
+
+        Assert.Equal(1, store.ValueAt("new", "realpower", At(10), At(11)));
+        Assert.Equal(9, store.ValueAt("new", "realpower", At(10, 0, 10), At(11)));
+    }
+
+    [Fact]
+    public void SwappedIdsSwapTheirSeries()
+    {
+        var store = Store();
+        store.Write("a", "realpower", At(10), 1);
+        store.Write("b", "realpower", At(10), 2);
+
+        store.Rename([("a", "b"), ("b", "a")], ["realpower"]);
+
+        Assert.Equal(1, store.ValueAt("b", "realpower", At(10), At(11)));
+        Assert.Equal(2, store.ValueAt("a", "realpower", At(10), At(11)));
     }
 }
