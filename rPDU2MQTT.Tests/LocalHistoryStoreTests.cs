@@ -171,7 +171,7 @@ public class LocalHistoryStoreTests : IDisposable
     {
         var store = Store();
         var t = new DateTime(2026, 9, 20, 5, 0, 0, DateTimeKind.Utc);
-        store.Write("grid", "energy", t.AddSeconds(50), 94.3);
+        store.Write("grid", "energy", t.AddSeconds(40), 94.3);
         store.Write("grid", "energy", t.AddMinutes(1).AddSeconds(50), 95.1);
         store.Rollup("grid", "energy", t.AddMinutes(3));
 

@@ -176,4 +176,51 @@ public class EnergyStoreReadFailureTests
         Assert.True(svc.TryGetValue("grid", EnergyPeriod.Metric, out var today));
         Assert.Equal(59.3, today, 3);
     }
+
+    [Fact]
+    public void WhileTheStoreCannotBeRead_TicksNeverSaveOverIt()
+    {
+        var day = new DateTime(2026, 12, 8, 15, 0, 0, DateTimeKind.Utc);
+        var store = new FlakyStore { Held = { ["grid"] = Grid }, Down = true };
+        var cfg = new Config();
+        cfg.EnergyFlow.Aggregation.TrackPeriods = true;
+        cfg.EnergyFlow.Aggregation.PeriodTimeZone = "UTC";
+        cfg.EnergyFlow.Nodes.Add(new rPDU2MQTT.Models.Config.EnergyFlowNode { Id = "grid" });
+        var svc = new EnergyAggregationService(cfg, new Counter { Value = 4001 }, store);
+
+        for (var i = 0; i < 3; i++) svc.Tick(TimeSpan.FromMinutes(2), day.AddSeconds(10 * i));
+        Assert.Equal(0, store.Saves);
+        Assert.False(svc.TryGetValue("grid", EnergyPeriod.Metric, out _));
+
+        store.Down = false;
+        svc.Tick(TimeSpan.FromMinutes(2), day.AddMinutes(1));
+        Assert.True(svc.TryGetValue("grid", EnergyPeriod.Metric, out var today));
+        Assert.Equal(52.2, today, 3);
+    }
+
+    [Fact]
+    public void ASpikeInTheRecordedCounter_DoesNotStopTheRebuild()
+    {
+        var day = new DateTime(2026, 12, 8, 0, 0, 0, DateTimeKind.Utc);
+        var live = new Counter { Value = 165.8 };
+        var svc = WithHistory(live, [(day.AddMinutes(1), 88.3), (day.AddHours(5).AddMinutes(9), 111.2),
+                                     (day.AddHours(5).AddMinutes(10), 99.4), (day.AddHours(20), 164.3)]);
+
+        svc.Sample(TimeSpan.FromMinutes(2), day.AddHours(20).AddMinutes(30));
+
+        Assert.True(svc.TryGetValue("grid", EnergyPeriod.Metric, out var today));
+        Assert.Equal(77.5, today, 3);
+    }
+
+    [Theory]
+    [InlineData(0, 1, true)]
+    [InlineData(-30, 1, true)]
+    [InlineData(-120, 1, false)]
+    [InlineData(0, 7, false)]
+    public void TheCurrentMomentIsAnsweredLive(int secondsAgo, int span, bool live)
+    {
+        var now = new DateTime(2026, 12, 9, 2, 40, 48, DateTimeKind.Utc);
+        var at = FlowMoment.Historical(now.AddSeconds(secondsAgo), span, now);
+        Assert.Equal(live, at is null);
+    }
 }

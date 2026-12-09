@@ -20,6 +20,7 @@ public sealed class LocalHistoryWriterService(Config cfg, IFlowValueSource live,
 
     private DateTime keptUpTo = DateTime.MinValue;
     private Task housekeeping = Task.CompletedTask;
+    internal Func<System.Action, Task> RunHousekeeping { get; set; } = Task.Run;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -93,7 +94,7 @@ public sealed class LocalHistoryWriterService(Config cfg, IFlowValueSource live,
                 }
                 catch (Exception ex) { Log.Warning($"Local history: housekeeping failed ({ex.Message})."); }
             }
-            if (background) housekeeping = Task.Run(Keep);
+            if (background) housekeeping = RunHousekeeping(Keep);
             else Keep();
         }
         return readings.Count;

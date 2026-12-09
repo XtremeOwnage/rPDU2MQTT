@@ -167,26 +167,13 @@ public sealed class EnergyAggregationService : BackgroundService, IFlowValueSour
 
         var maxGap = TimeSpan.FromSeconds(Math.Max(1, agg.MaxGapSeconds));
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(Math.Max(1, agg.SampleIntervalSeconds)));
-        // A standby mirrors the leader's totals instead of accumulating its own.
-        var mirroring = false;
         try
         {
             do
             {
                 try
                 {
-                    if (Leading)
-                    {
-                        // Just promoted: carry on from where the last leader got to, not from this copy.
-                        if (mirroring) { LoadTotals(mirror: true); mirroring = false; }
-                        else if (!loaded) LoadTotals();
-                        if (loaded) Sample(maxGap);
-                    }
-                    else
-                    {
-                        LoadTotals(mirror: true);
-                        mirroring = true;
-                    }
+                    Tick(maxGap, DateTime.UtcNow);
                 }
                 catch (Exception ex) { Log.Warning($"Energy aggregation pass failed: {ex.Message}"); }
             }
@@ -202,6 +189,23 @@ public sealed class EnergyAggregationService : BackgroundService, IFlowValueSour
     }
 
     private bool Leading => leader is null || leader.IsLeader;
+
+    private bool mirroring;
+
+    /// <summary>One timer tick: mirror as a standby, else load if not yet loaded and sample.</summary>
+    internal void Tick(TimeSpan maxGap, DateTime now)
+    {
+        if (!Leading)
+        {
+            LoadTotals(mirror: true);
+            mirroring = true;
+            return;
+        }
+        // Just promoted: carry on from where the last leader got to.
+        if (mirroring) { LoadTotals(mirror: true); mirroring = false; }
+        else if (!loaded) LoadTotals();
+        if (loaded) Sample(maxGap, now);
+    }
 
     /// <summary>One pass: integrate node power, and fold in every outlet's own counter.</summary>
     internal void Sample(TimeSpan maxGap) => Sample(maxGap, DateTime.UtcNow);
