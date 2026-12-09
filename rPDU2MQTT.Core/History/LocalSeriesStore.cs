@@ -177,10 +177,11 @@ public sealed class LocalSeriesStore
     private double EndOfBucket(string node, string metric, SeriesTier tier, DateTime atUtc)
     {
         var end = Floor(atUtc, tier.IntervalSeconds);
-        if ((atUtc - end).TotalSeconds > toleranceSeconds) return double.NaN;
+        var minute = tier.IntervalSeconds <= 60;
+        if (!minute && (atUtc - end).TotalSeconds > toleranceSeconds) return double.NaN;
         var before = end.AddTicks(-1);
         var chunk = ExistingChunk(node, metric, tier, before);
-        return chunk is null ? double.NaN : chunk.At(chunk.SlotOf(before), 0);
+        return chunk is null ? double.NaN : chunk.At(chunk.SlotOf(before), minute ? 2 : 0);
     }
 
     private double FromTier(string node, string metric, SeriesTier tier, DateTime atUtc)

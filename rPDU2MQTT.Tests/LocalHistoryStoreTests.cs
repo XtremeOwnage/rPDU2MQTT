@@ -167,6 +167,18 @@ public class LocalHistoryStoreTests : IDisposable
     }
 
     [Fact]
+    public void AGapInTheRawTier_IsAnsweredWithTheLastCompletedMinute()
+    {
+        var store = Store();
+        var t = new DateTime(2026, 9, 20, 5, 0, 0, DateTimeKind.Utc);
+        store.Write("grid", "energy", t.AddSeconds(50), 94.3);
+        store.Write("grid", "energy", t.AddMinutes(1).AddSeconds(50), 95.1);
+        store.Rollup("grid", "energy", t.AddMinutes(3));
+
+        Assert.Equal(94.3, store.ValueAt("grid", "energy", t.AddMinutes(1).AddSeconds(45), t.AddMinutes(3)));
+    }
+
+    [Fact]
     public void RetentionDeletesWholeChunks_AndKeepsTheRecentOnes()
     {
         var store = new LocalSeriesStore(root, rawIntervalSeconds: 10, rawKeepDays: 2);
