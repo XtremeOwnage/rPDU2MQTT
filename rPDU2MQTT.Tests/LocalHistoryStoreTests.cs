@@ -191,6 +191,21 @@ public class LocalHistoryStoreTests : IDisposable
     }
 
     [Fact]
+    public void ALocalDayEnd_IsNotAnsweredWithTheUtcDayBucketsLaterReading()
+    {
+        var store = Store();
+        var day = new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc);
+        for (var m = 0; m < 2 * 24 * 60; m += 10) store.Write("inverter", "energy", day.AddMinutes(m), m);
+        store.Rollup("inverter", "energy", day.AddDays(2), buckets: 5000);
+
+        var steps = new[] { day.AddHours(6).AddSeconds(-1), day.AddDays(1).AddHours(6).AddSeconds(-1) };
+        var values = store.Series("inverter", "energy", steps, day.AddDays(2));
+
+        Assert.Equal(350, values[0]);
+        Assert.Equal(24 * 60 + 350, values[1]);
+    }
+
+    [Fact]
     public void RetentionDeletesWholeChunks_AndKeepsTheRecentOnes()
     {
         var store = new LocalSeriesStore(root, rawIntervalSeconds: 10, rawKeepDays: 2);

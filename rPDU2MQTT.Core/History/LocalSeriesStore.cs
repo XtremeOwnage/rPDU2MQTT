@@ -227,12 +227,13 @@ public sealed class LocalSeriesStore
 
             if (chunk is not null)
             {
-                var first = Math.Max(0, chunk.SlotOf(steps[at]) - reach);
+                var first = Math.Max(0, chunk.SlotOf(steps[at]) - reach - 1);
                 var end = chunk.SlotOf(steps[last]);
                 var window = chunk.Read(first, (int)(end - first + 1));
                 for (var i = at; i <= last; i++)
                 {
-                    var slot = chunk.SlotOf(steps[i]) - first;
+                    if (Standing(tier, steps[i]) is not { } standing || chunk.SlotOf(standing) < first) continue;
+                    var slot = chunk.SlotOf(standing) - first;
                     for (var back = Math.Min(slot, window.Length - 1); back >= 0 && slot - back <= reach; back--)
                         if (!double.IsNaN(window[back])) { values[i] = window[back]; break; }
                 }
@@ -247,7 +248,18 @@ public sealed class LocalSeriesStore
             if (other == tier || !values.Any(double.IsNaN)) continue;
             FillFrom(node, metric, other, steps, values, endOfBucket: other.IntervalSeconds > tier.IntervalSeconds);
         }
+        // Nothing finer kept: the bucket the step falls in.
+        if (tier.IntervalSeconds > 60 && values.Any(double.IsNaN)) FillFrom(node, metric, tier, steps, values, endOfBucket: false);
         return values;
+    }
+
+    // An hour or day bucket holds its last reading, so a step stands on the bucket that ended at it.
+    private DateTime? Standing(SeriesTier tier, DateTime step)
+    {
+        if (tier.IntervalSeconds <= 60) return step;
+        var start = Floor(step, tier.IntervalSeconds);
+        if ((start.AddSeconds(tier.IntervalSeconds) - step).TotalSeconds <= toleranceSeconds) return step;
+        return (step - start).TotalSeconds <= toleranceSeconds ? start.AddTicks(-1) : null;
     }
 
     private void FillFrom(string node, string metric, SeriesTier tier, IReadOnlyList<DateTime> steps, double[] values, bool endOfBucket)
