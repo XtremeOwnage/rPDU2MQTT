@@ -11861,12 +11861,9 @@ function trendsPage(nav     , sections     , spec            ) {
 }
 
 // ── sections/trends.ts ──────────────────────────────────────────
-// Trends: the whole system over the chosen window — the grid, self-sufficiency, and where the energy came from.
 
 function addTrendsSection(nav     , sections     ) {
-  // The same figures as a table, under the charts: a number is easier to read off than a bar.
   const tableBox = el('div', { class: 'trend-table-wrap' });
-  // The window in a handful of figures, above the charts: what the table's totals row says, where it is seen first.
   const summaryBox = el('div', { class: 'trend-sum' });
   const { link, sec } = trendsPage(nav, sections, {
     label: 'Trends',
@@ -11874,6 +11871,16 @@ function addTrendsSection(nav     , sections     ) {
     stackable: false,
     above: () => [summaryBox],
     below: () => [tableBox],
+    timeline: (_p, whole) => {
+      const all        = whole?.series || [];
+      const n = all[0]?.values?.length || 0;
+      const lines         = [];
+      ([['grid', 'Grid', KIND_COLOR.grid], ['solar', 'Solar', KIND_COLOR.solar], ['home', 'Home', KIND_COLOR.load]]         ).forEach(([role, label, color]) => {
+        const list = all.filter((s     ) => s.balance === role && !isReturn(s));
+        if (list.length) lines.push({ label, color, values: Array.from({ length: n }, (_, d) => sumKnown(list.map((s     ) => signed(s)[d]))) });
+      });
+      return lines;
+    },
     render: (p) => {
       const body = p.body();
       summaryBox.innerHTML = '';
@@ -11884,8 +11891,6 @@ function addTrendsSection(nav     , sections     ) {
       const partial                = body.partial || null;
       const all        = body.series || [];
       const sumOf = (list       ) => days.map((_, d) => sumKnown(list.map((s     ) => signed(s)[d])));
-      // The series a total is made of, as the server decided: the Balance where one is set, else each node
-      // of the kind that nothing else already counts — a PV total and its strings are one solar (#491).
       const ofKind = (role        , want                      ) =>
         all.filter((s     ) => s.balance === role && (!want || want(s)));
       const byKind = (role        ) => {
@@ -11911,8 +11916,6 @@ function addTrendsSection(nav     , sections     ) {
       const solar = byKind('solar'), batt = byKind('battery'), load = byKind('home');
 
       // --- Solar share ------------------------------------------------------------------------------
-      // Two shares of the same home energy on one axis. A share of energy over a period; instantaneous power is a
-      // different quantity.
       if (p.summable() && (solar || gridIn) && (load || gridIn) && (load || solar)) {
         const imported = gridSupply.length ? sumOf(gridSupply) : null;
         const homeOn = (d        ) => homeEnergy({
@@ -11959,8 +11962,6 @@ function addTrendsSection(nav     , sections     ) {
       // --- The same thing as a table ---------------------------------------------------------------
       tableBox.innerHTML = '';
       const positive = (list       ) => sumOf(list).map(v => (v == null ? null : Math.abs(v)));
-      // A day counted from a counter that had been re-based is what is known to have run since, which may be
-      // short of the whole day. The figure is shown, and marked as the floor it is.
       const resetOn = (list       ) => days.map((_, d) => list.some((x     ) => x.reset?.[d]));
       const resets                            = {
         Solar: resetOn(ofKind('solar')),
@@ -11973,8 +11974,6 @@ function addTrendsSection(nav     , sections     ) {
       resets.Load = days.map((_, d) => Object.entries(resets).some(([k, on]) => k !== 'Load' && on[d]));
       const gridBack = ofKind('grid', (x     ) => isReturn(x));
       const used = sumOf(ofKind('grid', (x     ) => !isReturn(x))), sent = positive(gridBack);
-      // What the meter nets out to: import less export. With nothing exporting at all, the import is the net;
-      // with an export series that has no reading for a day, that day's net is unknown rather than the import.
       const netGrid = days.map((_, d) => used[d] == null ? null
         : !gridBack.length ? used[d]
           : sent[d] == null ? null : used[d]  - sent[d] );
@@ -11986,7 +11985,6 @@ function addTrendsSection(nav     , sections     ) {
         ['Grid exported', sent],
         ['Net grid', netGrid],
       ];
-      // The home: what it was measured as, else what the measured sources leave for it.
       const loadKind = byKind('home');
       columns[0][1] = days.map((_, d) => homeEnergy({
         ...(loadKind ? { load: loadKind[d] } : {}),
@@ -12000,7 +11998,6 @@ function addTrendsSection(nav     , sections     ) {
       if (p.summable() && shown.length) {
         const col = (name        ) => shown.find(([label]) => label === name)?.[1] || null;
         const fig = (v               ) => v == null ? '—' : (Math.round(v * (p.cost() ? 100 : 10)) / (p.cost() ? 100 : 10)).toLocaleString('en-US');
-        // A share over the window counts only the days both of its figures are known for.
         const share = (of                          , by                          , f                                            ) => {
           if (!of || !by) return null;
           const both = days.map((_, d) => d).filter(d => of[d] != null && by[d] != null);
@@ -12022,7 +12019,6 @@ function addTrendsSection(nav     , sections     ) {
         const ns = share(home, sol, (h, x) => netSolarPct(h, x));
         if (ns != null) tile('Net solar', `${Math.round(ns)}%`, 'solar ÷ home energy', 'solar', 'Over the days with both a load and a solar reading.');
 
-        // Cost reads to the cent.
         const scale = p.cost() ? 100 : 10;
         const num = (v               ) => (v == null ? '—' : Math.round(v * scale) / scale === 0 ? '0' : (Math.round(v * scale) / scale).toLocaleString('en-US'));
         const table = el('table', { class: 'trend-table' });
@@ -12033,7 +12029,6 @@ function addTrendsSection(nav     , sections     ) {
         table.appendChild(el('thead', {}, el('tr', {}, el('th', { text: p.perDay() ? 'Day' : 'At' }),
           ...shown.map(([label]) => el('th', { text: `${label} (${units})`, title: why[label] || '' })))));
         const rows = el('tbody');
-        // Newest first: the day being asked about is nearly always the last one.
         days.map((day, d) => ({ day, d })).reverse().forEach(({ day, d }) => {
           const tr = el('tr', { class: day === partial ? 'is-partial' : '' });
           tr.dataset.day = day;
@@ -12047,7 +12042,6 @@ function addTrendsSection(nav     , sections     ) {
           rows.appendChild(tr);
         });
         table.appendChild(rows);
-        // A column's total is only a total when every day of it is known: one missing day makes it unknown.
         const foot = el('tr', { class: 'is-total' });
         foot.appendChild(el('th', { text: 'Total' }));
         shown.forEach(([, values]) => {
