@@ -157,6 +157,8 @@ public static class ServiceConfiguration
                 sp.GetService<LeaderState>(),
                 sp.GetService<Core.History.LocalSeriesStore>() is { } local
                     ? (node, metric, from, to) => local.Readings(node, metric, from, to, 60)
+                        .Concat(local.Readings(node, metric, from, to, Math.Max(1, cfg.EnergyFlow.Aggregation.SampleIntervalSeconds)))
+                        .OrderBy(p => p.At).ToList()
                     : null));
             // Only the worker accumulates; other roles read the store.
             if (worker)

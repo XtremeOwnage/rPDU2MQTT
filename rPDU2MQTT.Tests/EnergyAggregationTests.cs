@@ -6,10 +6,7 @@ using Xunit;
 
 namespace rPDU2MQTT.Tests;
 
-/// <summary>
-/// The service around the integrator: which nodes it samples, what it reports, and — the part that could
-/// quietly corrupt data — that a derived figure never displaces a measured one.
-/// </summary>
+/// <summary>The service around the integrator: which nodes it samples, what it reports, and.</summary>
 public class EnergyAggregationTests
 {
     /// <summary>A source whose readings the test controls.</summary>
@@ -31,9 +28,7 @@ public class EnergyAggregationTests
     [Fact]
     public void AMeasuredEnergySource_BeatsTheDerivedOne()
     {
-        // The precedence that protects real data: the composite takes the first source with a reading, and
-        // the aggregator is registered last. A node metered in kWh must keep reporting its meter, not an
-        // integral of its own wattage.
+        // The precedence that protects real data.
         var measured = new Fixed();
         measured.Values[("solar", "energy")] = 91.5;      // a real energy binding
         var derived = new Fixed();
@@ -48,8 +43,7 @@ public class EnergyAggregationTests
     [Fact]
     public void ANodeNeverSampled_ReportsNothing_RatherThanZero()
     {
-        // Zero is a claim — "this node used no energy". Absent is the truth when nothing has been measured,
-        // and the flow renders absent as "no data" instead of a fabricated total.
+        // Zero is a claim — "this node used no energy".
         var svc = new EnergyAggregationService(ConfigWith("solar"), new Fixed(), new MemoryEnergyStore());
 
         Assert.False(svc.TryGetValue("solar", "energy", out _));
@@ -67,8 +61,7 @@ public class EnergyAggregationTests
     [Fact]
     public void TotalsAreCarriedOverFromTheStore()
     {
-        // The restart case. The service must continue a count, not restart it — a drop reads downstream as
-        // a meter reset and rewrites history that was already correct.
+        // The restart case.
         var store = new MemoryEnergyStore();
         store.Save(new Dictionary<string, EnergyState>
         {
@@ -76,8 +69,7 @@ public class EnergyAggregationTests
         });
 
         var svc = new EnergyAggregationService(ConfigWith("solar"), new Fixed(), store);
-        // Call the carry-over directly. The first version started the service and slept, which passed
-        // locally and failed on a slower CI runner — a race, not a test.
+        // Call the carry-over directly.
         Assert.Equal(1, svc.LoadTotals());
 
         Assert.True(svc.TryGetValue("solar", "energy", out var v));
@@ -119,8 +111,7 @@ public class EnergyAggregationTests
     [Fact]
     public void AnOutletsDailyTotal_IsTheRiseOfItsOwnCounter_NotItsLifetimeFigure()
     {
-        // The PDU arrives mid-life reading 7,371 kWh. Publishing that as "today" is what put a lifetime
-        // figure next to a freshly-derived one and produced a panel eleven times its own feeder.
+        // The PDU arrives mid-life reading 7,371 kWh.
         var pdus = new OnePdu();
         var svc = new EnergyAggregationService(PeriodConfig(), new Fixed(), new MemoryEnergyStore(), pdus);
         var t0 = new DateTime(2026, 8, 1, 8, 0, 0, DateTimeKind.Utc);
@@ -175,9 +166,7 @@ public class EnergyAggregationTests
     [Fact]
     public void ANodeBoundToARealEnergyCounter_StillGetsADailyTotal()
     {
-        // The case the whole thing turns on. Solar Assistant publishes the inverter's cumulative kWh, so the
-        // node was never integrated and had no state at all — it kept its lifetime figure and went on
-        // disagreeing with the PDUs by a factor of eleven. Its rise is re-based like any other counter.
+        // The case the whole thing turns on.
         var cfg = PeriodConfig();
         cfg.EnergyFlow.Nodes.Add(new EnergyFlowNode { Id = "flexboss" });
         var live = new Fixed();
@@ -193,16 +182,14 @@ public class EnergyAggregationTests
         Assert.True(svc.TryGetValue("flexboss", EnergyPeriod.Metric, out var today));
         Assert.Equal(12.5, today, 6);
 
-        // And its lifetime figure is left to the source that actually measures it — offering our re-based
-        // total as `energy` would hand Home Assistant a number 740 kWh below the meter it came from.
+        // And its lifetime figure is left to the source that actually measures it.
         Assert.False(svc.TryGetValue("flexboss", "energy", out _));
     }
 
     [Fact]
     public void TheReturnLane_GetsItsOwnDailyTotal_RatherThanNettingOffTheSupply()
     {
-        // A battery charging and a battery discharging are two quantities, not one signed one. Folding them
-        // together would make a day of heavy cycling look like a quiet one.
+        // A battery charging and a battery discharging are two quantities, not one signed one.
         var cfg = PeriodConfig();
         cfg.EnergyFlow.Nodes.Add(new EnergyFlowNode { Id = "battery", Kind = "battery" });
         var live = new Fixed();
@@ -226,8 +213,7 @@ public class EnergyAggregationTests
     [Fact]
     public void WithIntegrationOff_ADerivedLifetimeTotal_IsNotOffered()
     {
-        // Periods default on; integration stays opt-in because it IS an estimate. Tracking one must not
-        // quietly switch on the other.
+        // Periods default on; integration stays opt-in because it IS an estimate.
         var cfg = PeriodConfig();
         cfg.EnergyFlow.Nodes.Add(new EnergyFlowNode { Id = "inverter" });
         var live = new Fixed();
@@ -256,8 +242,7 @@ public class EnergyAggregationTests
     [Fact]
     public void ADailyCounter_GivesTheNodeACumulativeTotalOfItsOwn()
     {
-        // A counter declared 'period' gives a daily figure and no cumulative one, so the energy sources it
-        // feeds had no statistic to bind to. Its rises are real energy, so they add up to a lifetime total.
+        // A counter declared 'period' gives a daily figure and no cumulative one.
         var live = new Fixed();
         var svc = new EnergyAggregationService(DailyCounterConfig("solar"), live, new MemoryEnergyStore());
         var t0 = new DateTime(2026, 9, 8, 8, 0, 0, DateTimeKind.Utc);

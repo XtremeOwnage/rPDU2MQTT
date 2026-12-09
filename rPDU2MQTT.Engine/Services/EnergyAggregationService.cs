@@ -278,17 +278,24 @@ public sealed class EnergyAggregationService : BackgroundService, IFlowValueSour
         try { points = history(key, EnergyMetric, start, now); }
         catch (Exception ex) { Log.Warning($"Energy-flow: could not read history to rebuild today's total for '{key}': {ex.Message}"); return s; }
 
-        const double Slack = 0.05;
-        if (points.Count == 0 || points[0].At > start.AddMinutes(15)) return s;
-        for (var i = 1; i < points.Count; i++)
-            if (points[i].Value < points[i - 1].Value - Slack) return s;
-        var first = points[0].Value;
-        if (first > counter + Slack || points[^1].Value > counter + Slack) return s;
+        const double Slack = 0.5;
+        var opening = points.Where(p => p.At <= start.AddMinutes(15)).Select(p => p.Value).ToList();
+        if (opening.Count == 0)
+            return Skip("no reading within 15 minutes of the period start");
+        var first = opening.Min();
+        if (points.Any(p => p.Value < first - Slack) || counter < points.Max(p => p.Value) - Slack)
+            return Skip("the counter reset during the period");
 
         var rise = Math.Max(0, counter - first);
         if (!s.PeriodPartial && rise <= s.PeriodKWh + 0.1) return s;
         Log.Information($"Energy-flow: rebuilt today's total for '{key}' from history: {rise:0.###} kWh since {start:u}.");
         return s with { PeriodStartKWh = s.KWh - rise, PeriodPartial = false };
+
+        EnergyState Skip(string why)
+        {
+            Log.Information($"Energy-flow: did not rebuild today's total for '{key}' from history: {why}.");
+            return s;
+        }
     }
 
     // Integrate power; a known counter is marked so its next reading does not count the same span again.

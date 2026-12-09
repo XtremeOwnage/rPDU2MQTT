@@ -3,10 +3,7 @@ using Xunit;
 
 namespace rPDU2MQTT.Tests;
 
-/// <summary>
-/// The bridge's own history (#502): fixed-interval files, a slot found by arithmetic, and "no reading"
-/// stored as no reading rather than a zero.
-/// </summary>
+/// <summary>The bridge's own history.</summary>
 public class LocalHistoryStoreTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "rpdu-history-" + Guid.NewGuid().ToString("N")[..8]);
@@ -154,6 +151,19 @@ public class LocalHistoryStoreTests : IDisposable
         // Read at a step a day apart, which is the tier a month-long chart uses.
         var steps = new[] { day.AddDays(1) };
         Assert.Equal(123, store.Series("main", "energy", steps, day.AddDays(1).AddMinutes(5))[0]);
+    }
+
+    [Fact]
+    public void AMomentInsideACoarserBucket_IsNotAnsweredWithItsLaterReading()
+    {
+        var store = Store();
+        var hour = new DateTime(2026, 9, 20, 5, 0, 0, DateTimeKind.Utc);
+        store.Write("grid", "energy", hour.AddMinutes(5), 94.3);
+        store.Write("grid", "energy", hour.AddMinutes(55), 111.2);
+        store.Rollup("grid", "energy", hour.AddHours(1).AddMinutes(5));
+
+        var at = hour.AddMinutes(30);
+        Assert.True(double.IsNaN(store.ValueAt("grid", "energy", at, hour.AddDays(30))));
     }
 
     [Fact]
