@@ -113,6 +113,9 @@ public class BreakerConfig : IExtensible
     [YamlMember(Alias = "Rooms")]
     public List<string>? LegacyRooms { get; set; }
 
+    [Description("Tags for this breaker's node on the energy flow.")]
+    public List<string>? Tags { get; set; }
+
     [Description("The energy-flow node that is this circuit. Blank uses the channel measuring it, when a single channel does.")]
     public string Node { get; set; } = "";
 

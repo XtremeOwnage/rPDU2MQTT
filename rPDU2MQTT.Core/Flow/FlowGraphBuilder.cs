@@ -182,6 +182,7 @@ public static class FlowGraphBuilder
         // Breakers are named before the links are read.
         var breakers = PanelNodes.For(flow, new HashSet<string>(label.Keys, StringComparer.OrdinalIgnoreCase));
         foreach (var b in breakers)
+        {
             if (b.Derived && !label.ContainsKey(b.Id))
             {
                 label[b.Id] = b.Label;
@@ -189,6 +190,15 @@ public static class FlowGraphBuilder
                 var breakerTags = AutoTags.For(flow.AutoTags, b.Id);
                 if (breakerTags.Count > 0) tags[b.Id] = breakerTags.ToList();
             }
+            if (!label.ContainsKey(b.Id)) continue;
+            foreach (var t in b.Chain.Breaker.Tags ?? [])
+            {
+                var tag = t?.Trim() ?? "";
+                if (tag.Length == 0) continue;
+                if (!tags.TryGetValue(b.Id, out var list)) tags[b.Id] = list = [];
+                if (!list.Contains(tag, StringComparer.OrdinalIgnoreCase)) list.Add(tag);
+            }
+        }
 
         // Custom directed links (From feeds To) plus legacy Parents (parent feeds child).
         var wiredEdges = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

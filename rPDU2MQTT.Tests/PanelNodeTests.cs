@@ -66,6 +66,20 @@ public class PanelNodeTests
     }
 
     [Fact]
+    public void BreakerTags_ReachItsFlowNode()
+    {
+        var flow = Wiring();
+        flow.AutoTags.Add(new AutoTagRule { Match = "breaker:*", Tags = ["panel"] });
+        flow.Panels[0].Breakers[1].Tags = ["HVAC", " hvac ", ""];
+        flow.Panels[0].Breakers[0].Tags = ["Kitchen"];
+        var g = Build(flow, new() { ["ch5|realpower"] = 240, ["ch1|realpower"] = 1100, ["ch2|realpower"] = 1150 });
+
+        Assert.Equal(["panel", "HVAC"], Node(g, "breaker:main_panel:1,3")!.Tags);
+        Assert.Equal(["Kitchen"], Node(g, "ch5")!.Tags);
+        Assert.Null(Node(g, "ch1")!.Tags);
+    }
+
+    [Fact]
     public void ADoublePoleOnTwoChannels_IsATierOfItsOwn_AboveBothLegs()
     {
         var g = Build(Wiring(), new() { ["ch5|realpower"] = 240, ["ch1|realpower"] = 1100, ["ch2|realpower"] = 1150 });

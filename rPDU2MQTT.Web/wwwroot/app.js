@@ -884,14 +884,9 @@ function formatValue(v     , secret          ) {
 }
 
 // ── tags.ts ─────────────────────────────────────────────────────
-// The one place tags are spelled. Every tag in the document, a chip editor that completes from that list,
-// and the rename/remove that keeps every reference in step.
-//
-// Tags are free-form on purpose (#342), but a filter that names a tag nothing carries silently sends
-// nothing — and a typo in an exclude list is indistinguishable from a working one. So a tag is typed once,
-// where it is defined, and chosen from a list everywhere it is referenced.
+// Tag vocabulary, chip editor, and rename/remove across every holder and filter.
 
-/// Where a tag can be defined: on a node, or on a rule that tags derived PDUs/outlets.
+/// Where a tag can be defined: a node, a breaker, or an auto-tag rule.
 function tagHolders()                                                                                                 {
   const flow = (state.data || {}).EnergyFlow || {};
   const out        = [];
@@ -899,6 +894,10 @@ function tagHolders()                                                           
     list: () => n.Tags, set: (v          ) => { n.Tags = v.length ? v : undefined; },
     what: 'node', name: n.Label || n.Id || '(unnamed)',
   }));
+  (flow.Panels || []).forEach((p     ) => (p.Breakers || []).forEach((b     ) => out.push({
+    list: () => b.Tags, set: (v          ) => { b.Tags = v.length ? v : undefined; },
+    what: 'breaker', name: `${p.Name || p.Id} ${b.Number || b.Slot}${b.Description ? ' — ' + b.Description : ''}`,
+  })));
   (flow.AutoTags || []).forEach((r     ) => out.push({
     list: () => r.Tags, set: (v          ) => { r.Tags = v; },
     what: 'rule', name: r.Match || '(empty match)',
@@ -906,8 +905,7 @@ function tagHolders()                                                           
   return out;
 }
 
-/// Where a tag is only referred to — the per-destination filters. Renaming has to reach these too, or a
-/// rename quietly turns a working filter into one that matches nothing.
+/// Per-destination tag filters.
 function tagReferences()                                                                                    {
   const d = state.data || {};
   const filters                  = [
@@ -925,20 +923,19 @@ function tagReferences()                                                        
   return out;
 }
 
-/// The declared vocabulary: tags given a name and a purpose up front, whether or not anything carries them.
+/// Declared tags, used or not.
 function declaredTags()                                           {
   const flow = (state.data || {}).EnergyFlow || {};
   return (flow.Tags || []).filter((t     ) => t && String(t.Name || '').trim());
 }
 
-/// What a tag was declared to be for, if anything said.
+/// A declared tag's description.
 function tagDescription(tag        )         {
   const d = declaredTags().find(x => String(x.Name).trim().toLowerCase() === tag.trim().toLowerCase());
   return (d && d.Description) || '';
 }
 
-/// Declare a tag. Returns false when one by that name already exists — same name twice is two tags that
-/// look identical and filter differently, which is the failure the whole picker exists to avoid.
+/// Declare a tag. False when it already exists.
 function declareTag(name        , description = '')          {
   const n = (name || '').trim();
   if (!n) return false;
@@ -949,7 +946,7 @@ function declareTag(name        , description = '')          {
   return true;
 }
 
-/// Stop declaring a tag. What carries it is untouched — removeTag is the one that strips it off things.
+/// Undeclare a tag without removing it from holders.
 function undeclareTag(name        ) {
   const flow = (state.data || {}).EnergyFlow || {};
   if (!flow.Tags) return;
@@ -959,8 +956,6 @@ function undeclareTag(name        ) {
 /// Every tag the document defines, in a stable order.
 function knownTags()           {
   const seen = new Map                ();
-  // Declared first: a tag defined before anything carries it has to appear in every picker, or it cannot
-  // be put to use from the place it was defined.
   declaredTags().forEach(d => {
     const k = String(d.Name || '').trim();
     if (k && !seen.has(k.toLowerCase())) seen.set(k.toLowerCase(), k);
@@ -981,7 +976,7 @@ function tagUsage(tag        )                                              {
   };
 }
 
-/// Rename a tag everywhere it appears — definitions and filters alike.
+/// Rename a tag everywhere.
 function renameTag(from        , to        ) {
   declaredTags().forEach((d     ) => {
     if (String(d.Name).trim().toLowerCase() === from.trim().toLowerCase()) d.Name = to.trim();
@@ -1011,8 +1006,7 @@ function removeTag(tag        ) {
   });
 }
 
-// The shared <datalist> every free-entry tag box completes from. One element, rebuilt whenever the set of
-// tags changes, so a tag defined on the Nodes page is offered on every other page without a reload.
+// Shared <datalist> for free-entry tag boxes.
 const DATALIST_ID = 'rpdu-known-tags';
 function syncTagDatalist() {
   let dl      = document.getElementById(DATALIST_ID);
@@ -1025,10 +1019,7 @@ function syncTagDatalist() {
   return dl;
 }
 
-                                          
-
-/// A chip editor for a list of tags: the tags themselves, each removable, and one control to add another.
-/// `arr` is edited in place, so the caller's config object is always current.
+/// Chip editor for a tag list. Edits `arr` in place.
 function tagInput(arr          , opts                  = {})              {
   const wrap = el('div', { class: 'tag-input' });
   const changed = () => { syncTagDatalist(); refreshDirty(); opts.onChange?.(); draw(); };
@@ -1049,7 +1040,6 @@ function tagInput(arr          , opts                  = {})              {
       const x = el('button', { class: 'tag-x', title: `Remove “${t}”`, text: '✕' });
       x.onclick = () => { arr.splice(i, 1); changed(); };
       chip.appendChild(x);
-      // A filter naming a tag nothing defines matches nothing — worth seeing at a glance, not at 2am.
       if (opts.strict && !knownTags().some(k => k.toLowerCase() === String(t).trim().toLowerCase())) {
         chip.classList.add('tag-unknown');
         chip.title = `No node or rule carries “${t}”, so this line does nothing.`;
@@ -1060,7 +1050,6 @@ function tagInput(arr          , opts                  = {})              {
     const known = knownTags().filter(k => !arr.some(x => String(x).trim().toLowerCase() === k.toLowerCase()));
 
     if (opts.strict) {
-      // Chosen, never typed: the whole point of the strict form.
       if (!known.length) {
         wrap.appendChild(el('span', {
           class: 'desc', style: { margin: '0' },
@@ -1076,11 +1065,7 @@ function tagInput(arr          , opts                  = {})              {
       return;
     }
 
-    // Free entry, completing from the tags that already exist — this is where a tag is born.
     syncTagDatalist();
-    // A datalist completes what you type and shows nothing until you do, so a tag already in use looks
-    // like it has to be retyped from memory — and a second spelling of an existing tag is a filter that
-    // silently matches nothing. The existing ones are offered outright, beside the box that invents new.
     if (known.length) {
       const pick = el('select', { class: 'tag-pick' })                     ;
       pick.appendChild(el('option', { value: '', text: `existing (${known.length})…` }));
@@ -1096,10 +1081,10 @@ function tagInput(arr          , opts                  = {})              {
       if (ev.key === 'Tab' && !input.value.trim()) return;   // let Tab move on when there's nothing to commit
       ev.preventDefault();
       if (add(input.value)) input.value = '';
-      // Redrawing replaced this element, so put the cursor back where it was.
+      // Restore focus after redraw.
       (wrap.querySelector('.tag-new')                    )?.focus();
     };
-    // Committing on blur too: typing a tag and clicking Save should not lose it.
+    // Commit on blur.
     input.onblur = () => { if (input.value.trim()) { add(input.value); input.value = ''; } };
     wrap.appendChild(input);
   };
@@ -13057,6 +13042,7 @@ function addPanelScheduleSection(nav     , sections     ) {
     const half = el('select', {})                     ;
     [['', 'the whole slot'], ['1', 'tandem, upper half'], ['2', 'tandem, lower half']].forEach(([v, t]) => half.appendChild(el('option', { value: v, text: t })));
     half.value = String(b?.half || presetHalf || '');
+    const tags           = [...(entry?.Tags || [])];
     const stateSel = el('select', {})                     ;
     [['identified', 'Identified'], ['unknown', 'Not identified yet'], ['unused', 'Unused slot']]
       .forEach(([v, t]) => stateSel.appendChild(el('option', { value: v, text: t })));
@@ -13161,6 +13147,7 @@ function addPanelScheduleSection(nav     , sections     ) {
       target.Poles = Number(poles.value) || 1;
       target.Half = half.value ? Number(half.value) : null;
       target.State = stateSel.value;
+      target.Tags = tags.length ? [...tags] : undefined;
       if (!entry) {
         const p = configPanel(panel.id);
         if (p) ensure(p, 'Breakers', []).push(target);
@@ -13206,7 +13193,7 @@ function addPanelScheduleSection(nav     , sections     ) {
       title: `Slot ${slot}${b ? ` — ${b.number}` : ''}`,
       class: 'ps-sheet',
       body: el('div', { class: 'ps-editor' },
-        section('Breaker', field('Breaker number', number), field('State', stateSel), wide(field('What it feeds', description))),
+        section('Breaker', field('Breaker number', number), field('State', stateSel), wide(field('What it feeds', description)), wide(field('Tags', tagInput(tags, { placeholder: 'e.g. HVAC' })))),
         section('Size', field('Rating (A)', amps), field('Poles', poles, 'Double pole spans the next slot down.'),
           field('Tandem', half, 'Two half-height breakers sharing one slot.')),
         wiring(section('Wiring', field('Wire label', wire), field('Wire gauge', gauge), field('Conductor', conductor))),

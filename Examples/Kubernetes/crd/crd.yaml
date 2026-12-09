@@ -1378,6 +1378,11 @@ spec:
                                 - copper
                                 - aluminium
                                 description: What the wire is made of. Aluminium carries less for the same gauge, so a run sized in copper is not the same run in aluminium.
+                              Tags:
+                                type: array
+                                items:
+                                  type: string
+                                description: Tags for this breaker's node on the energy flow.
                               Node:
                                 type: string
                                 description: The energy-flow node that is this circuit. Blank uses the channel measuring it, when a single channel does.
