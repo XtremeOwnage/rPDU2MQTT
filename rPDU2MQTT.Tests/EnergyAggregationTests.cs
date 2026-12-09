@@ -28,7 +28,6 @@ public class EnergyAggregationTests
     [Fact]
     public void AMeasuredEnergySource_BeatsTheDerivedOne()
     {
-        // The precedence that protects real data.
         var measured = new Fixed();
         measured.Values[("solar", "energy")] = 91.5;      // a real energy binding
         var derived = new Fixed();
@@ -43,7 +42,6 @@ public class EnergyAggregationTests
     [Fact]
     public void ANodeNeverSampled_ReportsNothing_RatherThanZero()
     {
-        // Zero is a claim — "this node used no energy".
         var svc = new EnergyAggregationService(ConfigWith("solar"), new Fixed(), new MemoryEnergyStore());
 
         Assert.False(svc.TryGetValue("solar", "energy", out _));
@@ -52,7 +50,6 @@ public class EnergyAggregationTests
     [Fact]
     public void ItOnlyAnswersForEnergy()
     {
-        // It derives kWh and nothing else; answering for power would shadow the real reading it integrates.
         var svc = new EnergyAggregationService(ConfigWith("solar"), new Fixed(), new MemoryEnergyStore());
         Assert.False(svc.TryGetValue("solar", "realpower", out _));
         Assert.False(svc.TryGetValue("solar", "voltage", out _));
@@ -61,7 +58,6 @@ public class EnergyAggregationTests
     [Fact]
     public void TotalsAreCarriedOverFromTheStore()
     {
-        // The restart case.
         var store = new MemoryEnergyStore();
         store.Save(new Dictionary<string, EnergyState>
         {
@@ -69,7 +65,6 @@ public class EnergyAggregationTests
         });
 
         var svc = new EnergyAggregationService(ConfigWith("solar"), new Fixed(), store);
-        // Call the carry-over directly.
         Assert.Equal(1, svc.LoadTotals());
 
         Assert.True(svc.TryGetValue("solar", "energy", out var v));
@@ -111,7 +106,6 @@ public class EnergyAggregationTests
     [Fact]
     public void AnOutletsDailyTotal_IsTheRiseOfItsOwnCounter_NotItsLifetimeFigure()
     {
-        // The PDU arrives mid-life reading 7,371 kWh.
         var pdus = new OnePdu();
         var svc = new EnergyAggregationService(PeriodConfig(), new Fixed(), new MemoryEnergyStore(), pdus);
         var t0 = new DateTime(2026, 8, 1, 8, 0, 0, DateTimeKind.Utc);
@@ -166,7 +160,6 @@ public class EnergyAggregationTests
     [Fact]
     public void ANodeBoundToARealEnergyCounter_StillGetsADailyTotal()
     {
-        // The case the whole thing turns on.
         var cfg = PeriodConfig();
         cfg.EnergyFlow.Nodes.Add(new EnergyFlowNode { Id = "flexboss" });
         var live = new Fixed();
@@ -182,14 +175,43 @@ public class EnergyAggregationTests
         Assert.True(svc.TryGetValue("flexboss", EnergyPeriod.Metric, out var today));
         Assert.Equal(12.5, today, 6);
 
-        // And its lifetime figure is left to the source that actually measures it.
         Assert.False(svc.TryGetValue("flexboss", "energy", out _));
+    }
+
+    [Fact]
+    public void ADailyTotalWhoseSourceWentStale_IsWithheld()
+    {
+        var cfg = PeriodConfig();
+        cfg.EnergyFlow.Nodes.Add(new EnergyFlowNode { Id = "grid" });
+        cfg.EnergyFlow.Nodes.Add(new EnergyFlowNode { Id = "panel" });
+        var live = new Fixed();
+        var svc = new EnergyAggregationService(cfg, live, new MemoryEnergyStore());
+        var t0 = new DateTime(2026, 8, 1, 8, 0, 0, DateTimeKind.Utc);
+
+        live.Values[("grid", "energy")] = 100;
+        live.Values[("panel", "energy")] = 50;
+        svc.Sample(TimeSpan.FromMinutes(2), t0.AddDays(-1));
+        svc.Sample(TimeSpan.FromMinutes(2), t0);
+        live.Values[("grid", "energy")] = 104;
+        svc.Sample(TimeSpan.FromMinutes(2), t0.AddMinutes(1));
+        Assert.True(svc.TryGetValue("grid", EnergyPeriod.Metric, out var v));
+        Assert.Equal(4, v, 6);
+
+        live.Values.Remove(("grid", "energy"));
+        svc.Sample(TimeSpan.FromMinutes(2), t0.AddMinutes(10));
+
+        Assert.False(svc.TryGetValue("grid", EnergyPeriod.Metric, out _));
+        Assert.True(svc.TryGetValue("panel", EnergyPeriod.Metric, out _));
+
+        live.Values[("grid", "energy")] = 110;
+        svc.Sample(TimeSpan.FromMinutes(2), t0.AddMinutes(11));
+        Assert.True(svc.TryGetValue("grid", EnergyPeriod.Metric, out v));
+        Assert.Equal(10, v, 6);
     }
 
     [Fact]
     public void TheReturnLane_GetsItsOwnDailyTotal_RatherThanNettingOffTheSupply()
     {
-        // A battery charging and a battery discharging are two quantities, not one signed one.
         var cfg = PeriodConfig();
         cfg.EnergyFlow.Nodes.Add(new EnergyFlowNode { Id = "battery", Kind = "battery" });
         var live = new Fixed();
@@ -213,7 +235,6 @@ public class EnergyAggregationTests
     [Fact]
     public void WithIntegrationOff_ADerivedLifetimeTotal_IsNotOffered()
     {
-        // Periods default on; integration stays opt-in because it IS an estimate.
         var cfg = PeriodConfig();
         cfg.EnergyFlow.Nodes.Add(new EnergyFlowNode { Id = "inverter" });
         var live = new Fixed();
@@ -242,7 +263,6 @@ public class EnergyAggregationTests
     [Fact]
     public void ADailyCounter_GivesTheNodeACumulativeTotalOfItsOwn()
     {
-        // A counter declared 'period' gives a daily figure and no cumulative one.
         var live = new Fixed();
         var svc = new EnergyAggregationService(DailyCounterConfig("solar"), live, new MemoryEnergyStore());
         var t0 = new DateTime(2026, 9, 8, 8, 0, 0, DateTimeKind.Utc);
@@ -255,14 +275,12 @@ public class EnergyAggregationTests
         Assert.True(svc.TryGetValue("solar", "energy", out var beforeMidnight));
         Assert.Equal(17.4, beforeMidnight, 6);
 
-        // Midnight: the device zeroes it, and two low readings confirm the restart.
         live.Values[("solar", EnergyPeriod.Metric)] = 0;
         svc.Sample(TimeSpan.FromMinutes(2), t0.AddHours(17));
         svc.Sample(TimeSpan.FromMinutes(2), t0.AddHours(17).AddMinutes(2));
         live.Values[("solar", EnergyPeriod.Metric)] = 5;
         svc.Sample(TimeSpan.FromMinutes(2), t0.AddHours(22));
 
-        // The total carries across the rollover instead of being thrown away by it.
         Assert.True(svc.TryGetValue("solar", "energy", out var after));
         Assert.Equal(22.4, after, 6);
     }
@@ -270,7 +288,6 @@ public class EnergyAggregationTests
     [Fact]
     public void ADailyCountersReturnLane_GetsACumulativeTotalToo()
     {
-        // A battery source needs both directions, so losing the charge lane loses the whole bucket.
         var live = new Fixed();
         var svc = new EnergyAggregationService(DailyCounterConfig("battery", "in"), live, new MemoryEnergyStore());
         var t0 = new DateTime(2026, 9, 8, 8, 0, 0, DateTimeKind.Utc);
@@ -288,7 +305,6 @@ public class EnergyAggregationTests
     [Fact]
     public void ALifetimeCountersReturnLane_KeepsTheSamePrecedenceAsItsSupplyLane()
     {
-        // Both lanes take the same precedence: where the device keeps a real cumulative counter, that is the figure.
         var cfg = PeriodConfig();
         cfg.EnergyFlow.Nodes.Add(new EnergyFlowNode { Id = "grid" });
         var live = new Fixed();
@@ -303,7 +319,6 @@ public class EnergyAggregationTests
         svc.Sample(TimeSpan.FromMinutes(2), t0.AddHours(3));
 
         Assert.False(svc.TryGetValue("grid", inKey, out _));
-        // The daily figure for that lane is ours to give, and does come back.
         Assert.True(svc.TryGetValue("grid", FlowMetricKey.For(EnergyPeriod.Metric, "in"), out var today));
         Assert.Equal(21.9, today, 6);
     }
@@ -311,7 +326,6 @@ public class EnergyAggregationTests
     [Fact]
     public void ALifetimeCounter_StillKeepsItsOwnEpoch()
     {
-        // A node whose device keeps a genuine lifetime counter still publishes that counter, not our re-based total.
         var cfg = PeriodConfig();
         cfg.EnergyFlow.Nodes.Add(new EnergyFlowNode { Id = "flexboss" });
         var live = new Fixed();
