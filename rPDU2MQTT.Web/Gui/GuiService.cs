@@ -613,6 +613,9 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
             var data = await ResolveData(id, pdu, cts.Token);
             var m = string.IsNullOrEmpty(metric) ? FlowGraphBuilder.DefaultMetric : metric;
 
+            // The current moment is answered live, so "today" and live agree.
+            atUtc = Core.Flow.FlowMoment.Historical(atUtc, spanDays, DateTime.UtcNow);
+
             // A past moment: the graph built from that instant's values.
             var values = live;
             if (atUtc is { } at)

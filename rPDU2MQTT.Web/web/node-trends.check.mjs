@@ -64,6 +64,7 @@ const counter = {
     { node: 'battery', label: 'Battery', kind: 'battery', values: [40, 0, 41, 42] },
     { node: 'panel', label: 'Main panel', kind: 'panel', values: [111, 109, 109.5, 113] },
     { node: 'charger', label: 'Car charger', kind: 'outlet', values: [140, 141, 142, 141.5] },
+    { node: 'weekly', label: 'Weekly counter', kind: 'outlet', values: [300, 20, 160, 310] },
   ],
 };
 
@@ -349,9 +350,10 @@ if (!cellsOf('Main panel').includes('2') || cellsOf('Main panel').some(c => /^1(
   fail(`recovered fall counted as a reset: ${cellsOf('Main panel').join(' | ')}`);
 if (!cellsOf('Car charger').includes('2') || cellsOf('Car charger').some(c => /^141/.test(c)))
   fail(`small fall counted as a reset: ${cellsOf('Car charger').join(' | ')}`);
+if (!cellsOf('Weekly counter').includes('310')) fail(`a reset the counter later climbed past was dropped: ${cellsOf('Weekly counter').join(' | ')}`);
 // …and the page says how much of what it drew came from a counter that had been re-based.
 const statusText = query(sec, '.ld-count')?.textContent || '';
-if (!/1 counted from a counter reset/.test(statusText)) fail(`the page does not say a reading came from a reset counter: "${statusText}"`);
+if (!/2 counted from a counter reset/.test(statusText)) fail(`the page does not say a reading came from a reset counter: "${statusText}"`);
 if (!/ change, /.test(blurb())) fail(`the page does not say it charted differences: ${blurb().slice(0, 160)}`);
 if (query(sec, 'th', true).some(h => /kWh, est/.test(h.textContent))) fail('energy readings were integrated as if they were watts');
 
