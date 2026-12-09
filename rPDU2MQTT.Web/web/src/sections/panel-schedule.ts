@@ -6,6 +6,7 @@ import { refreshDirty } from '../dirty.js';
 import { collides, column, rowOf } from '../panel-layout.js';
 import { extensionsFor, renderExtensions } from '../entity-extensions.js';
 import { integrationIds } from '../plugin-pages.js';
+import { tagInput } from '../tags.js';
 import { openNodeSheet } from './nodes.js';
 import { timelineStrip } from './timeline.js';
 import { stepToFit } from './trends-shared.js';
@@ -410,6 +411,7 @@ export function addPanelScheduleSection(nav: any, sections: any) {
     const half = el('select', {}) as HTMLSelectElement;
     [['', 'the whole slot'], ['1', 'tandem, upper half'], ['2', 'tandem, lower half']].forEach(([v, t]) => half.appendChild(el('option', { value: v, text: t })));
     half.value = String(b?.half || presetHalf || '');
+    const tags: string[] = [...(entry?.Tags || [])];
     const stateSel = el('select', {}) as HTMLSelectElement;
     [['identified', 'Identified'], ['unknown', 'Not identified yet'], ['unused', 'Unused slot']]
       .forEach(([v, t]) => stateSel.appendChild(el('option', { value: v, text: t })));
@@ -514,6 +516,7 @@ export function addPanelScheduleSection(nav: any, sections: any) {
       target.Poles = Number(poles.value) || 1;
       target.Half = half.value ? Number(half.value) : null;
       target.State = stateSel.value;
+      target.Tags = tags.length ? [...tags] : undefined;
       if (!entry) {
         const p = configPanel(panel.id);
         if (p) ensure(p, 'Breakers', []).push(target);
@@ -559,7 +562,7 @@ export function addPanelScheduleSection(nav: any, sections: any) {
       title: `Slot ${slot}${b ? ` — ${b.number}` : ''}`,
       class: 'ps-sheet',
       body: el('div', { class: 'ps-editor' },
-        section('Breaker', field('Breaker number', number), field('State', stateSel), wide(field('What it feeds', description))),
+        section('Breaker', field('Breaker number', number), field('State', stateSel), wide(field('What it feeds', description)), wide(field('Tags', tagInput(tags, { placeholder: 'e.g. HVAC' })))),
         section('Size', field('Rating (A)', amps), field('Poles', poles, 'Double pole spans the next slot down.'),
           field('Tandem', half, 'Two half-height breakers sharing one slot.')),
         wiring(section('Wiring', field('Wire label', wire), field('Wire gauge', gauge), field('Conductor', conductor))),

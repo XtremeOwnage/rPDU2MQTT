@@ -1,14 +1,9 @@
-// The one place tags are spelled. Every tag in the document, a chip editor that completes from that list,
-// and the rename/remove that keeps every reference in step.
-//
-// Tags are free-form on purpose (#342), but a filter that names a tag nothing carries silently sends
-// nothing — and a typo in an exclude list is indistinguishable from a working one. So a tag is typed once,
-// where it is defined, and chosen from a list everywhere it is referenced.
+// Tag vocabulary, chip editor, and rename/remove across every holder and filter.
 import { el, btn } from './helpers.js';
 import { state } from './state.js';
 import { refreshDirty } from './dirty.js';
 
-/// Where a tag can be defined: on a node, or on a rule that tags derived PDUs/outlets.
+/// Where a tag can be defined: a node, a breaker, or an auto-tag rule.
 function tagHolders(): { list: () => string[] | undefined, set: (v: string[]) => void, what: string, name: string }[] {
   const flow = (state.data || {}).EnergyFlow || {};
   const out: any[] = [];
@@ -16,6 +11,10 @@ function tagHolders(): { list: () => string[] | undefined, set: (v: string[]) =>
     list: () => n.Tags, set: (v: string[]) => { n.Tags = v.length ? v : undefined; },
     what: 'node', name: n.Label || n.Id || '(unnamed)',
   }));
+  (flow.Panels || []).forEach((p: any) => (p.Breakers || []).forEach((b: any) => out.push({
+    list: () => b.Tags, set: (v: string[]) => { b.Tags = v.length ? v : undefined; },
+    what: 'breaker', name: `${p.Name || p.Id} ${b.Number || b.Slot}${b.Description ? ' — ' + b.Description : ''}`,
+  })));
   (flow.AutoTags || []).forEach((r: any) => out.push({
     list: () => r.Tags, set: (v: string[]) => { r.Tags = v; },
     what: 'rule', name: r.Match || '(empty match)',
@@ -23,8 +22,7 @@ function tagHolders(): { list: () => string[] | undefined, set: (v: string[]) =>
   return out;
 }
 
-/// Where a tag is only referred to — the per-destination filters. Renaming has to reach these too, or a
-/// rename quietly turns a working filter into one that matches nothing.
+/// Per-destination tag filters.
 function tagReferences(): { list: () => string[] | undefined, set: (v: string[]) => void, where: string }[] {
   const d = state.data || {};
   const filters: [any, string][] = [
@@ -42,20 +40,19 @@ function tagReferences(): { list: () => string[] | undefined, set: (v: string[])
   return out;
 }
 
-/// The declared vocabulary: tags given a name and a purpose up front, whether or not anything carries them.
+/// Declared tags, used or not.
 export function declaredTags(): { Name: string, Description?: string }[] {
   const flow = (state.data || {}).EnergyFlow || {};
   return (flow.Tags || []).filter((t: any) => t && String(t.Name || '').trim());
 }
 
-/// What a tag was declared to be for, if anything said.
+/// A declared tag's description.
 export function tagDescription(tag: string): string {
   const d = declaredTags().find(x => String(x.Name).trim().toLowerCase() === tag.trim().toLowerCase());
   return (d && d.Description) || '';
 }
 
-/// Declare a tag. Returns false when one by that name already exists — same name twice is two tags that
-/// look identical and filter differently, which is the failure the whole picker exists to avoid.
+/// Declare a tag. False when it already exists.
 export function declareTag(name: string, description = ''): boolean {
   const n = (name || '').trim();
   if (!n) return false;
@@ -66,7 +63,7 @@ export function declareTag(name: string, description = ''): boolean {
   return true;
 }
 
-/// Stop declaring a tag. What carries it is untouched — removeTag is the one that strips it off things.
+/// Undeclare a tag without removing it from holders.
 export function undeclareTag(name: string) {
   const flow = (state.data || {}).EnergyFlow || {};
   if (!flow.Tags) return;
@@ -76,8 +73,6 @@ export function undeclareTag(name: string) {
 /// Every tag the document defines, in a stable order.
 export function knownTags(): string[] {
   const seen = new Map<string, string>();
-  // Declared first: a tag defined before anything carries it has to appear in every picker, or it cannot
-  // be put to use from the place it was defined.
   declaredTags().forEach(d => {
     const k = String(d.Name || '').trim();
     if (k && !seen.has(k.toLowerCase())) seen.set(k.toLowerCase(), k);
@@ -98,7 +93,7 @@ export function tagUsage(tag: string): { holders: string[], references: string[]
   };
 }
 
-/// Rename a tag everywhere it appears — definitions and filters alike.
+/// Rename a tag everywhere.
 export function renameTag(from: string, to: string) {
   declaredTags().forEach((d: any) => {
     if (String(d.Name).trim().toLowerCase() === from.trim().toLowerCase()) d.Name = to.trim();
@@ -128,8 +123,7 @@ export function removeTag(tag: string) {
   });
 }
 
-// The shared <datalist> every free-entry tag box completes from. One element, rebuilt whenever the set of
-// tags changes, so a tag defined on the Nodes page is offered on every other page without a reload.
+// Shared <datalist> for free-entry tag boxes.
 const DATALIST_ID = 'rpdu-known-tags';
 export function syncTagDatalist() {
   let dl: any = document.getElementById(DATALIST_ID);
@@ -143,15 +137,14 @@ export function syncTagDatalist() {
 }
 
 export interface TagInputOptions {
-  /// Only offer tags that already exist — for the filter fields, where a typo means "matches nothing".
+  /// Only offer existing tags.
   strict?: boolean;
-  /// Called after every edit, so a caller can redraw whatever the tags feed.
+  /// Called after every edit.
   onChange?: () => void;
   placeholder?: string;
 }
 
-/// A chip editor for a list of tags: the tags themselves, each removable, and one control to add another.
-/// `arr` is edited in place, so the caller's config object is always current.
+/// Chip editor for a tag list. Edits `arr` in place.
 export function tagInput(arr: string[], opts: TagInputOptions = {}): HTMLElement {
   const wrap = el('div', { class: 'tag-input' });
   const changed = () => { syncTagDatalist(); refreshDirty(); opts.onChange?.(); draw(); };
@@ -172,7 +165,6 @@ export function tagInput(arr: string[], opts: TagInputOptions = {}): HTMLElement
       const x = el('button', { class: 'tag-x', title: `Remove “${t}”`, text: '✕' });
       x.onclick = () => { arr.splice(i, 1); changed(); };
       chip.appendChild(x);
-      // A filter naming a tag nothing defines matches nothing — worth seeing at a glance, not at 2am.
       if (opts.strict && !knownTags().some(k => k.toLowerCase() === String(t).trim().toLowerCase())) {
         chip.classList.add('tag-unknown');
         chip.title = `No node or rule carries “${t}”, so this line does nothing.`;
@@ -183,7 +175,6 @@ export function tagInput(arr: string[], opts: TagInputOptions = {}): HTMLElement
     const known = knownTags().filter(k => !arr.some(x => String(x).trim().toLowerCase() === k.toLowerCase()));
 
     if (opts.strict) {
-      // Chosen, never typed: the whole point of the strict form.
       if (!known.length) {
         wrap.appendChild(el('span', {
           class: 'desc', style: { margin: '0' },
@@ -199,11 +190,7 @@ export function tagInput(arr: string[], opts: TagInputOptions = {}): HTMLElement
       return;
     }
 
-    // Free entry, completing from the tags that already exist — this is where a tag is born.
     syncTagDatalist();
-    // A datalist completes what you type and shows nothing until you do, so a tag already in use looks
-    // like it has to be retyped from memory — and a second spelling of an existing tag is a filter that
-    // silently matches nothing. The existing ones are offered outright, beside the box that invents new.
     if (known.length) {
       const pick = el('select', { class: 'tag-pick' }) as HTMLSelectElement;
       pick.appendChild(el('option', { value: '', text: `existing (${known.length})…` }));
@@ -219,10 +206,10 @@ export function tagInput(arr: string[], opts: TagInputOptions = {}): HTMLElement
       if (ev.key === 'Tab' && !input.value.trim()) return;   // let Tab move on when there's nothing to commit
       ev.preventDefault();
       if (add(input.value)) input.value = '';
-      // Redrawing replaced this element, so put the cursor back where it was.
+      // Restore focus after redraw.
       (wrap.querySelector('.tag-new') as HTMLInputElement)?.focus();
     };
-    // Committing on blur too: typing a tag and clicking Save should not lose it.
+    // Commit on blur.
     input.onblur = () => { if (input.value.trim()) { add(input.value); input.value = ''; } };
     wrap.appendChild(input);
   };
