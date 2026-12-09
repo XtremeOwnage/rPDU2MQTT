@@ -201,7 +201,7 @@ if (query(sec, 'input', true).some(i => i.type === 'checkbox')) fail('the whole-
 chartSel.value = 'line';
 chartSel.onchange({});
 await new Promise(r => setTimeout(r, 50));
-const gridSvg = query(sec, 'svg', true)[query(sec, 'h3', true).map(h => h.textContent).indexOf('Grid')];
+const gridSvg = query(query(sec, '.trend-charts'), 'svg', true)[query(sec, 'h3', true).map(h => h.textContent).indexOf('Grid')];
 if (!['polyline', 'circle'].flatMap(t => query(gridSvg, t, true)).some(e => e.attrs.class === 'trend-line')) fail('choosing lines drew no line on the grid chart');
 
 // Past days are picked in the header: the page has no date range of its own, and hides its window while the header's applies.

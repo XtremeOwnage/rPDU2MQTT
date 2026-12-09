@@ -7,6 +7,10 @@ import { collides, column, rowOf } from '../panel-layout.js';
 import { extensionsFor, renderExtensions } from '../entity-extensions.js';
 import { integrationIds } from '../plugin-pages.js';
 import { openNodeSheet } from './nodes.js';
+import { timelineStrip } from './timeline.js';
+import { stepToFit } from './trends-shared.js';
+import { followRange, rangeMoment } from '../history-control.js';
+import type { Line } from '../charts.js';
 
 /// A breaker as the API reports it, with its chain and power resolved.
 type Leg = { leg: number; wire: string; clamp: string | null; channel: string | null; reversed: boolean };
@@ -30,7 +34,7 @@ const CHECK_TITLES: Record<string, string> = {
   'circuit-multi-fed': 'A circuit fed from two places',
 };
 
-/// Why a breaker's power is not shown. Never a zero: a gap in the chain is a gap.
+/// Why a breaker's power is not shown.
 const GAPS: Record<string, string> = {
   noclamp: 'Nothing is measuring this breaker yet — pick the node its circuit is on. A double-pole needs both legs, unless one CT measures the whole circuit.',
   nochannel: 'Its clamp is not plugged into a monitor channel yet.',
@@ -38,6 +42,8 @@ const GAPS: Record<string, string> = {
 };
 
 const PANEL_CIRCUIT_KINDS = ['breaker', 'outlet', 'load', 'node', 'panel'];
+const PANEL_STRIP_POINTS = 300;
+const PANEL_STRIP_COLOURS = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)', 'var(--series-4)', 'var(--series-5)'];
 
 export function addPanelScheduleSection(nav: any, sections: any) {
   const link = navLink(nav, 'Breaker Panels', '🗂');
@@ -71,6 +77,12 @@ export function addPanelScheduleSection(nav: any, sections: any) {
     el('div', { class: 'ps-pick' }, el('label', { class: 'ld-inst' }, 'Panel ', panelSel), el('label', { class: 'ld-inst' }, 'Show ', unitSel)),
     el('div', { class: 'ps-actions' }, refresh, addPanel, importBtn, traceStart, printBtn, exportBtn), status));
   [addPanel, importBtn, traceStart].forEach(b => b.classList.add('edit-only'));
+  const strip = timelineStrip(span => { if (span) { at = span.from; load(); } }, undefined, { moment: true });
+  strip.el.hidden = true;
+  sec.appendChild(strip.el);
+  let at: number | null = null;
+  let range: { at: number; day: string; minutes: number } | null = null;
+  const atQuery = () => at == null ? '' : `?at=${encodeURIComponent(new Date(at).toISOString())}`;
 
   const nameIn = el('input', { type: 'text', placeholder: 'Main Panel' }) as HTMLInputElement;
   const slotsIn = el('input', { type: 'number', min: '2', max: '200', step: '2', class: 'ps-slots' }) as HTMLInputElement;
@@ -130,7 +142,7 @@ export function addPanelScheduleSection(nav: any, sections: any) {
   const labelOf = (id: string) => nodes.find(n => n.id === id)?.label || id;
   /// What feeds a node today, according to the flow links.
   const parentsOf = (node: string) => linksIn().filter((l: any) => l.To === node).map((l: any) => String(l.From));
-  /// The config entry behind the drawn panel: edits land there, and it is what the drawing follows.
+  /// The config entry behind the drawn panel.
   const configPanel = (id: string) => panelsIn().find((p: any) => p.Id === id);
 
   const load = async () => {
@@ -139,8 +151,8 @@ export function addPanelScheduleSection(nav: any, sections: any) {
     const holding = { EnergyFlow: { Panels: panelsIn(), Clamps: clampsIn() } };
     try {
       r = panelsIn().length
-        ? await api('/api/panels/resolve', { method: 'POST', body: JSON.stringify(holding) })
-        : await api('/api/panels');
+        ? await api('/api/panels/resolve' + atQuery(), { method: 'POST', body: JSON.stringify(holding) })
+        : await api('/api/panels' + atQuery());
     }
     catch (e: any) { r = { body: { ok: false, message: e?.message || 'the request failed' } }; }
     if (!r.body?.ok) { status.textContent = r.body?.message || 'Could not read the panels.'; panels = []; render(); return; }
@@ -159,7 +171,6 @@ export function addPanelScheduleSection(nav: any, sections: any) {
     } catch { /* the page still draws without the picker's choices */ }
     render();
   };
-  refresh.onclick = () => load();
   panelSel.onchange = () => render();
 
   addPanel.onclick = () => {
@@ -203,7 +214,7 @@ export function addPanelScheduleSection(nav: any, sections: any) {
     render();
   };
 
-  /// The breaker in the config this drawn one came from, so an edit lands on the real entry.
+  /// The config breaker this drawn one came from.
   const configBreaker = (panelId: string, b: Breaker) => {
     const p = configPanel(panelId);
     if (!p) return null;
@@ -214,7 +225,7 @@ export function addPanelScheduleSection(nav: any, sections: any) {
   const clampFor = (panelId: string, number: string, leg: number) =>
     clampsIn().find((c: any) => c.Panel === panelId && c.Breaker === number && (c.Leg || 1) === leg) || null;
 
-  /// Point a leg at a node, or at nothing. The chain is kept — the pick writes the clamp behind it.
+  /// Point a leg at a node, or at nothing.
   const mapLeg = (panelId: string, number: string, leg: number, channel: string, wire: string, whole = false) => {
     const existing = clampFor(panelId, number, leg);
     if (!channel) {
@@ -226,14 +237,14 @@ export function addPanelScheduleSection(nav: any, sections: any) {
     clampsIn().push({ Label: `${number} L${leg}`, Panel: panelId, Breaker: number, Leg: leg, Wire: wire, Channel: channel, Whole: whole });
   };
 
-  /// Which breaker a node is already measuring, so the picker can say so rather than let it be claimed twice.
+  /// Which breaker a node is already measuring.
   const takenBy = (channel: string, panelId: string, number: string, leg: number) => {
     const other = clampsIn().find((c: any) => c.Channel === channel
       && !(c.Panel === panelId && c.Breaker === number && (c.Leg || 1) === leg));
     return other ? `${other.Panel}/${other.Breaker}` : '';
   };
 
-  /// Power below this, in watts, is noise rather than a circuit drawing something — the same floor the bridge's own check uses.
+  /// Power below this, in watts, is noise.
   const TRACE_FLOOR = 5;
 
   /// Every node that could be the channel measuring a circuit: not a panel, and not a synthetic tier.
@@ -241,7 +252,7 @@ export function addPanelScheduleSection(nav: any, sections: any) {
     && !panelsIn().some((p: any) => p.Node === n.id || p.Id === n.id)
     && !n.id.startsWith('breaker:'));
 
-  /// What every node is reading right now, for the before and after of a trace.
+  /// Every node's current reading, for a trace.
   const readAll = async (): Promise<Record<string, number | null>> => {
     const out: Record<string, number | null> = {};
     try {
@@ -251,7 +262,7 @@ export function addPanelScheduleSection(nav: any, sections: any) {
     return out;
   };
 
-  /// Identify a breaker by switching it off and reading which channel went dark (#456).
+  /// Identify a breaker by switching it off (#456).
   const trace = (panel: Panel, start: Breaker | null) => {
     const live = panel.breakers.filter(b => b.state !== 'unused');
     const pick = el('select', { class: 'ps-trace-pick' }) as HTMLSelectElement;
@@ -620,7 +631,7 @@ export function addPanelScheduleSection(nav: any, sections: any) {
     });
   };
 
-  /// Paste a directory, see what each line reads as, then write it into the panel (#455).
+  /// Import a pasted directory into the panel (#455).
   const importSheet = () => {
     const panel = shown();
     if (!panel) { toast('Add a panel first.', false); return; }
@@ -718,7 +729,7 @@ export function addPanelScheduleSection(nav: any, sections: any) {
 
   const halfIn = (b: Breaker, slot: number) => !b.half ? 0 : b.slot === slot ? b.half : 3 - b.half;
 
-  /// One slot as paper carries it: a paragraph per breaker, so a tandem's halves each get their own lines.
+  /// One slot as printed: a paragraph per breaker.
   const paperSlot = (p: Panel, slot: number, slots: number) => {
     const on = p.breakers.filter(b => b.slot === slot || (b.poles === 2 && b.slot + 2 === slot));
     const own = on.filter(b => b.slot === slot);
@@ -824,7 +835,7 @@ export function addPanelScheduleSection(nav: any, sections: any) {
     return pdfDocument(pages, `${p.name || p.id} — panel directory`);
   };
 
-  /// A breaker as a line of the directory Import reads (#455), so an export pastes straight back in.
+  /// A breaker as a directory line Import reads (#455).
   const directoryLine = (b: Breaker) => {
     const num = /^(?:[Bb])?(\d{1,3})(?:\.(\d))?(?:\s*[,/]\s*(?:[Bb])?(\d{1,3})(?:\.(\d))?)?$/.exec(b.number.trim());
     const other = b.half ? 3 - b.half : 0;
@@ -993,7 +1004,40 @@ export function addPanelScheduleSection(nav: any, sections: any) {
     });
   };
 
-  link.onclick = () => { activate(link, sec); load(); };
-  setInterval(() => { if (sec.classList.contains('active')) load(); }, 10000);
+  const loadStrip = async () => {
+    const asked = range;
+    if (!asked) return;
+    const step = stepToFit(asked.minutes * 60, PANEL_STRIP_POINTS);
+    const end = Math.min(Date.now(), new Date(`${asked.day}T23:59:59`).getTime());
+    const r = await api(`/api/flow/series?from=${encodeURIComponent(new Date(end - asked.minutes * 60_000).toISOString())}`
+      + `&to=${encodeURIComponent(new Date(end).toISOString())}&step=${step}&metric=realpower`);
+    if (range !== asked) return;
+    const b = r.body;
+    const points = ((b?.at || []) as string[]).map(iso => new Date(iso).getTime());
+    if (!b?.ok || points.length < 2) { strip.el.hidden = true; load(); return; }
+    const panelNodes = new Set(panels.map(p => p.node).filter(Boolean));
+    const peak = (s: any) => Math.max(0, ...s.values.filter((v: any) => v != null).map((v: number) => Math.abs(v)));
+    const series = (b.series || []).filter((s: any) => !String(s.node).endsWith('#in'));
+    const mains = series.filter((s: any) => panelNodes.has(s.node));
+    const lines: Line[] = (mains.length ? mains : series)
+      .sort((x: any, y: any) => peak(y) - peak(x)).slice(0, PANEL_STRIP_COLOURS.length)
+      .map((s: any, i: number) => ({ label: s.label || s.node, color: PANEL_STRIP_COLOURS[i], values: s.values }));
+    strip.el.hidden = false;
+    strip.draw({ lines, points, bounds: { from: points[0], to: points[points.length - 1] }, width: 1200 });
+    if (at == null || at < points[0] || at > points[points.length - 1]) at = points[points.length - 1];
+    strip.set({ from: at, to: at });
+    load();
+  };
+  const refreshAll = () => (range ? loadStrip() : load());
+  refresh.onclick = refreshAll;
+  followRange(sec, r => {
+    range = rangeMoment(r);
+    at = range ? range.at : null;
+    if (!range) strip.el.hidden = true;
+    refreshAll();
+  });
+
+  link.onclick = () => { activate(link, sec); refreshAll(); };
+  setInterval(() => { if (sec.classList.contains('active') && at == null) load(); }, 10000);
   return { link, sec };
 }

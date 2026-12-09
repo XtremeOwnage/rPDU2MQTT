@@ -5727,9 +5727,8 @@ function drawTreemap(nodes       , links       , opts                           
 // ── sections/flow.ts ────────────────────────────────────────────
 // The Sankey: the energy hierarchy drawn as ribbons for one metric at one moment.
 
-// The vocabulary — metrics, node kinds, modes, source types, Modbus shapes — is in flow-vocabulary.ts.
-
-// Editing a node — the form, the topic picker, the Modbus explorer, the rename — is in node-editor.ts.
+const FLOW_STRIP_POINTS = 300;
+const FLOW_STRIP_COLOURS = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)', 'var(--series-4)', 'var(--series-5)'];
 
 // Bring an EnergyFlow config up to the current shape in place (idempotent).
 function migrateEnergyFlow(flow     ) {
@@ -5745,13 +5744,11 @@ function migrateEnergyFlow(flow     ) {
   });
 }
 
-// Save the whole config (both tabs edit the shared EnergyFlow object; either Save persists everything).
 async function saveConfig(onSaved            ) {
   const payload = exportData();
   const r = await api(configSaveUrl(), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
   const ok = r.ok && r.body.ok;
   toast(r.body.message || (ok ? 'Saved.' : 'Save failed.'), ok);
-  // This writes the same document the shell's save bar tracks, so re-baseline here too.
   if (ok) { setBaseline(payload); onSaved(); }
 }
 
@@ -5760,7 +5757,6 @@ const CONTRADICTION_SHARE = 0.25;
 function addFlowSection(nav     , sections     ) {
   const link = navLink(nav, "Flow", "⇄");
   const sec = document.createElement('div'); sec.className = 'section'; sections.appendChild(sec);
-  // One line over the diagram: title, what is drawn, and two buttons for everything else.
   const head = el('div', { class: 'flow-head' });
   head.appendChild(el('h2', { text: 'Flow' }));
   sec.appendChild(head);
@@ -5773,11 +5769,9 @@ function addFlowSection(nav     , sections     ) {
   [['realpower', 'Power (W)'], ['energy_d', 'Energy (kWh)'],
    ['apparentpower', 'Apparent (VA)'], ['current', 'Current (A)']]
     .forEach(([v, t]) => metricSel.appendChild(el('option', { value: v, text: t })));
-  // Energy priced, offered once a price per kWh is set (#515).
   const syncCostOptions = () => {
     const was = metricSel.value;
     Array.from(metricSel.children).forEach((o     ) => { if (COST_OF[o.value]) o.remove(); });
-    // With no price, a cost view falls back to the energy it priced.
     if (!energyPrice()) { metricSel.value = COST_OF[was] || was; return; }
     const energy = Array.from(metricSel.children).find((o     ) => o.value === 'energy_d')       ;
     metricSel.insertBefore(el('option', { value: 'cost_d', text: `Cost (${currency()})` }), energy?.nextSibling || null);
@@ -5788,7 +5782,6 @@ function addFlowSection(nav     , sections     ) {
   const measured = () => COST_OF[metricSel.value] || metricSel.value;
   const priced = (g     ) => { const price = energyPrice(); return COST_OF[metricSel.value] && price && g?.ok ? priceGraph(g, price) : g; };
   const count = document.createElement('span'); count.className = 'ld-count';
-  // What window "today" actually means, next to the selector that chose it.
   const animKey = 'rpdu2mqtt.flow.animate';
   const animateFlow = () => localStorage.getItem(animKey) === '1';
 
@@ -5819,7 +5812,6 @@ function addFlowSection(nav     , sections     ) {
   metricSel.onchange = () => { load(); showDayNote(); };
   // Filled by draw(), which knows which nodes can be drilled into.
   const drillSlot = el('span', { class: 'flow-drill-slot' });
-  // Three ways to look at the same flow: which way it goes (Sankey), or what is using it.
   const modeSel = el('select', { title: 'How the flow is drawn.' })                     ;
   const MODES = [['sankey', 'Sankey'], ['sunburst', 'Sunburst'], ['treemap', 'Treemap']];
   MODES.forEach(([v, t]) => modeSel.appendChild(el('option', { value: v, text: t })));
@@ -5829,28 +5821,56 @@ function addFlowSection(nav     , sections     ) {
   viewBtn.title = 'Hide empty/small/no-data nodes, unmeasured load, animation, routing, groups and tags.';
   bar.append(modeSel, metricSel, drillSlot, instSel.wrap, viewBtn, refresh, count, dayNote);
   head.appendChild(bar);
-  // The moment shown is the header's; this row only says which it is.
   const hist = historyControl(() => load(), true);
+  const strip = timelineStrip(s => { if (s) pickMoment(s.from); }, undefined, { moment: true });
+  strip.el.hidden = true;
+  let stripRange                                                      = null;
+  const pickMoment = (t        ) => {
+    const d = new Date(t);
+    const time = [d.getHours(), d.getMinutes(), d.getSeconds()].map(n => String(n).padStart(2, '0')).join(':');
+    hist.set(d.toLocaleDateString('en-CA'), 1, time);
+    load();
+  };
+  const loadStrip = async () => {
+    const asked = stripRange;
+    if (!asked) return;
+    const step = stepToFit(asked.minutes * 60, FLOW_STRIP_POINTS);
+    const end = Math.min(Date.now(), new Date(`${asked.day}T23:59:59`).getTime());
+    const r = await api(withInstance(`/api/flow/series?from=${encodeURIComponent(new Date(end - asked.minutes * 60_000).toISOString())}`
+      + `&to=${encodeURIComponent(new Date(end).toISOString())}&step=${step}&metric=realpower`, instSel));
+    if (stripRange !== asked) return;
+    const b = r.body;
+    const points = ((b?.at || [])            ).map(iso => new Date(iso).getTime());
+    if (!b?.ok || points.length < 2) { strip.el.hidden = true; return; }
+    const peak = (s     ) => Math.max(0, ...s.values.filter((v     ) => v != null).map((v        ) => Math.abs(v)));
+    const lines         = (b.series || []).filter((s     ) => !String(s.node).endsWith('#in'))
+      .sort((x     , y     ) => peak(y) - peak(x)).slice(0, FLOW_STRIP_COLOURS.length)
+      .map((s     , i        ) => ({ label: s.label || s.node, color: FLOW_STRIP_COLOURS[i], values: s.values }));
+    strip.el.hidden = false;
+    strip.draw({ lines, points, bounds: { from: points[0], to: points[points.length - 1] }, width: 1200 });
+    const at = Math.min(points[points.length - 1], Math.max(points[0], asked.at));
+    strip.set({ from: at, to: at });
+  };
   followRange(sec, r => {
     const span = rangeSpan(r);
-    // Only on the way out of live: a metric chosen while in the past stays chosen.
+    // Switch metric only when leaving live.
     const leftLive = !hist.day();
     hist.set(span ? span.day : '', span ? span.days : 1, span ? span.time : '');
-    // A whole day, or a run of them, asks an energy question.
     if (span && ((leftLive && !span.time) || span.days > 1) && measured() !== 'energy_d') { metricSel.value = 'energy_d'; showDayNote(); }
+    stripRange = span && span.days === 1 ? rangeMoment(r) : null;
+    if (!stripRange) strip.el.hidden = true;
     syncPanels();
     load();
+    loadStrip();
   });
-  const historyPanel = el('div', { class: 'flow-panel' }, hist.row);
+  const historyPanel = el('div', { class: 'flow-panel' }, hist.row, strip.el);
   const viewBody = el('div', { class: 'flow-view-body' });
   const viewPanel = el('div', { class: 'flow-panel' }, viewBody);
   sec.append(historyPanel, viewPanel);
   let viewOpen = false;
   const syncPanels = () => {
-    // Shown while a past moment is, so what is being looked at is never unsaid.
     historyPanel.hidden = !hist.day();
     viewPanel.hidden = !viewOpen;
-    // A tag highlight dims most of the diagram; say so while the panel that set it is closed.
     viewBtn.textContent = (activeTag ? `View · ${activeTag}` : 'View') + (viewOpen ? ' ▴' : ' ▾');
     viewBtn.classList[activeTag ? 'add' : 'remove']('primary');
   };
@@ -5858,12 +5878,10 @@ function addFlowSection(nav     , sections     ) {
   syncPanels();
   const wrap = document.createElement('div'); sec.appendChild(wrap);
 
-  // Each job below the diagram gets its own page, so the Flow page is the diagram.
   const subPage = (label        , icon        , desc        , paths         , group         ) => {
     const l = navLink(nav, label, icon);
     l.classList.add('nav-child');
     if (paths) l.dataset.section = paths;
-    // Setup pages are listed with the rest of the energy setup, away from the diagram.
     if (group) l.dataset.navGroup = group;
     const s = document.createElement('div'); s.className = 'section'; sections.appendChild(s);
     s.appendChild(el('h2', { text: label }));
@@ -5881,13 +5899,10 @@ function addFlowSection(nav     , sections     ) {
   const settingsPage = subPage('Settings', '⚙',
     'Energy roll-up and export settings.', 'EnergyFlow.*', 'Energy Setup');
   let lastGraph      = null;
-  // Bindings the server is dropping on purpose.
   let withheldSources        = [];
 
-  // Collapsing/expanding a group must move both graphs together (they share the collapse state).
   const redrawBoth = () => { if (lastGraph) draw(lastGraph); renderTree(); };
 
-  // Each configured node's rolled-up value.
   const renderTree = async () => {
     treePanel.innerHTML = '';
     let r     ; try { r = await api('/api/flow/tree'); } catch { r = { body: { ok: false } }; }
@@ -5925,14 +5940,12 @@ function addFlowSection(nav     , sections     ) {
       tr.appendChild(c1); tr.appendChild(c2); tb.appendChild(tr);
     };
 
-    // Sum a group's members per metric — only members that actually have a value.
     const groupMetrics = (g     ) => {
       const sums                         = {};
       (g.Members || []).forEach((m        ) => (byNode[m]?.metrics || []).forEach((mm     ) => { sums[mm.metric] = (sums[mm.metric] || 0) + mm.value; }));
       return Object.entries(sums).map(([metric, value]) => ({ metric, value }));
     };
 
-    // Members are shown under their group (summed when collapsed, listed when expanded), never twice.
     const allMembers = new Set        ();
     flowGroups().forEach((g     ) => (g.Members || []).forEach((m        ) => allMembers.add(m)));
 
@@ -5947,14 +5960,10 @@ function addFlowSection(nav     , sections     ) {
     t.appendChild(tb); treePanel.appendChild(t);
   };
 
-  // Layered Sankey: columns = longest path from a root (energy flows left->right, parent->child).
   let stage      = null;
   let heldGraph      = null;
-  // The zoom and where the pane is scrolled to belong to the reader, not to the drawing.
   let zoom      = null;
-  // The sunburst/treemap panes' zooms, one per chart, kept across live repaints the same way.
   let treeZooms        = [];
-  // Drawing one node and what is beneath it, and nothing else (#493). Held across redraws, like the view.
   let drillTo                = null;
   let refit = false;
   const menu = makeMenu(() => stage, 'ctx-menu', () => {
@@ -5963,10 +5972,9 @@ function addFlowSection(nav     , sections     ) {
     if (held) { lastGraph = held; draw(held); }
   });
 
-  /// The kinds worth drilling into: something carries other things. An end load has nothing beneath it.
   const DRILLABLE = ['panel', 'breaker', 'inverter', 'pdu', 'node'];
 
-  /// One node and everything beneath it. Not a highlight: the rest is not drawn at all.
+  /// One node and everything beneath it.
   const drilled = (graph     , id               ) => {
     if (!id || !(graph.nodes || []).some((n     ) => n.id === id)) return graph;
     const kept = new Set        ([id]);
@@ -5984,34 +5992,29 @@ function addFlowSection(nav     , sections     ) {
     };
   };
 
-  /// What can be drilled into: a node of a carrying kind that actually carries something.
+  /// Nodes that can be drilled into.
   const drillable = (graph     ) => (graph?.nodes || [])
     .filter((n     ) => !String(n.id).includes('#')
       && DRILLABLE.includes(n.kind || 'node')
       && (graph.links || []).some((l     ) => l.source === n.id))
     .sort((a     , b     ) => String(a.label || a.id).localeCompare(String(b.label || b.id)));
 
-  /// Draw one node and its children, or everything again. The view is refitted: it is a different diagram.
   const drill = (id               ) => {
     drillTo = id || null;
     refit = true;
-    // A tap is also a hover on a phone; the card would describe a node that is no longer drawn.
     hideNodeCard();
     redrawBoth();
   };
 
-  /// A hover card with the node's other readings, fetched on hover and filled into the card when they arrive.
   let cardFor                = null;
   const withReadings = (id        , build                            ) => {
     cardFor = id;
-    // A past diagram is not described by live readings.
     if (historyQuery(hist)) return build([]);
     refreshReadings(withInstance('/api/flow/readings', instSel))
       .then(fresh => { if (fresh && cardFor === id) updateNodeCard(build(readingRows(id, measured()))); });
     return build(readingRows(id, measured()));
   };
 
-  // Letting go of a control draws whatever arrived while it was in use.
   sec.addEventListener('focusout', () => setTimeout(() => {
     if (!heldGraph || menu.isOpen() || busyInSection(sec)) return;
     const held = heldGraph;
@@ -6021,39 +6024,27 @@ function addFlowSection(nav     , sections     ) {
   }, 0));
 
   const draw = (graph     ) => {
-    // A refresh rebuilds the whole diagram, and emptying a container as tall as this one collapses the page.
     const held = (wrap       ).offsetHeight || 0;
     if (held) wrap.style.minHeight = held + 'px';
-    // Read off the pane that is about to be replaced: once it is detached it measures nothing.
     const keptView = zoom?.view?.();
     const keptTreeViews = treeZooms.map(z => z.view?.());
-    // The old panes' listeners (some are on window) go with them.
     [zoom, ...treeZooms].forEach(z => { try { if (typeof z === 'function') z(); } catch { /* already gone */ } });
     treeZooms = [];
-    // Measured before the clear, off a container that is not emptied, so the reading is of a laid-out page.
     const paneW = Math.round(Number((sec       ).clientWidth) || Number((wrap       ).clientWidth) || 0);
     wrap.innerHTML = '';
     ensureGroupState();
-    // One node and what hangs off it, before anything is laid out, so the labels have the room (#493).
     const whole = graph;
     if (drillTo && !(graph.nodes || []).some((n     ) => n.id === drillTo)) drillTo = null;
     graph = drilled(graph, drillTo);
-    // Fold collapsed groups into single nodes before laying out; the toggle strip re-draws on change.
     const visible = hideHiddenNodes((graph.nodes || []).slice(), (graph.links || []).slice());
     const collapsed = collapseGraph(visible.nodes, visible.links);
-    // ...then substitute the members for the anchor on any group left expanded.
     const exploded = explodeExpandedGroups(collapsed.nodes, collapsed.links);
     const expanded = nestExpandedGroups(exploded.nodes, exploded.links);
-    // ...then honour the unmetered-remainder view switch...
     const shown = applyUnmeasuredPref(expanded.nodes, expanded.links);
-    // ...and finally drop the branches carrying nothing, if that switch is on.
     const zeroed = applyHideEmptyPref(shown.nodes, shown.links);
-    // ...and the ones carrying next to nothing, if a share is chosen (#497)...
     const emptied = applyHideSmallPref(zeroed.nodes, zeroed.links);
-    // ...and the nodes nothing measures, if that one is on; how many went is said beside the count.
     const folded = applyHideNoDataPref(emptied.nodes, emptied.links);
     syncPanels();
-    // The view panel is rebuilt with the diagram: its switches and chips reflect what is drawn.
     const drillSel = el('select', { class: 'flow-drill', title: 'Draw one node and everything beneath it.' })                     ;
     drillSel.appendChild(el('option', { value: '', text: 'The whole diagram' }));
     drillable(whole).forEach((n     ) => drillSel.appendChild(el('option', { value: n.id, text: `${n.label || n.id} and below` })));
@@ -6081,7 +6072,6 @@ function addFlowSection(nav     , sections     ) {
       const viewOpts = {
         units: graph.units || '',
         onOpen: (id        ) => drill(id),
-        // Out one level: to what feeds the node drilled into, or to the whole diagram.
         onOut: () => drill(drillTo ? ((whole.links || []).find((l     ) => l.target === drillTo)?.source || null) : null),
         card: (id        , place     ) => withReadings(id, (readings) => flowCardRows(nodes.find((n     ) => n.id === id) || { id }, place,
           { units: graph.units || '', metric: metricSel.value, nodes, links, readings })),
@@ -6092,7 +6082,6 @@ function addFlowSection(nav     , sections     ) {
       const pair = !!findHub(nodes, links).hub;
       const side = pair && paneWidth >= 900;
       const half = side ? Math.floor((paneWidth - 6) / 2) : paneWidth;
-      // Each chart sits in its own pane that pans and zooms like the Sankey.
       const zooms        = [];
       const one = (dir              ) => {
         const pane = el('div', { class: 'tree-zoom' });
@@ -6143,7 +6132,6 @@ function addFlowSection(nav     , sections     ) {
     const incoming      = {}, outgoing      = {};
     nodes.forEach((n     ) => { incoming[n.id] = []; outgoing[n.id] = []; });
     links.forEach((l     ) => { (outgoing[l.source] = outgoing[l.source] || []).push(l); (incoming[l.target] = incoming[l.target] || []).push(l); });
-    // The server decides a node's value and, crucially, whether one is known at all.
     const byId      = {};
     nodes.forEach((n     ) => { byId[n.id] = n; });
     const known = (id        ) => byId[id] && byId[id].value != null;
@@ -6163,12 +6151,10 @@ function addFlowSection(nav     , sections     ) {
     };
     nodes.forEach((n     ) => col(n.id));
 
-    // Then pull every node as far RIGHT as its nearest child allows, so it lands next to what it powers.
     nodes.slice().sort((a     , b     ) => colMemo[b.id] - colMemo[a.id]).forEach((n     ) => {
       const outs = outgoing[n.id] || [];
       if (outs.length) colMemo[n.id] = Math.max(0, Math.min(...outs.map((l     ) => colMemo[l.target])) - 1);
     });
-    // Never leave an empty left margin if every node pulled off column 0.
     const minCol = Math.min(...nodes.map((n     ) => colMemo[n.id]));
     if (minCol > 0) nodes.forEach((n     ) => { colMemo[n.id] -= minCol; });
 
@@ -6177,9 +6163,7 @@ function addFlowSection(nav     , sections     ) {
     const cols        = [];
     nodes.forEach((n     ) => { const c = colMemo[n.id]; (cols[c] = cols[c] || []).push(n); });
 
-    // The vertical gap between two rows in a column.
     const gap = 6;
-    // Fill the pane, 960 to 2400px.
     const W = Math.max(960, Math.min(paneW ? paneW - 8 : 960, 2400));
     const shownIds = new Set        (nodes.map((n     ) => n.id));
     const outlined = (d     ) => !collapsedGroups.has(d.Id) && !foldedInto(d) && expandMode(d) === 'replace' && !shownIds.has(d.Id) && drawnMembers(d, shownIds).length > 0;
@@ -6189,9 +6173,7 @@ function addFlowSection(nav     , sections     ) {
     const outlines = flowGroups().filter(outlined);
     const outlineTop = outlines.length ? 14 + 13 * Math.max(...outlines.map((g     ) => levels(g, new Set([g.Id])))) : 0;
     const padTop = 22 + outlineTop, nodeW = 12, usableH = 520;
-    // Labels sit to the right of each node, so reserve a right gutter for them and only a small left pad.
     const leftPad = 16, rightGutter = 232;
-    // What the node has to be tall enough to carry: its own reading.
     const throughput = (id        ) => {
       let inSum = 0, outSum = 0;
       (incoming[id] || []).forEach((l     ) => { if (l.known !== false) inSum += l.value || 0; });
@@ -6204,10 +6186,8 @@ function addFlowSection(nav     , sections     ) {
     const colX = (c        ) => leftPad + (maxCol > 0 ? c * ((W - leftPad - rightGutter - nodeW) / maxCol) : 0);
 
     const pos      = {};
-    // Every node's label needs a full text line, whatever its bar height: 11px text and its 3px halo.
     const labelRow = 14;
 
-    /// Where a node's name is drawn: the middle of the ribbons it sends.
     const labelY = (id        , p     ) => {
       const out = stackTotal(id, 'out');
       return out > 0 ? p.y + stackStart(id) + out / 2 : p.y + p.h / 2;
@@ -6215,16 +6195,13 @@ function addFlowSection(nav     , sections     ) {
     // A link's pull on the layout.
     const wFloor = maxTotal / 1000;
     const linkW = (l     ) => Math.max(l.value || 0, wFloor);
-    // Barycenter of the feeders that are already positioned (forward pass) …
     const bary = (id        ) => { let w = 0, s = 0; (incoming[id] || []).forEach((l     ) => { const sp = pos[l.source]; if (sp) { s += (sp.y + sp.h / 2) * linkW(l); w += linkW(l); } }); return w ? s / w : Infinity; };
-    // … and of what it feeds (backward pass), so a source column can be pulled level with its targets.
     const obary = (id        ) => { let w = 0, s = 0; (outgoing[id] || []).forEach((l     ) => { const tp = pos[l.target]; if (tp) { s += (tp.y + tp.h / 2) * linkW(l); w += linkW(l); } }); return w ? s / w : Infinity; };
 
     // Stack one column top-to-bottom in its current order; returns the y it ended at.
     const placeColumn = (cn       , c        ) => {
       let y = padTop;
       cn.forEach((n     ) => {
-        // Bar height is proportional to what actually passes THROUGH the node, not to its own reading.
         const h = known(n.id) ? Math.max(2, throughput(n.id) * pxPerUnit) : 3;
         const rowH = Math.max(h, labelRow);
         pos[n.id] = { x: colX(c), y: y + (rowH - h) / 2, h, outOff: 0, inOff: 0 };
@@ -6233,16 +6210,12 @@ function addFlowSection(nav     , sections     ) {
       return y;
     };
 
-    // The unmetered remainder sits below its measured SIBLINGS (#366).
     const remainder = (id        ) => (id || '').includes('#unmeasured') ? 1 : 0;
 
-    // Both barycenters are Infinity for a node with nothing on that side, and `Infinity - Infinity` is NaN.
     const cmp = (x        , y        ) => x === y ? 0 : x - y;
 
-    // Ties break the same way wherever the barycenters agree: a remainder below its siblings, then biggest first.
     const tieBreak = (a     , b     ) => (remainder(a.id) - remainder(b.id)) || (nodeValue(b.id) - nodeValue(a.id));
 
-    // Sweep both ways until the order settles.
     const orderOf = () => cols.map(cn => (cn || []).map((n     ) => n.id).join(',')).join('|');
     for (let sweep = 0; sweep < 4; sweep++) {
       const before = orderOf();
@@ -6252,7 +6225,6 @@ function addFlowSection(nav     , sections     ) {
         else cn.sort((a     , b     ) => cmp(bary(a.id), bary(b.id)) || tieBreak(a, b));
         placeColumn(cn, c);
       });
-      // Backward: right-to-left, ordering each column by what it feeds — but WITHIN its family, never across families.
       for (let c = cols.length - 2; c >= 0; c--) {
         if (!cols[c]) continue;
         cols[c].sort((a     , b     ) => cmp(bary(a.id), bary(b.id)) || cmp(obary(a.id), obary(b.id)) || tieBreak(a, b));
@@ -6260,25 +6232,20 @@ function addFlowSection(nav     , sections     ) {
       }
       if (orderOf() === before) break;
     }
-    // Re-place left-to-right in the settled order so every column shares one top edge and the offsets reset.
     let bottom = padTop;
     cols.forEach((cn, c) => { bottom = Math.max(bottom, placeColumn(cn, c)); });
 
-    // Then slide each column bodily down to meet what it feeds.
     const ribbonH = (l     ) => (l.known === false || l.value * pxPerUnit < 1.5) ? 1.5 : l.value * pxPerUnit;
 
-    /// Where a node's ribbons begin stacking on its bar.
     const stackTotal = (id        , side              ) =>
       (((side === 'out' ? outgoing[id] : incoming[id]) || [])         )
         .reduce((sum        , l     ) => sum + ribbonH(l), 0);
 
     const stackStart = (id        ) => {
-      // ONE offset for both sides, from whichever side carries more.
       const larger = Math.max(stackTotal(id, 'out'), stackTotal(id, 'in'));
       return Math.max(0, ((pos[id]?.h ?? 0) - larger) / 2);
     };
 
-    /// A ribbon leaves a bar at `y + outOff` and arrives at `y + inOff`, both accumulating from the TOP of the bar.
     const attachments = () => {
       const at = new Map                                   ();
       const outOff                         = {}, inOff                         = {};
@@ -6299,17 +6266,14 @@ function addFlowSection(nav     , sections     ) {
       return at;
     };
 
-    /// The row a node occupies: its bar, or a full line of text where the bar is shorter than one.
     const rowOf = (id        ) => Math.max(pos[id].h, labelRow);
 
-    /// Push a column apart until no two rows are closer than `gap`, keeping the settled order.
     const separate = (cn       ) => {
       let y = padTop;
       cn.forEach((n     ) => {
         if (pos[n.id].y < y) pos[n.id].y = y;
         y = pos[n.id].y + rowOf(n.id) + gap;
       });
-      // Ran off the bottom: walk back up, which can only compress the slack this pass introduced.
       const foot = y - gap;
       if (foot > padTop + usableH) {
         let limit = foot - (foot - (padTop + usableH));
@@ -6326,19 +6290,16 @@ function addFlowSection(nav     , sections     ) {
       }
     };
 
-    /// Slide each node in a column onto the centre of the ribbons it exchanges with its neighbour.
     const relaxColumn = (c        , side              ) => {
       const cn = cols[c];
       if (!cn || !cn.length) return;
       const at = attachments();
       cn.forEach((n     ) => {
-        // A node that feeds something is placed by WHAT IT FEEDS; one that feeds nothing, by its feeder.
         const feeds = ((outgoing[n.id] || [])         ).length > 0;
         if (side === 'out' ? !feeds : feeds) return;
         const links = ((side === 'out' ? outgoing[n.id] : incoming[n.id]) || [])
           .map((l     ) => at.get(l)).filter(Boolean);
         if (!links.length) return;
-        // The TOP of the band its ribbons reach, against the top of the band they leave from.
         const theirs = links.map((a     ) => side === 'out' ? a.to : a.from);
         const mine = links.map((a     ) => side === 'out' ? a.from : a.to);
         const head = (xs          ) => Math.min(...xs);
@@ -6347,7 +6308,6 @@ function addFlowSection(nav     , sections     ) {
       separate(cn);
     };
 
-    // Sweep both ways a few times.
     for (let pass = 0; pass < 6; pass++) {
       for (let c = cols.length - 2; c >= 0; c--) relaxColumn(c, 'out');
       for (let c = 1; c < cols.length; c++) relaxColumn(c, 'in');
@@ -6355,7 +6315,6 @@ function addFlowSection(nav     , sections     ) {
     cols.forEach((cn       ) => { if (cn && cn.length) separate(cn); });
     bottom = Math.max(bottom, ...cols.filter(Boolean).flatMap((cn       ) => cn.map((n     ) => pos[n.id].y + rowOf(n.id))));
 
-    // Fit the viewBox to the tallest column (stacking gaps push it past usableH), so nothing clips.
     const totalH = Math.ceil(Math.max(padTop + usableH, bottom)) + padTop;
     const svg = svgEl('svg', { viewBox: `0 0 ${W} ${totalH}`, width: W, height: totalH, class: 'sankey-svg', style: 'display:block' });
     const colors = ['#49f', '#4f9', '#fa4', '#f49', '#9f4', '#4ff', '#f94', '#a9f'];
@@ -6363,13 +6322,10 @@ function addFlowSection(nav     , sections     ) {
     nodes.forEach((n     ) => { kindOf[n.id] = n.kind; });
     const feedsOut = new Set(links.map((l     ) => l.source));
     const tintOf = (id        ) => sourceColor(kindOf[id], !feedsOut.has(id)) || colors[colMemo[id] % colors.length];
-    // Clicking the empty canvas is the natural "never mind"; a redraw starts unfocused either way.
     svg.addEventListener('click', () => { menu.close(); clearFocus(svg); });
-    // …and on bare canvas, back out to the whole diagram.
     svg.addEventListener('dblclick', () => { if (drillTo) drill(null); });
     focusedNode = null;
 
-    /// What a right-click on bare canvas offers: the whole diagram rather than one node.
     svg.addEventListener('contextmenu', (e     ) => {
       e.preventDefault?.();
       menu.open(e, [
@@ -6389,14 +6345,12 @@ function addFlowSection(nav     , sections     ) {
         labelOf: (id        ) => byId[id]?.label || id,
         metric: measured(),
         empty: 'Nothing is measuring this node, so there is nothing to chart.',
-        // What it feeds, each on a strip of its own: where a tier's power went, over the same window.
         parts: (outgoing[n.id] || []).map((l     ) => l.target),
         partsLabel: 'What it feeds',
         window,
       });
     };
 
-    /// What a right-click offers over a node: what it has been drawing, where its supply comes from, and the node itself.
     const nodeMenu = (e     , n     ) => {
       e.preventDefault?.();
       e.stopPropagation?.();
@@ -6404,12 +6358,10 @@ function addFlowSection(nav     , sections     ) {
       menu.open(e, [
         { label: named, head: true },
         { label: 'Trace its supply', run: () => focusPath(svg, incoming, n.id) },
-        // A week back from now; while the header shows the past, History charts the header's time instead.
         ...(rangeSpan(currentRange()) ? [] : [{ label: 'Last 7 days…', run: () => nodeHistory(n, 'days=7&step=3600') }]),
         { label: 'History…', run: () => nodeHistory(n) },
         {
           label: 'Drill into this',
-          // Only what carries something: an end load drilled into is one node on its own.
           disabled: !(outgoing[n.id] || []).length || drillTo === n.id,
           run: () => drill(n.id),
         },
@@ -6420,7 +6372,6 @@ function addFlowSection(nav     , sections     ) {
         { label: 'Clear the trace', disabled: !focusedNode, run: () => clearFocus(svg) },
         {
           label: 'Edit this node',
-          // Only a node of the config has an editor; a PDU or outlet the bridge derives has none.
           disabled: state.viewer || !(state.data?.EnergyFlow?.Nodes || []).some((x     ) => x.Id === n.id),
           run: () => {
             editNodeOnNextOpen(n.id);
@@ -6430,7 +6381,6 @@ function addFlowSection(nav     , sections     ) {
       ]);
     };
 
-    // The right-angle routings draw wires, each source with one trunk in the corridor (see wirePath).
     const wires = ribbonStyle !== 'curved';
     const trunkOf = new Map                ();
     if (wires) {
@@ -6449,7 +6399,6 @@ function addFlowSection(nav     , sections     ) {
       }
     }
 
-    // Ribbons (filled bands). Each node's stack begins where the layout put it, not at the bar's top.
     nodes.forEach((n     ) => {
       if (!pos[n.id]) return;
       pos[n.id].outOff = stackStart(n.id);
@@ -6462,7 +6411,6 @@ function addFlowSection(nav     , sections     ) {
     ).forEach((l     ) => {
       const s = pos[l.source], t = pos[l.target];
       if (!s || !t) return;
-      // An unknown link draws as a hairline: the wiring is real, the quantity isn't known.
       const unknownLink = l.known === false;
       const idleLink = !unknownLink && l.value * pxPerUnit < 1.5;
       const h = (unknownLink || idleLink) ? 1.5 : l.value * pxPerUnit;
@@ -6479,7 +6427,6 @@ function addFlowSection(nav     , sections     ) {
           'stroke-opacity': unknownLink ? '0.5' : '0.85', 'stroke-linejoin': 'round', 'stroke-linecap': 'round',
           class: 'flow-ribbon flow-wire', 'data-src': l.source, 'data-dst': l.target,
         }));
-        // A stream is a dash running along the wire itself.
         if (animateFlow() && !unknownLink && !idleLink) {
           const intensity = l.value / Math.max(1, maxTotal);
           const duration = Math.max(0.9, Math.min(6, 3.2 - intensity * 9));
@@ -6498,25 +6445,19 @@ function addFlowSection(nav     , sections     ) {
       svg.appendChild(svgEl('path', {
         d: ribbonPath,
         fill: unknownLink ? 'var(--muted)' : color,
-        // A hairline at ribbon opacity is invisible; lift it so an idle branch still reads as connected.
         'fill-opacity': unknownLink ? '0.35' : idleLink ? '0.55' : '0.3',
         class: 'flow-ribbon',
-        // Endpoints in the markup so focusing a supply path is a CSS class flip, not a repaint.
         'data-src': l.source, 'data-dst': l.target,
       }));
 
-      // A stream drawn along the ribbon's centre line.
       if (animateFlow() && !unknownLink && !idleLink) {
-        // The stream is the band, not a line drawn down the middle of it.
         const clipId = `fs${flowClipSeq++}`;
         const clip = svgEl('clipPath', { id: clipId });
         clip.appendChild(svgEl('path', { d: ribbonPath }));
         svg.appendChild(clip);
 
-        // Lanes of thin particles, not one stroke as tall as the band.
         const lanes = Math.max(1, Math.min(6, Math.round(h / 16)));
         const laneW = Math.max(1.5, Math.min(3.5, (h / lanes) * 0.4));
-        // Faster where the flow is denser, clamped either side so nothing crawls or strobes.
         const intensity = l.value / Math.max(1, maxTotal);
         const duration = Math.max(0.9, Math.min(6, 3.2 - intensity * 9));
 
@@ -6533,7 +6474,6 @@ function addFlowSection(nav     , sections     ) {
             'data-src': l.source, 'data-dst': l.target,
           });
           stream.style.animationDuration = `${duration.toFixed(2)}s`;
-          // Stagger the lanes so they read as a current rather than as one blinking comb.
           stream.style.animationDelay = `${(-duration * (i / Math.max(1, lanes))).toFixed(2)}s`;
           svg.appendChild(stream);
         }
@@ -6542,7 +6482,6 @@ function addFlowSection(nav     , sections     ) {
       s.outOff += h; t.inOff += h;
     });
 
-    // A group reads like a node: click the group node to toggle it.
     const memberGroup                      = {};
     const groupById                      = {};
     flowGroups().forEach((g     ) => { groupById[g.Id] = g; (g.Members || []).forEach((m        ) => { memberGroup[m] = g; }); });
@@ -6574,7 +6513,6 @@ function addFlowSection(nav     , sections     ) {
       });
     });
 
-    // Nodes + labels, to the right of each node and vertically centered, with a bg halo over ribbons.
     const contradicted                                                 = [];
     nodes.forEach((n     ) => {
       const p = pos[n.id]; if (!p) return;
@@ -6591,14 +6529,12 @@ function addFlowSection(nav     , sections     ) {
         'dominant-baseline': 'middle', 'paint-order': 'stroke', stroke: 'var(--panel2)', 'stroke-width': '3', 'stroke-linejoin': 'round',
         'data-node': n.id,
       });
-      // A <title> must not be a child of <text>: its text node would become part of the <text> element's content.
       const labGroup = svgEl('g', {});
       const explain = (text        ) => {
         const t = svgEl('title');
         t.textContent = text;
         labGroup.appendChild(t);
       };
-      // An inferred figure is never dressed as a measured one.
       const inferredNode = n.derivation === 'inferred';
       lab.textContent = unknownNode ? `${n.label} · no data`
         : `${n.label} · ${formatMeasure(nodeValue(n.id), units)}${inferredNode ? ' · inferred' : ''}`;
@@ -6607,7 +6543,6 @@ function addFlowSection(nav     , sections     ) {
         lab.setAttribute('font-style', 'italic');
         explain('Nothing measures this node, and no single path determines it. Bind a live source to it, or mark one of its feeders as "residual" to say where the remainder comes from.');
       }
-      // More leaves this node than arrives at it — not a state the hardware can be in.
       else if (inferredNode) {
         lab.setAttribute('font-style', 'italic');
         lab.setAttribute('fill-opacity', '0.85');
@@ -6619,14 +6554,12 @@ function addFlowSection(nav     , sections     ) {
       else if (n.imbalance != null) {
         lab.textContent += ' ⚠';
         const reading = nodeValue(n.id);
-        // Past the line the node is named in a banner above the chart; the number is still shown.
         const share = lifetimeEnergy ? null : contradictionShare(n, reading);
         if (share != null && share >= CONTRADICTION_SHARE) {
           lab.setAttribute('fill', 'var(--warn, #d08700)');
           lab.setAttribute('class', 'flow-contradicted');
           contradicted.push({ id: n.id, label: n.label, share });
         }
-        // Two different discrepancies wear the same marker, and they need different sentences.
         explain(n.derivation === 'measured'
           ? `This node reports ${formatMeasure(reading, units)}, but ${formatMeasure(reading + n.imbalance, units)} `
             + `passes through it — ${formatMeasure(n.imbalance, units)} more than it accounts for. Its sensor is `
@@ -6643,7 +6576,6 @@ function addFlowSection(nav     , sections     ) {
       labGroup.appendChild(lab);
       svg.appendChild(labGroup);
 
-        // Hovering a node explains it: what it is, what it reads, what feeds it and what it feeds.
       const card = (readings       ) => {
         const rows        = [];
         rows.push(el('div', { class: 'nh-title', text: n.label }));
@@ -6652,7 +6584,6 @@ function addFlowSection(nav     , sections     ) {
         rows.push(el('div', { class: 'nh-value' + (unknownNode ? ' nh-unknown' : '') },
           unknownNode ? 'no data' : formatMeasure(nodeValue(n.id), units),
           el('span', { class: 'nh-metric', text: ' ' + metricLabel(metricSel.value).toLowerCase() })));
-        // Provenance sits with the value, not in a legend somewhere else.
         if (!unknownNode && n.derivation && n.derivation !== 'measured')
           rows.push(el('div', { class: n.derivation === 'inferred' ? 'nh-warn' : 'desc', style: { margin: '2px 0 0' } },
             n.derivation === 'inferred'
@@ -6660,7 +6591,6 @@ function addFlowSection(nav     , sections     ) {
               : 'summed from what it feeds'));
         if (n.imbalance != null)
           rows.push(el('div', { class: 'nh-warn', text: `${formatMeasure(n.imbalance, units)} more leaves than arrives` }));
-        // A sensor on one leg of a bidirectional device.
         if (n.throughput != null)
           rows.push(el('div', { class: 'desc', style: { margin: '2px 0 0' },
             text: `its sensor covers this leg; ${formatMeasure(n.throughput, units)} passes through the node` }));
@@ -6680,7 +6610,6 @@ function addFlowSection(nav     , sections     ) {
       };
       [rect, lab].forEach((elm     ) => {
         elm.addEventListener('contextmenu', (e     ) => nodeMenu(e, n));
-        // Double-click is the shortest way in and out: into what carries something, out of what is drawn.
         elm.addEventListener('dblclick', (e     ) => {
           e.preventDefault?.();
           e.stopPropagation?.();
@@ -6693,7 +6622,6 @@ function addFlowSection(nav     , sections     ) {
         elm.addEventListener('mouseleave', hideNodeCard);
       });
 
-      // A click opens the node's menu, as a right-click does.
       if (!(n.group || memberGroup[n.id] || groupById[n.id])) {
         [rect, lab].forEach((elm     ) => {
           elm.style.cursor = 'pointer';
@@ -6701,7 +6629,6 @@ function addFlowSection(nav     , sections     ) {
         });
       }
 
-    // Group node (collapsed), an anchor node (expanded), or a member: make the node the expand/collapse control.
       const anchorOf = groupById[n.id] && (groupById[n.id].Members || []).length ? groupById[n.id] : null;
       const grp = n.group ? groupById[n.id] : (memberGroup[n.id] || anchorOf);
       if (grp) {
@@ -6716,7 +6643,6 @@ function addFlowSection(nav     , sections     ) {
       }
     });
 
-    // Surface the unknowns rather than leaving them to be spotted.
     const unknownCount = nodes.filter((n     ) => !known(n.id)).length;
     count.textContent = `${nodes.length} node(s) · ${links.length} link(s)`
       + (unknownCount ? ` · ${unknownCount} with no data` : '')
@@ -6725,7 +6651,6 @@ function addFlowSection(nav     , sections     ) {
     count.title = unknownCount
       ? 'Nothing measures these nodes, and no single path determines them. Bind a source, or mark a feeder "residual" to say where the remainder comes from — values are never invented for them.'
       : '';
-    // Tag chips, above the banners: they change what is emphasised, not what is being reported.
     const taggedById = new Map             (nodes.map((n     ) => [n.id, n]));
     const applyTag = (tag               ) => {
       if (tag) focusTag(svg, taggedById, tag); else clearFocus(svg);
@@ -6737,26 +6662,21 @@ function addFlowSection(nav     , sections     ) {
     if (tagRow) {
       controls.appendChild(tagRow);
       viewSection('Tags', controls);
-      // Re-apply across the live repaint, so the selection survives a push.
       if (activeTag) focusTag(svg, taggedById, activeTag);
     }
 
     if (withheldSources.length) wrap.appendChild(withheldBanner(withheldSources));
     if (contradicted.length) wrap.appendChild(contradictionBanner(contradicted, (id) => focusPath(svg, incoming, id)));
 
-    // No height cap: the diagram is the whole page, so it grows to its own height and the page scrolls once.
     const scroll = el('div', { style: { overflow: 'auto', border: '1px solid var(--line)', borderRadius: '6px' } });
     scroll.appendChild(svg);
     stage = el('div', { class: 'flow-stage' }, scroll, menu.el);
     wrap.appendChild(stage);
 
-    // On a phone, fitting the whole Sankey shrinks its 11px labels to unreadable.
-    zoom = attachZoom(scroll, svg, W, totalH, true, undefined, 0.8);  // container is replaced on each draw(), so no leak.
-    // Back to where the reader was, at the zoom they set, rather than fitted again from scratch.
+    zoom = attachZoom(scroll, svg, W, totalH, true, undefined, 0.8);
     if (keptView && !refit) zoom.setView(keptView);
     refit = false;
 
-    // Zoom where the diagram is, not in a toolbar under it.
     const zoomBtn = (label        , title        , act            ) => {
       const b = btn(label);
       b.title = title;
@@ -6768,18 +6688,15 @@ function addFlowSection(nav     , sections     ) {
       zoomBtn('−', 'Zoom out', () => (zoom       ).zoomBy(1 / 1.2)),
       zoomBtn('⤢', 'Fit the diagram to the page', () => (zoom       ).fit())));
 
-    // The gesture line names what the device can actually do.
     const hints = el('div', { class: 'desc flow-gestures', style: { margin: '4px 2px 0', fontSize: '11px', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } });
     const fitBtn = btn('Fit');
     fitBtn.onclick = () => (zoom       ).fit();
     fitBtn.style.padding = '1px 8px';
     fitBtn.style.fontSize = '11px';
     hints.appendChild(fitBtn);
-    // One line each, and the stylesheet shows the one this device can do: a mouse cannot pinch.
     hints.appendChild(el('span', { class: 'on-touch', text: 'Swipe to pan · pinch to zoom.' }));
     hints.appendChild(el('span', { class: 'on-mouse', text: 'Drag to pan · Ctrl/⌘ + scroll to zoom.' }));
     wrap.appendChild(hints);
-    // The new content carries its own height now, so stop holding the old one.
     wrap.style.minHeight = '';
   };
 
@@ -6796,7 +6713,7 @@ function addFlowSection(nav     , sections     ) {
     save.onclick = () => saveConfig(load);
     bar3.append(save); body.appendChild(bar3);
 
-    // MQTT export of the hierarchy (#164): each tier's rolled-up value is published per poll.
+    // MQTT export of the hierarchy (#164).
     body.appendChild(el('h3', { text: 'MQTT export', style: { margin: '14px 0 4px' } }));
     const exportRow = el('div', { class: 'ld-toolbar' });
     const topicIn = el('input', { type: 'text', placeholder: '{parent}/energyflow/{id}', style: { width: '280px' } });
@@ -6825,7 +6742,6 @@ function addFlowSection(nav     , sections     ) {
     for (let h = 0; h < 24; h++) hourSel.appendChild(el('option', { value: String(h), text: String(h).padStart(2, '0') + ':00' }));
     hourSel.value = String(agg.PeriodStartHour || 0);
 
-    // Zones come from the schema, which the server filled with the ones IT can resolve.
     const zoneNode = (state.schema || []).find((n     ) => n.key === 'EnergyFlow')?.properties
       ?.find((n     ) => n.key === 'Aggregation')?.properties?.find((n     ) => n.key === 'PeriodTimeZone');
     const zones           = zoneNode?.enumValues || [''];
@@ -6848,7 +6764,6 @@ function addFlowSection(nav     , sections     ) {
       el('span', { class: 'desc', style: { margin: '0' }, text: 'Day ends at:' }), hourSel, zoneSel);
     body.appendChild(aggRow);
 
-    // The server's own clock, right where the boundary is set — it is the clock the day is cut on.
     const clock = el('div', { class: 'desc' })               ;
     body.appendChild(clock);
     api('/api/time').then((r     ) => {
@@ -6869,7 +6784,6 @@ function addFlowSection(nav     , sections     ) {
 
     body.appendChild(el('h3', { text: 'What the diagram may state', style: { margin: '14px 0 4px' } }));
 
-    // Conservation back-fill. A switch you can see.
     const inferRow = el('div', { class: 'desc' })               ;
     const inferChk = el('input', { type: 'checkbox' })                    ;
     inferChk.checked = flow.InferFromConservation !== false;   // defaults on
@@ -6886,7 +6800,6 @@ function addFlowSection(nav     , sections     ) {
       ' Derive kWh from power for nodes that report only watts (an estimate — a real energy source always wins)'));
     body.appendChild(aggIntegrate);
 
-    // The view switches are deliberately not gathered here: they sit on the diagram they change.
     body.appendChild(el('div', { class: 'desc', style: { marginTop: '14px' } },
       'The “Hide empty”, “Hide small”, “Unmeasured load” and “Animate flow” switches stay on the Flow page: they change '
       + 'what the diagram shows rather than what is configured, and they are per-browser — nothing here is '
@@ -6925,7 +6838,6 @@ function addFlowSection(nav     , sections     ) {
     cand.forEach((c     ) => { const ap = autoParent(c.id); if (ap && cand.has(ap) && !customTo.has(c.id)) edges.push({ from: ap, to: c.id, custom: false }); });
     links.forEach((l     ) => { if (cand.has(l.From) && cand.has(l.To)) edges.push({ from: l.From, to: l.To, custom: true, ref: l }); });
 
-    // Adjacency + column = longest path from a root (every edge therefore points strictly rightward).
     const incoming      = {}, outgoing      = {};
     cand.forEach((_     , id        ) => { incoming[id] = []; outgoing[id] = []; });
     edges.forEach(e => { outgoing[e.from].push(e); incoming[e.to].push(e); });
@@ -6938,15 +6850,12 @@ function addFlowSection(nav     , sections     ) {
       seen.delete(id); return colMemo[id] = c;
     };
     [...cand.keys()].forEach(id => col(id));
-    // Pull each node as far right as its nearest child allows, so it lands next to what it powers.
     const colX      = {};
     [...cand.keys()].sort((a, b) => colMemo[b] - colMemo[a]).forEach(id => {
       const outs = outgoing[id] || [];
-      // Only children already placed count.
       const placed = outs.map((e     ) => colX[e.to]).filter((c     ) => typeof c === 'number');
       colX[id] = placed.length ? Math.max(0, Math.min(...placed) - 1) : colMemo[id];
     });
-    // Never leave an empty left margin if every node pulled off column 0.
     const minC = Math.min(...([...cand.keys()].map(id => colX[id])            ));
     if (minC > 0) [...cand.keys()].forEach(id => { colX[id] -= minC; });
     // Would adding from→to create a loop? (can `to` already reach `from`?)
@@ -6971,7 +6880,6 @@ function addFlowSection(nav     , sections     ) {
     const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, style: 'background:var(--panel2); display:block' });
     scroll.appendChild(svg); ed.appendChild(scroll);
     ed.appendChild(el('div', { class: 'desc', style: { margin: '4px 2px 0', fontSize: '11px' }, text: 'Drag the canvas background to pan · scroll to move · Ctrl/⌘ + scroll to zoom · drag a node onto another to set its feeder · drag a node’s ● onto another to add a feed.' }));
-    // Fitted whole on a phone, the node names are a few pixels tall: open where they can be read, and pan.
     const detachZoom = attachZoom(scroll, svg, W, H, false, undefined, 0.85);
     const defs = svgEl('defs', {}); svg.appendChild(defs);
     [['fh-arrow', 'var(--faint)'], ['fh-arrow-c', '#7cc0ff']].forEach(([id, fill]) => {
@@ -6987,7 +6895,6 @@ function addFlowSection(nav     , sections     ) {
       if (!a || !b) return;   // nothing to draw between a node that was never placed
       edgeLayer.appendChild(svgEl('path', { d: edgeD(a, b), fill: 'none', stroke: e.custom ? '#5ab0ff' : 'var(--faint)', 'stroke-width': e.custom ? 3.5 : 2, 'stroke-opacity': e.custom ? '0.95' : '0.7', 'stroke-dasharray': e.custom ? '' : '5 4', 'marker-end': `url(#${e.custom ? 'fh-arrow-c' : 'fh-arrow'})`, 'pointer-events': 'none' }));
       if (e.custom) {
-        // Drifting dashes along the link, hinting at flow direction.
         edgeLayer.appendChild(svgEl('path', { class: 'flow-line', d: edgeD(a, b), fill: 'none', stroke: '#eaf5ff', 'stroke-opacity': '0.95', 'stroke-width': '3.4', 'stroke-linecap': 'round', 'stroke-dasharray': '8 10', 'pointer-events': 'none' }));
         const mx = (a.x + NW + b.x) / 2, my = (a.y + b.y) / 2 + NH / 2;
         const del = svgEl('text', { x: mx, y: my, 'text-anchor': 'middle', 'dominant-baseline': 'middle', fill: 'var(--bad)', 'font-size': '15', style: 'cursor:pointer' });
@@ -7021,14 +6928,12 @@ function addFlowSection(nav     , sections     ) {
       nodeLayer.appendChild(g); nodeG[c.id] = g;
     });
 
-    // Interactions: drag a node's output port onto another node to add a directed feed.
     const toUser = (cx        , cy        ) => {
       try { return new DOMPoint(cx, cy).matrixTransform(svg.getScreenCTM().inverse()); } catch { return { x: cx, y: cy }; }
     };
     let linkFrom      = null, tempLine      = null, hovered      = null;
     // Dragging a node itself, to drop it on whatever should feed it.
     let dragNode      = null, dragFrom      = null, dragging = false, dragLine      = null;
-    // Drag the empty canvas to pan, engaging past a small threshold so a click on a node still registers.
     let panStart      = null, panning = false;
     scroll.style.cursor = 'grab';
     const highlight = (id     ) => {
@@ -7039,7 +6944,6 @@ function addFlowSection(nav     , sections     ) {
     };
     const targetUnder = (cx        , cy        , self      ) => { const hit      = document.elementFromPoint(cx, cy); const gn = hit && hit.closest && hit.closest('g[data-id]'); return gn && gn.dataset.id !== (self ?? linkFrom) ? gn.dataset.id : null; };
 
-    /// Make `parent` what feeds `child`, in place of whatever fed it before.
     const setParent = (child        , parent        ) => {
       if (child === parent) return;
       if (feedsNothing((cand.get(parent) || {}).kind)) {
@@ -7068,7 +6972,6 @@ function addFlowSection(nav     , sections     ) {
       const rmId = e.target.getAttribute && e.target.getAttribute('data-rm');
       if (rmId) { const i = customNodes.findIndex((n     ) => n.Id === rmId); if (i >= 0) customNodes.splice(i, 1); for (let j = links.length - 1; j >= 0; j--) if (links[j].From === rmId || links[j].To === rmId) links.splice(j, 1); renderEditor(); return; }
       if (portId) { linkFrom = portId; tempLine = svgEl('path', { d: '', fill: 'none', stroke: '#5ab0ff', 'stroke-width': 2, 'stroke-dasharray': '4 3', 'pointer-events': 'none' }); edgeLayer.appendChild(tempLine); e.preventDefault(); return; }
-      // The node body: dragging it asks what feeds it.
       const onNode = e.target.closest ? e.target.closest('g[data-id]') : null;
       if (onNode && onNode.dataset && onNode.dataset.id) {
         dragNode = onNode.dataset.id;
@@ -7076,7 +6979,6 @@ function addFlowSection(nav     , sections     ) {
         e.preventDefault();
         return;
       }
-      // Anything else (background, a node body, a label): a potential pan.
       panStart = { x: e.clientX, y: e.clientY, sl: scroll.scrollLeft, st: scroll.scrollTop };
       e.preventDefault();   // don't rubber-band-select node labels while dragging
     };
@@ -7090,7 +6992,6 @@ function addFlowSection(nav     , sections     ) {
           edgeLayer.appendChild(dragLine);
         }
         const u = toUser(e.clientX, e.clientY), a = pos[dragNode];
-        // Drawn the way the feed will run: from where it would come from, into this node's left edge.
         dragLine.setAttribute('d', `M${u.x},${u.y} L${a.x},${a.y + NH / 2}`);
         highlight(targetUnder(e.clientX, e.clientY, dragNode));
         return;
@@ -7144,7 +7045,6 @@ function addFlowSection(nav     , sections     ) {
     const [r, w] = await Promise.all([api(path), api('/api/flow/withheld')]);
     withheldSources = (w.body && w.body.ok && w.body.sources) || [];
     if (!r.body.ok) { wrap.innerHTML = '<div class="desc" style="color:var(--bad)">' + (r.body.message || 'Could not load flow data.') + '</div>'; count.textContent = ''; lastGraph = null; redrawSubPages(); return; }
-    // Say plainly that this is not now. A past diagram that looks like the live one is the worst outcome.
     hist.setNote(historyNote(r.body));
     lastGraph = priced(r.body);
     draw(lastGraph);
@@ -7152,13 +7052,11 @@ function addFlowSection(nav     , sections     ) {
   };
   refresh.onclick = load;
 
-  // A sub-page repaints with the data only while it is the page you are on.
   const redrawSubPages = () => {
     if (edPage.sec.classList.contains('active')) renderEditor();
     if (treePage.sec.classList.contains('active')) renderTree();
   };
 
-  // The editor draws every node the diagram knows about, not just the configured ones.
   const openSubPage = async (page     , render            ) => {
     activate(page.link, page.sec);
     if (!lastGraph) await load();
@@ -7168,15 +7066,12 @@ function addFlowSection(nav     , sections     ) {
   edPage.link.onclick = () => openSubPage(edPage, renderEditor);
   settingsPage.link.onclick = () => { activate(settingsPage.link, settingsPage.sec); renderSettings(); };
 
-  // The Sankey follows the readings while the tab is open (#281).
   const syncLive = liveWhileActive(sec,
     () => 'flow:' + (measured() || 'realpower') + (instSel.get() ? '|' + instSel.get() : ''),
     (live     ) => {
       if (hist.day() || !live || !live.ok) return;
       const body = priced(live);
-      // Held rather than dropped.
       if (menu.isOpen() || busyInSection(sec)) { heldGraph = body; return; }
-      // Held while zooming or panning.
       if (zoom?.busy?.()) { heldGraph = body; drawWhenStill(); return; }
       lastGraph = body;
       draw(body);
@@ -11966,12 +11861,9 @@ function trendsPage(nav     , sections     , spec            ) {
 }
 
 // ── sections/trends.ts ──────────────────────────────────────────
-// Trends: the whole system over the chosen window — the grid, self-sufficiency, and where the energy came from.
 
 function addTrendsSection(nav     , sections     ) {
-  // The same figures as a table, under the charts: a number is easier to read off than a bar.
   const tableBox = el('div', { class: 'trend-table-wrap' });
-  // The window in a handful of figures, above the charts: what the table's totals row says, where it is seen first.
   const summaryBox = el('div', { class: 'trend-sum' });
   const { link, sec } = trendsPage(nav, sections, {
     label: 'Trends',
@@ -11979,6 +11871,16 @@ function addTrendsSection(nav     , sections     ) {
     stackable: false,
     above: () => [summaryBox],
     below: () => [tableBox],
+    timeline: (_p, whole) => {
+      const all        = whole?.series || [];
+      const n = all[0]?.values?.length || 0;
+      const lines         = [];
+      ([['grid', 'Grid', KIND_COLOR.grid], ['solar', 'Solar', KIND_COLOR.solar], ['home', 'Home', KIND_COLOR.load]]         ).forEach(([role, label, color]) => {
+        const list = all.filter((s     ) => s.balance === role && !isReturn(s));
+        if (list.length) lines.push({ label, color, values: Array.from({ length: n }, (_, d) => sumKnown(list.map((s     ) => signed(s)[d]))) });
+      });
+      return lines;
+    },
     render: (p) => {
       const body = p.body();
       summaryBox.innerHTML = '';
@@ -11989,8 +11891,6 @@ function addTrendsSection(nav     , sections     ) {
       const partial                = body.partial || null;
       const all        = body.series || [];
       const sumOf = (list       ) => days.map((_, d) => sumKnown(list.map((s     ) => signed(s)[d])));
-      // The series a total is made of, as the server decided: the Balance where one is set, else each node
-      // of the kind that nothing else already counts — a PV total and its strings are one solar (#491).
       const ofKind = (role        , want                      ) =>
         all.filter((s     ) => s.balance === role && (!want || want(s)));
       const byKind = (role        ) => {
@@ -12016,8 +11916,6 @@ function addTrendsSection(nav     , sections     ) {
       const solar = byKind('solar'), batt = byKind('battery'), load = byKind('home');
 
       // --- Solar share ------------------------------------------------------------------------------
-      // Two shares of the same home energy on one axis. A share of energy over a period; instantaneous power is a
-      // different quantity.
       if (p.summable() && (solar || gridIn) && (load || gridIn) && (load || solar)) {
         const imported = gridSupply.length ? sumOf(gridSupply) : null;
         const homeOn = (d        ) => homeEnergy({
@@ -12064,8 +11962,6 @@ function addTrendsSection(nav     , sections     ) {
       // --- The same thing as a table ---------------------------------------------------------------
       tableBox.innerHTML = '';
       const positive = (list       ) => sumOf(list).map(v => (v == null ? null : Math.abs(v)));
-      // A day counted from a counter that had been re-based is what is known to have run since, which may be
-      // short of the whole day. The figure is shown, and marked as the floor it is.
       const resetOn = (list       ) => days.map((_, d) => list.some((x     ) => x.reset?.[d]));
       const resets                            = {
         Solar: resetOn(ofKind('solar')),
@@ -12078,8 +11974,6 @@ function addTrendsSection(nav     , sections     ) {
       resets.Load = days.map((_, d) => Object.entries(resets).some(([k, on]) => k !== 'Load' && on[d]));
       const gridBack = ofKind('grid', (x     ) => isReturn(x));
       const used = sumOf(ofKind('grid', (x     ) => !isReturn(x))), sent = positive(gridBack);
-      // What the meter nets out to: import less export. With nothing exporting at all, the import is the net;
-      // with an export series that has no reading for a day, that day's net is unknown rather than the import.
       const netGrid = days.map((_, d) => used[d] == null ? null
         : !gridBack.length ? used[d]
           : sent[d] == null ? null : used[d]  - sent[d] );
@@ -12091,7 +11985,6 @@ function addTrendsSection(nav     , sections     ) {
         ['Grid exported', sent],
         ['Net grid', netGrid],
       ];
-      // The home: what it was measured as, else what the measured sources leave for it.
       const loadKind = byKind('home');
       columns[0][1] = days.map((_, d) => homeEnergy({
         ...(loadKind ? { load: loadKind[d] } : {}),
@@ -12105,7 +11998,6 @@ function addTrendsSection(nav     , sections     ) {
       if (p.summable() && shown.length) {
         const col = (name        ) => shown.find(([label]) => label === name)?.[1] || null;
         const fig = (v               ) => v == null ? '—' : (Math.round(v * (p.cost() ? 100 : 10)) / (p.cost() ? 100 : 10)).toLocaleString('en-US');
-        // A share over the window counts only the days both of its figures are known for.
         const share = (of                          , by                          , f                                            ) => {
           if (!of || !by) return null;
           const both = days.map((_, d) => d).filter(d => of[d] != null && by[d] != null);
@@ -12127,7 +12019,6 @@ function addTrendsSection(nav     , sections     ) {
         const ns = share(home, sol, (h, x) => netSolarPct(h, x));
         if (ns != null) tile('Net solar', `${Math.round(ns)}%`, 'solar ÷ home energy', 'solar', 'Over the days with both a load and a solar reading.');
 
-        // Cost reads to the cent.
         const scale = p.cost() ? 100 : 10;
         const num = (v               ) => (v == null ? '—' : Math.round(v * scale) / scale === 0 ? '0' : (Math.round(v * scale) / scale).toLocaleString('en-US'));
         const table = el('table', { class: 'trend-table' });
@@ -12138,7 +12029,6 @@ function addTrendsSection(nav     , sections     ) {
         table.appendChild(el('thead', {}, el('tr', {}, el('th', { text: p.perDay() ? 'Day' : 'At' }),
           ...shown.map(([label]) => el('th', { text: `${label} (${units})`, title: why[label] || '' })))));
         const rows = el('tbody');
-        // Newest first: the day being asked about is nearly always the last one.
         days.map((day, d) => ({ day, d })).reverse().forEach(({ day, d }) => {
           const tr = el('tr', { class: day === partial ? 'is-partial' : '' });
           tr.dataset.day = day;
@@ -12152,7 +12042,6 @@ function addTrendsSection(nav     , sections     ) {
           rows.appendChild(tr);
         });
         table.appendChild(rows);
-        // A column's total is only a total when every day of it is known: one missing day makes it unknown.
         const foot = el('tr', { class: 'is-total' });
         foot.appendChild(el('th', { text: 'Total' }));
         shown.forEach(([, values]) => {
@@ -12808,7 +12697,7 @@ const CHECK_TITLES                         = {
   'circuit-multi-fed': 'A circuit fed from two places',
 };
 
-/// Why a breaker's power is not shown. Never a zero: a gap in the chain is a gap.
+/// Why a breaker's power is not shown.
 const GAPS                         = {
   noclamp: 'Nothing is measuring this breaker yet — pick the node its circuit is on. A double-pole needs both legs, unless one CT measures the whole circuit.',
   nochannel: 'Its clamp is not plugged into a monitor channel yet.',
@@ -12816,6 +12705,8 @@ const GAPS                         = {
 };
 
 const PANEL_CIRCUIT_KINDS = ['breaker', 'outlet', 'load', 'node', 'panel'];
+const PANEL_STRIP_POINTS = 300;
+const PANEL_STRIP_COLOURS = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)', 'var(--series-4)', 'var(--series-5)'];
 
 function addPanelScheduleSection(nav     , sections     ) {
   const link = navLink(nav, 'Breaker Panels', '🗂');
@@ -12849,6 +12740,12 @@ function addPanelScheduleSection(nav     , sections     ) {
     el('div', { class: 'ps-pick' }, el('label', { class: 'ld-inst' }, 'Panel ', panelSel), el('label', { class: 'ld-inst' }, 'Show ', unitSel)),
     el('div', { class: 'ps-actions' }, refresh, addPanel, importBtn, traceStart, printBtn, exportBtn), status));
   [addPanel, importBtn, traceStart].forEach(b => b.classList.add('edit-only'));
+  const strip = timelineStrip(span => { if (span) { at = span.from; load(); } }, undefined, { moment: true });
+  strip.el.hidden = true;
+  sec.appendChild(strip.el);
+  let at                = null;
+  let range                                                      = null;
+  const atQuery = () => at == null ? '' : `?at=${encodeURIComponent(new Date(at).toISOString())}`;
 
   const nameIn = el('input', { type: 'text', placeholder: 'Main Panel' })                    ;
   const slotsIn = el('input', { type: 'number', min: '2', max: '200', step: '2', class: 'ps-slots' })                    ;
@@ -12908,7 +12805,7 @@ function addPanelScheduleSection(nav     , sections     ) {
   const labelOf = (id        ) => nodes.find(n => n.id === id)?.label || id;
   /// What feeds a node today, according to the flow links.
   const parentsOf = (node        ) => linksIn().filter((l     ) => l.To === node).map((l     ) => String(l.From));
-  /// The config entry behind the drawn panel: edits land there, and it is what the drawing follows.
+  /// The config entry behind the drawn panel.
   const configPanel = (id        ) => panelsIn().find((p     ) => p.Id === id);
 
   const load = async () => {
@@ -12917,8 +12814,8 @@ function addPanelScheduleSection(nav     , sections     ) {
     const holding = { EnergyFlow: { Panels: panelsIn(), Clamps: clampsIn() } };
     try {
       r = panelsIn().length
-        ? await api('/api/panels/resolve', { method: 'POST', body: JSON.stringify(holding) })
-        : await api('/api/panels');
+        ? await api('/api/panels/resolve' + atQuery(), { method: 'POST', body: JSON.stringify(holding) })
+        : await api('/api/panels' + atQuery());
     }
     catch (e     ) { r = { body: { ok: false, message: e?.message || 'the request failed' } }; }
     if (!r.body?.ok) { status.textContent = r.body?.message || 'Could not read the panels.'; panels = []; render(); return; }
@@ -12937,7 +12834,6 @@ function addPanelScheduleSection(nav     , sections     ) {
     } catch { /* the page still draws without the picker's choices */ }
     render();
   };
-  refresh.onclick = () => load();
   panelSel.onchange = () => render();
 
   addPanel.onclick = () => {
@@ -12981,7 +12877,7 @@ function addPanelScheduleSection(nav     , sections     ) {
     render();
   };
 
-  /// The breaker in the config this drawn one came from, so an edit lands on the real entry.
+  /// The config breaker this drawn one came from.
   const configBreaker = (panelId        , b         ) => {
     const p = configPanel(panelId);
     if (!p) return null;
@@ -12992,7 +12888,7 @@ function addPanelScheduleSection(nav     , sections     ) {
   const clampFor = (panelId        , number        , leg        ) =>
     clampsIn().find((c     ) => c.Panel === panelId && c.Breaker === number && (c.Leg || 1) === leg) || null;
 
-  /// Point a leg at a node, or at nothing. The chain is kept — the pick writes the clamp behind it.
+  /// Point a leg at a node, or at nothing.
   const mapLeg = (panelId        , number        , leg        , channel        , wire        , whole = false) => {
     const existing = clampFor(panelId, number, leg);
     if (!channel) {
@@ -13004,14 +12900,14 @@ function addPanelScheduleSection(nav     , sections     ) {
     clampsIn().push({ Label: `${number} L${leg}`, Panel: panelId, Breaker: number, Leg: leg, Wire: wire, Channel: channel, Whole: whole });
   };
 
-  /// Which breaker a node is already measuring, so the picker can say so rather than let it be claimed twice.
+  /// Which breaker a node is already measuring.
   const takenBy = (channel        , panelId        , number        , leg        ) => {
     const other = clampsIn().find((c     ) => c.Channel === channel
       && !(c.Panel === panelId && c.Breaker === number && (c.Leg || 1) === leg));
     return other ? `${other.Panel}/${other.Breaker}` : '';
   };
 
-  /// Power below this, in watts, is noise rather than a circuit drawing something — the same floor the bridge's own check uses.
+  /// Power below this, in watts, is noise.
   const TRACE_FLOOR = 5;
 
   /// Every node that could be the channel measuring a circuit: not a panel, and not a synthetic tier.
@@ -13019,7 +12915,7 @@ function addPanelScheduleSection(nav     , sections     ) {
     && !panelsIn().some((p     ) => p.Node === n.id || p.Id === n.id)
     && !n.id.startsWith('breaker:'));
 
-  /// What every node is reading right now, for the before and after of a trace.
+  /// Every node's current reading, for a trace.
   const readAll = async ()                                         => {
     const out                                = {};
     try {
@@ -13029,7 +12925,7 @@ function addPanelScheduleSection(nav     , sections     ) {
     return out;
   };
 
-  /// Identify a breaker by switching it off and reading which channel went dark (#456).
+  /// Identify a breaker by switching it off (#456).
   const trace = (panel       , start                ) => {
     const live = panel.breakers.filter(b => b.state !== 'unused');
     const pick = el('select', { class: 'ps-trace-pick' })                     ;
@@ -13398,7 +13294,7 @@ function addPanelScheduleSection(nav     , sections     ) {
     });
   };
 
-  /// Paste a directory, see what each line reads as, then write it into the panel (#455).
+  /// Import a pasted directory into the panel (#455).
   const importSheet = () => {
     const panel = shown();
     if (!panel) { toast('Add a panel first.', false); return; }
@@ -13496,7 +13392,7 @@ function addPanelScheduleSection(nav     , sections     ) {
 
   const halfIn = (b         , slot        ) => !b.half ? 0 : b.slot === slot ? b.half : 3 - b.half;
 
-  /// One slot as paper carries it: a paragraph per breaker, so a tandem's halves each get their own lines.
+  /// One slot as printed: a paragraph per breaker.
   const paperSlot = (p       , slot        , slots        ) => {
     const on = p.breakers.filter(b => b.slot === slot || (b.poles === 2 && b.slot + 2 === slot));
     const own = on.filter(b => b.slot === slot);
@@ -13602,7 +13498,7 @@ function addPanelScheduleSection(nav     , sections     ) {
     return pdfDocument(pages, `${p.name || p.id} — panel directory`);
   };
 
-  /// A breaker as a line of the directory Import reads (#455), so an export pastes straight back in.
+  /// A breaker as a directory line Import reads (#455).
   const directoryLine = (b         ) => {
     const num = /^(?:[Bb])?(\d{1,3})(?:\.(\d))?(?:\s*[,/]\s*(?:[Bb])?(\d{1,3})(?:\.(\d))?)?$/.exec(b.number.trim());
     const other = b.half ? 3 - b.half : 0;
@@ -13771,8 +13667,41 @@ function addPanelScheduleSection(nav     , sections     ) {
     });
   };
 
-  link.onclick = () => { activate(link, sec); load(); };
-  setInterval(() => { if (sec.classList.contains('active')) load(); }, 10000);
+  const loadStrip = async () => {
+    const asked = range;
+    if (!asked) return;
+    const step = stepToFit(asked.minutes * 60, PANEL_STRIP_POINTS);
+    const end = Math.min(Date.now(), new Date(`${asked.day}T23:59:59`).getTime());
+    const r = await api(`/api/flow/series?from=${encodeURIComponent(new Date(end - asked.minutes * 60_000).toISOString())}`
+      + `&to=${encodeURIComponent(new Date(end).toISOString())}&step=${step}&metric=realpower`);
+    if (range !== asked) return;
+    const b = r.body;
+    const points = ((b?.at || [])            ).map(iso => new Date(iso).getTime());
+    if (!b?.ok || points.length < 2) { strip.el.hidden = true; load(); return; }
+    const panelNodes = new Set(panels.map(p => p.node).filter(Boolean));
+    const peak = (s     ) => Math.max(0, ...s.values.filter((v     ) => v != null).map((v        ) => Math.abs(v)));
+    const series = (b.series || []).filter((s     ) => !String(s.node).endsWith('#in'));
+    const mains = series.filter((s     ) => panelNodes.has(s.node));
+    const lines         = (mains.length ? mains : series)
+      .sort((x     , y     ) => peak(y) - peak(x)).slice(0, PANEL_STRIP_COLOURS.length)
+      .map((s     , i        ) => ({ label: s.label || s.node, color: PANEL_STRIP_COLOURS[i], values: s.values }));
+    strip.el.hidden = false;
+    strip.draw({ lines, points, bounds: { from: points[0], to: points[points.length - 1] }, width: 1200 });
+    if (at == null || at < points[0] || at > points[points.length - 1]) at = points[points.length - 1];
+    strip.set({ from: at, to: at });
+    load();
+  };
+  const refreshAll = () => (range ? loadStrip() : load());
+  refresh.onclick = refreshAll;
+  followRange(sec, r => {
+    range = rangeMoment(r);
+    at = range ? range.at : null;
+    if (!range) strip.el.hidden = true;
+    refreshAll();
+  });
+
+  link.onclick = () => { activate(link, sec); refreshAll(); };
+  setInterval(() => { if (sec.classList.contains('active') && at == null) load(); }, 10000);
   return { link, sec };
 }
 

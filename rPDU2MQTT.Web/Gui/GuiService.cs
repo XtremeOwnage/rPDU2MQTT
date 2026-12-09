@@ -1168,7 +1168,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
         });
 
         // Resolved panel directory: each breaker's chain to its measuring channel, and its power.
-        object PanelsPayload(Models.Config.EnergyFlowConfig flow, string metric)
+        object PanelsPayload(Models.Config.EnergyFlowConfig flow, string metric, Core.Flow.IFlowValueSource? live, DateTime? at)
         {
             var map = Core.Flow.PanelMap.For(flow);
             // Every node the bridge reads, to name unclaimed channels.
@@ -1226,7 +1226,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
             }).ToArray();
             return new
             {
-                ok = true, metric, panels,
+                ok = true, metric, panels, at, historical = at is not null,
                 findings = findings.Select(f => new { kind = f.Kind, severity = f.Severity, message = f.Message, breakers = f.Breakers, channels = f.Channels }).ToArray(),
             };
         }
@@ -1234,9 +1234,33 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
         string PanelMetric(HttpContext ctx) => string.IsNullOrWhiteSpace(ctx.Request.Query["metric"])
             ? Core.Flow.FlowGraphBuilder.DefaultMetric : ctx.Request.Query["metric"].ToString();
 
-        app.MapGet("/api/panels", (HttpContext ctx) =>
+        async Task<object> PanelsAsync(HttpContext ctx, Models.Config.EnergyFlowConfig flow)
         {
-            try { return Results.Json(PanelsPayload(config.EnergyFlow, PanelMetric(ctx)), ConfigSchema.Json); }
+            var metric = PanelMetric(ctx);
+            DateTime? at = DateTime.TryParse(ctx.Request.Query["at"].ToString(), null,
+                System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var parsed)
+                ? parsed : null;
+            at = Core.Flow.FlowMoment.Historical(at, 1, DateTime.UtcNow);
+            if (at is not { } when) return PanelsPayload(flow, metric, live, null);
+            if (!config.History.Enabled || history is null)
+                return new { ok = false, message = "History is not enabled. Turn it on under Features and set a backend." };
+
+            var ids = flow.Nodes.Select(n => n.Id)
+                .Concat(flow.Panels.Select(p => p.Node))
+                .Concat(Core.Flow.PanelMap.For(flow).Chains.SelectMany(c => c.Legs.Select(l => l.Channel)))
+                .Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!)
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var values = new Dictionary<string, IReadOnlyDictionary<string, double>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var m in new[] { metric, "current", "voltage" }.Distinct(StringComparer.OrdinalIgnoreCase))
+                values[m] = await history.ValuesAtAsync(ids, m, when, ctx.RequestAborted);
+            if (values.Values.All(v => v.Count == 0))
+                return new { ok = false, message = $"No history for {when:u} from {history.Id}." };
+            return PanelsPayload(flow, metric, new Core.Flow.HistoricalFlowValues(values), when);
+        }
+
+        app.MapGet("/api/panels", async (HttpContext ctx) =>
+        {
+            try { return Results.Json(await PanelsAsync(ctx, config.EnergyFlow), ConfigSchema.Json); }
             catch (Exception ex) { return Results.Json(new { ok = false, message = ex.Message }, ConfigSchema.Json); }
         });
 
@@ -1248,7 +1272,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                 using var reader = new StreamReader(ctx.Request.Body);
                 var json = await reader.ReadToEndAsync(ctx.RequestAborted);
                 var posted = string.IsNullOrWhiteSpace(json) ? config : ConfigSchema.FromJson(json);
-                return Results.Json(PanelsPayload(posted.EnergyFlow ?? config.EnergyFlow, PanelMetric(ctx)), ConfigSchema.Json);
+                return Results.Json(await PanelsAsync(ctx, posted.EnergyFlow ?? config.EnergyFlow), ConfigSchema.Json);
             }
             catch (Exception ex) { return Results.Json(new { ok = false, message = ex.Message }, ConfigSchema.Json); }
         });
