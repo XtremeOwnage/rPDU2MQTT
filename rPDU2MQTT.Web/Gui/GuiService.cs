@@ -1245,8 +1245,10 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
             if (!config.History.Enabled || history is null)
                 return new { ok = false, message = "History is not enabled. Turn it on under Features and set a backend." };
 
-            var ids = flow.Nodes.Select(n => n.Id).Where(x => !string.IsNullOrWhiteSpace(x))
-                .Concat(flow.Panels.Select(p => p.Node).Where(x => !string.IsNullOrWhiteSpace(x)))
+            var ids = flow.Nodes.Select(n => n.Id)
+                .Concat(flow.Panels.Select(p => p.Node))
+                .Concat(Core.Flow.PanelMap.For(flow).Chains.SelectMany(c => c.Legs.Select(l => l.Channel)))
+                .Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!)
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             var values = new Dictionary<string, IReadOnlyDictionary<string, double>>(StringComparer.OrdinalIgnoreCase);
             foreach (var m in new[] { metric, "current", "voltage" }.Distinct(StringComparer.OrdinalIgnoreCase))
