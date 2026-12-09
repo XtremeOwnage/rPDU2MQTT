@@ -113,13 +113,13 @@ public class EnergyStoreReadFailureTests
         }
     }
 
-    private static EnergyAggregationService WithHistory(Counter live, List<(DateTime, double)> recorded)
+    private static EnergyAggregationService WithHistory(Counter live, List<(DateTime, double)> recorded, IEnergyStore? store = null)
     {
         var cfg = new Config();
         cfg.EnergyFlow.Aggregation.TrackPeriods = true;
         cfg.EnergyFlow.Aggregation.PeriodTimeZone = "UTC";
         cfg.EnergyFlow.Nodes.Add(new rPDU2MQTT.Models.Config.EnergyFlowNode { Id = "grid" });
-        return new EnergyAggregationService(cfg, live, new MemoryEnergyStore(), history:
+        return new EnergyAggregationService(cfg, live, store ?? new MemoryEnergyStore(), history:
             (node, metric, from, to) => node == "grid" && metric == "energy"
                 ? recorded.Where(p => p.Item1 >= from && p.Item1 < to).ToList() : []);
     }
@@ -159,5 +159,21 @@ public class EnergyStoreReadFailureTests
         svc.Sample(TimeSpan.FromMinutes(2), day.AddHours(15));
 
         Assert.False(svc.TryGetValue("grid", EnergyPeriod.Metric, out _));
+    }
+
+    [Fact]
+    public void AHeldTotalBelowTheRecordedRiseIsRestored()
+    {
+        var day = new DateTime(2026, 12, 8, 0, 0, 0, DateTimeKind.Utc);
+        var live = new Counter { Value = 133.2 };
+        var store = new MemoryEnergyStore();
+        store.Save(new Dictionary<string, EnergyState> { ["grid"] = new(8.2, day.AddHours(15), 0, 0, "2026-12-08", 0, 133.2) });
+        var svc = WithHistory(live, [(day.AddMinutes(1), 73.9), (day.AddHours(15), 133.2)], store);
+        svc.LoadTotals();
+
+        svc.Sample(TimeSpan.FromMinutes(2), day.AddHours(15).AddSeconds(10));
+
+        Assert.True(svc.TryGetValue("grid", EnergyPeriod.Metric, out var today));
+        Assert.Equal(59.3, today, 3);
     }
 }

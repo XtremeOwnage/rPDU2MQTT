@@ -267,10 +267,10 @@ public sealed class EnergyAggregationService : BackgroundService, IFlowValueSour
         if (sampled > 0) store.Save(next);
     }
 
-    /// <summary>Completes a period that began mid-way from the lifetime counter's recorded readings since the period start.</summary>
+    /// <summary>Restores a daily total from the lifetime counter's recorded readings when they show more than is held.</summary>
     internal EnergyState Rebuild(string key, EnergyState s, DateTime now)
     {
-        if (!s.PeriodPartial || s.PeriodKey is null || s.LastCounterKWh is not { } counter || history is null) return s;
+        if (s.PeriodKey is null || s.LastCounterKWh is not { } counter || history is null) return s;
         if (!rebuildTried.Add(key + "|" + s.PeriodKey)) return s;
 
         var start = EnergyPeriod.PeriodStart(now, zone, cfg.EnergyFlow.Aggregation.PeriodStartHour);
@@ -286,6 +286,7 @@ public sealed class EnergyAggregationService : BackgroundService, IFlowValueSour
         if (first > counter + Slack || points[^1].Value > counter + Slack) return s;
 
         var rise = Math.Max(0, counter - first);
+        if (!s.PeriodPartial && rise <= s.PeriodKWh + 0.1) return s;
         Log.Information($"Energy-flow: rebuilt today's total for '{key}' from history: {rise:0.###} kWh since {start:u}.");
         return s with { PeriodStartKWh = s.KWh - rise, PeriodPartial = false };
     }
