@@ -12068,15 +12068,15 @@ function addTrendsSection(nav     , sections     ) {
 }
 
 // ── sections/node-trends.ts ─────────────────────────────────────
-// Node Trends: each selected node's own series over the chosen window, with its totals.
+// Node Trends.
 
-/// Most nodes drawn in their own colour; past this the smallest are drawn together as one series.
+/// Nodes drawn in their own colour; the rest are one series.
 const OWN_COLOURS = 7;
 /// The categorical order, defined in styles.css for each theme.
 const SERIES = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)', 'var(--series-4)',
   'var(--series-5)', 'var(--series-6)', 'var(--series-7)', 'var(--series-8)'];
 const OTHER_COLOUR = 'var(--faint)';
-/// Rows in the ranking before the rest are drawn as one; the table below still lists every node.
+/// Ranked rows before the rest fold into one.
 const RANKED = 10;
 
 function addNodeTrendsSection(nav     , sections     ) {
@@ -12086,11 +12086,8 @@ function addNodeTrendsSection(nav     , sections     ) {
   let overlayId = '';
   let pending                                                                         = null;
   let page            ;
-  // Which selected nodes are drawn in their own colour, and that colour, for the current draw.
   let colours = new Map                ();
 
-  // What to chart sits behind one button above the chart: a real install has over a hundred nodes and dozens
-  // of kinds and tags, and laid out as chips they pushed the chart off the first screen.
   const tagRow = el('div', { class: 'nt-chips' });
   const search = el('input', { class: 'trend-search' })                    ;
   search.type = 'search';
@@ -12129,16 +12126,23 @@ function addNodeTrendsSection(nav     , sections     ) {
 
   const all = ()        => page.body()?.series || [];
   const shown = () => all().filter((s     ) => !off.has(s.node));
+  /// The selected nodes no other selected node already counts.
+  const topTier = (list       ) => {
+    const ids = new Set(list.map((s     ) => s.node));
+    return list.filter((s     ) => !(s.counted || []).some((h        ) => ids.has(h)));
+  };
+  const holderOf = (s     ) => {
+    const h = (s.counted || []).find((id        ) => !off.has(id));
+    return h ? all().find((x     ) => x.node === h) : null;
+  };
   const matches = (s     ) => !filter
     || [s.label, s.node, ...(s.tags || [])].some(t => String(t || '').toLowerCase().includes(filter));
 
   const kindOf = (s     )         => s.kind || 'node';
   const KINDS_KEY = 'rpdu-node-trends-kinds';
-  /// The kinds the page opens on when none were chosen: one that splits the total without counting it twice,
-  /// circuits where there are any. Grid beside everything it feeds counts the same energy at every tier.
+  /// Default kinds, first present wins.
   const DEFAULT_KINDS = ['breaker', 'load', 'outlet', 'panel', 'pdu'];
 
-  // The selection the page opens with: the kinds last chosen here, or the default.
   const resetSelection = (useSaved = true) => {
     off.clear();
     const kinds = new Set(all().map(kindOf));
@@ -12148,13 +12152,11 @@ function addNodeTrendsSection(nav     , sections     ) {
       catch { saved = []; }
     }
     const one = DEFAULT_KINDS.find(k => kinds.has(k));
-    // An install with none of those is sources and loads only, charted as before.
     const preferred = ['solar', 'battery', 'grid', 'load'].filter(k => kinds.has(k));
     const pick = saved.length ? saved : one ? [one] : preferred.length >= 2 ? preferred : [];
     if (pick.length) all().forEach((s     ) => { if (!pick.includes(kindOf(s))) off.add(s.node); });
   };
 
-  /// The kinds wholly on the chart, remembered so the page opens as it was left.
   const saveKinds = () => {
     const kinds = [...new Set(all().map(kindOf))];
     const on = kinds.filter(k => all().filter((s     ) => kindOf(s) === k).every((s     ) => !off.has(s.node)));
@@ -12168,7 +12170,6 @@ function addNodeTrendsSection(nav     , sections     ) {
   const kindsOnPage = () => [...new Set(all().map(kindOf))]
     .sort((a, b) => ((KIND_ORDER.indexOf(a) + 1 || 99) - (KIND_ORDER.indexOf(b) + 1 || 99)) || a.localeCompare(b));
 
-  /// One chip per kind on the page: what a node is decides what it is sensible to chart beside it.
   const drawKinds = () => {
     kindRow.innerHTML = '';
     const kinds = kindsOnPage();
@@ -12179,8 +12180,7 @@ function addNodeTrendsSection(nav     , sections     ) {
       const allOn = members.every((s     ) => !off.has(s.node));
       const chip = btn(`${allOn ? '● ' : '○ '}${kindName(kind)} (${members.length})`);
       if (allOn) chip.classList.add('chip-on');
-      chip.title = `${allOn ? 'Take' : 'Add'} the ${members.length} ${kindName(kind).toLowerCase()} node(s) ${allOn ? 'off' : 'to'} the chart. `
-        + 'Kinds combine; one kind at a time charts the total once.';
+      chip.title = `${allOn ? 'Take' : 'Add'} the ${members.length} ${kindName(kind).toLowerCase()} node(s) ${allOn ? 'off' : 'to'} the chart.`;
       chip.onclick = () => {
         members.forEach((s     ) => allOn ? off.add(s.node) : off.delete(s.node));
         saveKinds();
@@ -12190,10 +12190,8 @@ function addNodeTrendsSection(nav     , sections     ) {
     });
   };
 
-  // A node's weight in the window, for choosing which get their own colour.
   const weight = (s     ) => (s.values                     ).reduce((a        , v) => a + Math.abs(v ?? 0), 0);
 
-  // Colour follows the node: its slot is its position among every node, moved on only if a drawn node holds it.
   const assignColours = (selected       ) => {
     const own = selected.length > OWN_COLOURS + 1
       ? [...selected].sort((a, b) => weight(b) - weight(a)).slice(0, OWN_COLOURS)
@@ -12238,10 +12236,11 @@ function addNodeTrendsSection(nav     , sections     ) {
       const chip = btn((on ? '● ' : '○ ') + (s.label || s.node), 'nt-node');
       chip.title = (on ? 'On the chart — click to take it off' : 'Off the chart — click to add it')
         + ((s.tags || []).length ? `\ntags: ${(s.tags || []).join(', ')}` : '');
-      // Selected reads the same whether or not the node has its own colour; the colour is only its border.
       if (on) {
         chip.classList.add('chip-on');
-        if (colours.has(s.node)) chip.style.borderColor = colours.get(s.node) ;
+        const holder = holderOf(s);
+        if (holder) chip.title += `\ncounted in ${holder.label || holder.node}`;
+        else if (colours.has(s.node)) chip.style.borderColor = colours.get(s.node) ;
         else chip.title += '\ndrawn as part of Other';
       }
       chip.onclick = () => { if (on) off.add(s.node); else off.delete(s.node); page.draw(); };
@@ -12249,9 +12248,8 @@ function addNodeTrendsSection(nav     , sections     ) {
     });
     if (filter && !visible.length) picker.appendChild(el('span', { class: 'desc', style: { margin: '0' }, text: `no node matches "${filter}"` }));
     const allBtn = btn('All');
-    allBtn.title = filter ? 'Chart every node matching the filter.' : 'Chart every node. A hierarchy counts the same energy at several tiers, so read a stack of all of them with that in mind.';
+    allBtn.title = filter ? 'Chart every node matching the filter.' : 'Chart every node.';
     allBtn.onclick = () => { visible.forEach((s     ) => off.delete(s.node)); page.draw(); };
-    // None clears the whole selection, filter or not: every kind, tag and node comes off.
     const none = btn('None');
     none.title = 'Take every node off the chart, then add kinds, tags or nodes back.';
     none.onclick = () => { all().forEach((s     ) => off.add(s.node)); page.draw(); };
@@ -12269,7 +12267,6 @@ function addNodeTrendsSection(nav     , sections     ) {
     face.textContent = describe();
   };
 
-  /// What the button says is charted: the kinds when whole kinds are, then how many of the nodes.
   const describe = () => {
     const charted = shown();
     const count = `${charted.length} of ${all().length} nodes`;
@@ -12303,7 +12300,6 @@ function addNodeTrendsSection(nav     , sections     ) {
         .filter(([v]     ) => v != null);
       const sum = vals.reduce((a        , [v]     ) => a + v, 0);
       const best = vals.reduce((a     , b     ) => (b[0] > (a?.[0] ?? -Infinity) ? b : a), null       );
-      // Energy from power samples: each sample stands for one step of time.
       const kwh = p.rate() && units === 'W' && step > 0 ? (sum * step) / 3_600_000 : null;
       return {
         label: s.label || s.node,
@@ -12334,9 +12330,7 @@ function addNodeTrendsSection(nav     , sections     ) {
           : `Over the days that reported. ${partial} is one of them and is only part-way through, so the mean reads low until it ends.` },
       { head: `${perDay ? 'Days' : 'Samples'} with data`, num: true,
         text: r => `${r.covered} of ${days.length}`, sort: r => r.covered,
-        // Nothing to say when every row is complete; phones drop it then.
         cls: rows.every((r     ) => r.covered === days.length) ? 'col-full' : '' },
-      // A window that is not summed already heads with the peak; this column then only says when it was.
       p.summable() ? { head: `Peak (${units})`, num: true,
         text: r => r.peakValue == null ? '—' : formatNum(Number(r.peakValue.toFixed(2))),
         sub: r => r.peakAt ? r.peakAt + (r.peakAt === partial ? ' · so far' : '') : '',
@@ -12377,7 +12371,6 @@ function addNodeTrendsSection(nav     , sections     ) {
     table.appendChild(t);
   };
 
-  // Charts that compare the selected nodes rather than follow them through time.
   const drawInsights = (p            , series       , days          , units        , partial               ) => {
     const body = p.body();
     const step = Number(body.stepSeconds) || 0;
@@ -12385,10 +12378,8 @@ function addNodeTrendsSection(nav     , sections     ) {
     const color = (s     ) => colours.get(s.node) || OTHER_COLOUR;
     const readings = (s     ) => (s.values                     )
       .map((v, d) => [v, d]                           ).filter(([v]) => v != null)                      ;
-    // Return lanes are energy going back, not a node's own use, so none of these rank them.
-    const own = series.filter((s     ) => !isReturn(s));
+    const own = topTier(series).filter((s     ) => !isReturn(s));
     const estimated = !p.summable() && p.rate() && units === 'W' && step > 0;
-    // What a node amounts to over the window: its energy where readings add up, or energy estimated from power.
     const amount = (s     ) => {
       const sum = readings(s).reduce((a, [v]) => a + v, 0);
       return p.summable() ? sum : estimated ? (sum * step) / 3_600_000 : null;
@@ -12398,13 +12389,11 @@ function addNodeTrendsSection(nav     , sections     ) {
       .sort((a, b) => (b.value          ) - (a.value          ));
     if (ranked.length >= 2) {
       p.section('Total energy by node',
-        `Each selected node's total energy over the window${estimated ? ', estimated from its power readings' : ''}, and its share of the selected nodes' total. `
-        + 'A node and the nodes beneath it count the same energy twice, so select one tier at a time for a true share.',
+        `Each selected node's total energy over the window${estimated ? ', estimated from its power readings' : ''}, and its share of the selected nodes' total.`,
         rankChart({ items: ranked.map(x => ({ label: x.s.label || x.s.node, value: x.value          , color: color(x.s) })),
           units: estimated ? 'kWh' : units, share: true, fitTo: width, fold: RANKED }), []);
     }
 
-    // The same hour across every day of the window, which shows when each node does its work.
     const at           = body.at || [];
     if (!p.perDay() && at.length && new Set(at.map(iso => new Date(iso).getHours())).size >= 2) {
       const hourOf = at.map(iso => new Date(iso).getHours());
@@ -12425,9 +12414,8 @@ function addNodeTrendsSection(nav     , sections     ) {
       }
     }
 
-    // What a node draws at its quietest: a load that never falls to zero is one that never switches off.
     if (p.rate() && units === 'W') {
-      const floor = own.map((s     ) => {
+      const floor = series.filter((s     ) => !isReturn(s)).map((s     ) => {
         const v = readings(s).map(([x]) => x).sort((a, b) => a - b);
         if (v.length < 12) return null;
         const value = v[Math.floor(v.length * 0.05)];
@@ -12446,9 +12434,8 @@ function addNodeTrendsSection(nav     , sections     ) {
     icon: '▥',
     stackable: true,
     controls: () => [el('label', { class: 'ld-inst' }, 'overlay ', overlaySel)],
-    // The selected nodes across the whole loaded range, in the colours the chart below gives them.
     timeline: (_p, whole) => {
-      const selected = (whole?.series || []).filter((s     ) => !off.has(s.node));
+      const selected = topTier((whole?.series || []).filter((s     ) => !off.has(s.node)));
       const lines         = selected.filter((s     ) => colours.has(s.node))
         .map((s     ) => ({ label: s.label || s.node, color: colours.get(s.node) , values: signed(s) }));
       const rest = selected.filter((s     ) => !colours.has(s.node));
@@ -12463,10 +12450,8 @@ function addNodeTrendsSection(nav     , sections     ) {
     loaded: () => {
       if (pending) {
         off.clear();
-        // A node's return lane comes with it: export is part of the grid's day.
         const wanted = new Set(pending.nodes.flatMap(id => [id, id + '#in']));
         all().forEach((s     ) => { if (!wanted.has(s.node)) off.add(s.node); });
-        // None of what was asked for is in this window: fall back rather than chart nothing.
         if (off.size === all().length) resetSelection();
         pending = null;
       } else if (!off.size) resetSelection();
@@ -12482,7 +12467,7 @@ function addNodeTrendsSection(nav     , sections     ) {
     },
     render: (p) => {
       const body = p.body();
-      const fold = assignColours(body?.ok ? shown() : []);
+      const fold = assignColours(body?.ok ? topTier(shown()) : []);
       drawKinds(); drawTags(); drawPicker(); table.innerHTML = '';
       if (!body?.ok) return;
 
@@ -12504,7 +12489,6 @@ function addNodeTrendsSection(nav     , sections     ) {
       }
 
       const lines         = fold.own.map((s     ) => ({ label: s.label || s.node, color: colours.get(s.node) , values: signed(s) }));
-      // The rest are one series, so every drawn series can be told apart; the table below still lists each.
       if (fold.rest.length)
         lines.push({ label: `Other (${fold.rest.length} nodes)`, color: OTHER_COLOUR,
           values: days.map((_, d) => sumKnown(fold.rest.map((s     ) => signed(s)[d]))) });

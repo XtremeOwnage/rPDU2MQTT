@@ -110,4 +110,36 @@ public class CountOnceTests
         var solar = g.Nodes.Where(n => n.Kind == "solar" && n.Within is null).Sum(n => n.Value ?? 0);
         Assert.Equal(4000, solar);
     }
+
+    [Fact]
+    public void ADoublePoleBreakerCountsItsLegs()
+    {
+        var flow = new EnergyFlowConfig
+        {
+            Nodes =
+            {
+                new() { Id = "main", Kind = "panel" },
+                new() { Id = "leg_1", Label = "AC Heat Strips L1", Kind = "breaker" },
+                new() { Id = "leg_2", Label = "AC Heat Strips L2", Kind = "breaker" },
+            },
+            Panels = { new PanelConfig { Id = "main_panel", Node = "main", Breakers = { new BreakerConfig { Slot = 1, Number = "1,3", Poles = 2, Description = "AC Heat Strips", State = BreakerState.Identified } } } },
+            Clamps =
+            {
+                new CtClampConfig { Panel = "main_panel", Breaker = "1,3", Leg = 1, Channel = "leg_1" },
+                new CtClampConfig { Panel = "main_panel", Breaker = "1,3", Leg = 2, Channel = "leg_2" },
+            },
+        };
+        var breaker = PanelNodes.IdFor("main_panel", "1,3");
+        var topology = FlowTopology.For(new PduData(), flow);
+        var ids = new[] { breaker, "leg_1", "leg_2" };
+
+        Assert.Equal(breaker, CountOnce.CountedBy(flow, "leg_1", ids, topology));
+        Assert.Equal(breaker, CountOnce.CountedBy(flow, "leg_2", ids, topology));
+        Assert.Equal([breaker], CountOnce.Summable(flow, ids, topology));
+        Assert.Equal(["main"], CountOnce.Summable(flow, [.. ids, "main"], topology));
+
+        var g = FlowGraphBuilder.Build(new PduData(), flow, FlowGraphBuilder.DefaultMetric,
+            new Fixed(new() { ["leg_1|realpower"] = 4630, ["leg_2|realpower"] = 4628 }));
+        Assert.NotNull(g.Nodes.First(n => n.Id == "leg_1").Within);
+    }
 }

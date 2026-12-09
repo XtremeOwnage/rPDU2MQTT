@@ -44,6 +44,13 @@ public sealed class FlowTopology
         foreach (var (child, parent) in flow.Parents)
             if (!string.IsNullOrWhiteSpace(child) && !string.IsNullOrWhiteSpace(parent)) t.Link(parent, child);
 
+        // A mapped breaker sits between its panel and its channels, as the graph builder places it.
+        foreach (var b in PanelNodes.For(flow, new HashSet<string>(t.nodes, Ids)))
+        {
+            foreach (var ch in b.Channels) t.Link(b.Id, ch);
+            if (!string.IsNullOrWhiteSpace(b.PanelNode)) t.Link(b.PanelNode, b.Id);
+        }
+
         // The untracked node a parent asks for sits beneath it, as the graph builder places it.
         var untracked = new HashSet<string>(flow.Nodes.Where(n => !string.IsNullOrEmpty(n.Id) && UntrackedNode.TakesSpare(n)).Select(n => n.Id), Ids);
         foreach (var n in flow.Nodes)
