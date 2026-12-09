@@ -317,8 +317,9 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
         if (v == null) return null;
         if (i === 0 || raw[i - 1] == null || mark == null) { mark = v; return null; }
         if (v >= mark) { const d = v - mark; mark = v; return d; }
-        if (ahead[i] >= mark) return 0;
-        if (v >= mark * 0.9) { mark = v; return 0; }
+        if (v >= mark * 0.9) { if (ahead[i] < mark) mark = v; return 0; }
+        // A single low reading the next one recovers from is not a reset.
+        if ((raw[i + 1] ?? -Infinity) >= mark) return 0;
         s.reset[i] = true;
         resets++;
         mark = v;

@@ -82,3 +82,23 @@ public sealed class HistoricalFlowValueSource : IFlowValueSource
         return values.TryGetValue(nodeId, out value);
     }
 }
+
+/// <summary>Point-in-time values for several metrics.</summary>
+public sealed class HistoricalFlowValues : IFlowValueSource
+{
+    public bool Exclusive => true;
+
+    private readonly Dictionary<string, HistoricalFlowValueSource> byMetric = new(StringComparer.OrdinalIgnoreCase);
+
+    public HistoricalFlowValues(IReadOnlyDictionary<string, IReadOnlyDictionary<string, double>> values)
+    {
+        foreach (var (metric, v) in values) byMetric[metric] = new HistoricalFlowValueSource(v, metric);
+    }
+
+    public bool TryGetValue(string nodeId, string metric, out double value)
+    {
+        value = 0;
+        var baseMetric = metric.EndsWith(FlowMetricKey.InSuffix, StringComparison.Ordinal) ? metric[..^FlowMetricKey.InSuffix.Length] : metric;
+        return byMetric.TryGetValue(baseMetric, out var source) && source.TryGetValue(nodeId, metric, out value);
+    }
+}
