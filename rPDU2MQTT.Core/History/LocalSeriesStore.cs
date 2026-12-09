@@ -415,7 +415,6 @@ public sealed class LocalSeriesStore
     public int Trim(DateTime nowUtc)
     {
         var gone = 0;
-        lock (gate)
         foreach (var folder in Folders())
             foreach (var tier in Tiers)
             {
@@ -427,7 +426,7 @@ public sealed class LocalSeriesStore
                     if (chunk is null) continue;
                     var ends = Next(tier.Chunk, chunk.Start);
                     if (ends >= nowUtc.AddDays(-tier.KeepDays)) continue;
-                    try { File.Delete(file); gone++; }
+                    try { lock (gate) File.Delete(file); gone++; }
                     catch (IOException) { /* in use: the next sweep gets it */ }
                 }
             }
