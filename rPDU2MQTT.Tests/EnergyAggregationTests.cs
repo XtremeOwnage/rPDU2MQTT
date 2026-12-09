@@ -126,6 +126,7 @@ public class EnergyAggregationTests
         var t0 = new DateTime(2026, 8, 1, 8, 0, 0, DateTimeKind.Utc);
 
         pdus.Reads(7371.006);
+        svc.Sample(TimeSpan.FromMinutes(2), t0.AddDays(-1));   // the day before, so today is a whole day
         svc.Sample(TimeSpan.FromMinutes(2), t0);
         Assert.True(svc.TryGetValue("outlet:rack_pdu_1:3", EnergyPeriod.Metric, out var first));
         Assert.Equal(0, first);            // first sighting establishes a mark, it does not claim energy
@@ -143,6 +144,7 @@ public class EnergyAggregationTests
         var svc = new EnergyAggregationService(PeriodConfig(), new Fixed(), new MemoryEnergyStore(), pdus);
 
         pdus.Reads(100);
+        svc.Sample(TimeSpan.FromMinutes(2), new DateTime(2026, 7, 31, 20, 0, 0, DateTimeKind.Utc));
         svc.Sample(TimeSpan.FromMinutes(2), new DateTime(2026, 8, 1, 20, 0, 0, DateTimeKind.Utc));
         pdus.Reads(110);
         svc.Sample(TimeSpan.FromMinutes(2), new DateTime(2026, 8, 1, 23, 0, 0, DateTimeKind.Utc));
@@ -183,6 +185,7 @@ public class EnergyAggregationTests
         var t0 = new DateTime(2026, 8, 1, 8, 0, 0, DateTimeKind.Utc);
 
         live.Values[("flexboss", "energy")] = 740;
+        svc.Sample(TimeSpan.FromMinutes(2), t0.AddDays(-1));   // the day before, so today is a whole day
         svc.Sample(TimeSpan.FromMinutes(2), t0);
         live.Values[("flexboss", "energy")] = 752.5;
         svc.Sample(TimeSpan.FromMinutes(2), t0.AddHours(6));
@@ -208,6 +211,7 @@ public class EnergyAggregationTests
 
         live.Values[("battery", "energy")] = 26.1;
         live.Values[("battery", "energy#in")] = 32.2;
+        svc.Sample(TimeSpan.FromMinutes(2), t0.AddDays(-1));   // the day before, so today is a whole day
         svc.Sample(TimeSpan.FromMinutes(2), t0);
         live.Values[("battery", "energy")] = 28.1;
         live.Values[("battery", "energy#in")] = 35.2;
@@ -308,6 +312,7 @@ public class EnergyAggregationTests
         var inKey = FlowMetricKey.For("energy", "in");
 
         live.Values[("grid", inKey)] = 100;
+        svc.Sample(TimeSpan.FromMinutes(2), t0.AddDays(-1));   // the day before, so today is a whole day
         svc.Sample(TimeSpan.FromMinutes(2), t0);
         live.Values[("grid", inKey)] = 121.9;
         svc.Sample(TimeSpan.FromMinutes(2), t0.AddHours(3));

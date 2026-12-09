@@ -3,11 +3,7 @@ using rPDU2MQTT.Core.Flow;
 
 namespace rPDU2MQTT.Services;
 
-/// <summary>
-/// The one thing this store needs from Redis. Narrow on purpose: everything interesting — key naming,
-/// serialisation, what happens when the instance is unreachable — is then testable without a server, and
-/// the StackExchange.Redis dependency is confined to a single adapter.
-/// </summary>
+/// <summary>The one thing this store needs from Redis.</summary>
 public interface ICacheClient
 {
     /// <summary>All field/value pairs of a hash, empty when it doesn't exist.</summary>
@@ -16,48 +12,18 @@ public interface ICacheClient
     /// <summary>Replace a hash wholesale.</summary>
     void HashSet(string key, IReadOnlyDictionary<string, string> fields);
 
-    /// <summary>
-    /// Set one field of a hash, leaving every other field alone.
-    ///
-    /// <para>
-    /// Wholesale replacement is right for a set one writer owns end to end, and wrong for anything written
-    /// a field at a time: it deletes and rebuilds every field to change one of them, and where two replicas
-    /// each hold a partial view it silently drops whatever the other one knew. The high-water marks are
-    /// written one at a time as each moves, so they get the per-field write Redis is for.
-    /// </para>
-    /// <para>
-    /// Defaulted by read-modify-write so an existing implementation keeps working; the real client overrides
-    /// it with a single HSET.
-    /// </para>
-    /// </summary>
+    /// <summary>Set one field of a hash, leaving every other field alone.</summary>
     void HashSetField(string key, string field, string value)
     {
         var all = new Dictionary<string, string>(HashGetAll(key), StringComparer.Ordinal) { [field] = value };
         HashSet(key, all);
     }
 
-    /// <summary>
-    /// Is the cache actually answering? Needed because the Status board must tell the truth about a cache
-    /// nothing happens to be using — energy aggregation is off by default, so without an active probe the
-    /// card only ever reported the state of traffic that never occurred.
-    /// </summary>
+    /// <summary>Is the cache actually answering?</summary>
     bool Ping();
 }
 
-/// <summary>
-/// Accumulated energy in Redis/Valkey, so several replicas share one set of totals and a restart doesn't
-/// look like a meter reset.
-///
-/// <para>
-/// Stored as a single hash — one field per node — rather than a key each: the accumulator writes the whole
-/// set after every pass, and one round-trip keeps that cheap. The values are the same JSON the file store
-/// writes, so the two are interchangeable and a deployment can move between them.
-/// </para>
-/// <para>
-/// If the instance is unreachable this reports empty and says so, rather than throwing: the caller keeps
-/// accumulating in memory, and a later pass reconnects. Losing a sample beats taking the bridge down.
-/// </para>
-/// </summary>
+/// <summary>Accumulated energy in Redis/Valkey.</summary>
 public sealed class RedisEnergyStore : IEnergyStore
 {
     private readonly ICacheClient cache;
@@ -74,29 +40,34 @@ public sealed class RedisEnergyStore : IEnergyStore
 
     public IReadOnlyDictionary<string, EnergyState> Load()
     {
-        var states = new Dictionary<string, EnergyState>();
+        TryLoad(out var states);
+        return states;
+    }
+
+    public bool TryLoad(out IReadOnlyDictionary<string, EnergyState> states)
+    {
+        var read = new Dictionary<string, EnergyState>();
+        states = read;
         try
         {
             foreach (var (node, json) in cache.HashGetAll(key))
             {
-                // One unreadable field must not discard every other node's total.
                 try
                 {
-                    var s = JsonSerializer.Deserialize<EnergyState>(json);
-                    states[node] = s;
+                    read[node] = JsonSerializer.Deserialize<EnergyState>(json);
                 }
                 catch (JsonException ex)
                 {
                     warn?.Invoke($"Energy total for '{node}' in {key} is unreadable ({ex.Message}); that node restarts from zero.");
                 }
             }
+            return true;
         }
         catch (Exception ex)
         {
-            Complain($"Could not read the energy totals from the cache ({ex.Message}). Accumulation starts from "
-                   + "zero for this run, which downstream consumers will read as a meter reset.");
+            Complain($"Could not read the energy totals from the cache ({ex.Message}). Totals are not sampled until it answers.");
+            return false;
         }
-        return states;
     }
 
     public void Save(IReadOnlyDictionary<string, EnergyState> states)
