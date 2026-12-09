@@ -3,7 +3,7 @@ using Xunit;
 
 namespace rPDU2MQTT.Tests;
 
-/// <summary>The bridge's own history (#502).</summary>
+/// <summary>The bridge's own history.</summary>
 public class LocalHistoryStoreTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "rpdu-history-" + Guid.NewGuid().ToString("N")[..8]);
@@ -151,6 +151,58 @@ public class LocalHistoryStoreTests : IDisposable
         // Read at a step a day apart, which is the tier a month-long chart uses.
         var steps = new[] { day.AddDays(1) };
         Assert.Equal(123, store.Series("main", "energy", steps, day.AddDays(1).AddMinutes(5))[0]);
+    }
+
+    [Fact]
+    public void AMomentInsideACoarserBucket_IsNotAnsweredWithItsLaterReading()
+    {
+        var store = Store();
+        var hour = new DateTime(2026, 9, 20, 5, 0, 0, DateTimeKind.Utc);
+        store.Write("grid", "energy", hour.AddMinutes(5), 94.3);
+        store.Write("grid", "energy", hour.AddMinutes(55), 111.2);
+        store.Rollup("grid", "energy", hour.AddHours(1).AddMinutes(5));
+
+        var at = hour.AddMinutes(30);
+        Assert.True(double.IsNaN(store.ValueAt("grid", "energy", at, hour.AddDays(30))));
+    }
+
+    [Fact]
+    public void AGapInTheRawTier_IsAnsweredWithTheLastCompletedMinute()
+    {
+        var store = Store();
+        var t = new DateTime(2026, 9, 20, 5, 0, 0, DateTimeKind.Utc);
+        store.Write("grid", "energy", t.AddSeconds(40), 94.3);
+        store.Write("grid", "energy", t.AddMinutes(1).AddSeconds(50), 95.1);
+        store.Rollup("grid", "energy", t.AddMinutes(3));
+
+        Assert.Equal(94.3, store.ValueAt("grid", "energy", t.AddMinutes(1).AddSeconds(45), t.AddMinutes(3)));
+    }
+
+    [Fact]
+    public void AStepIsAnsweredByTheLatestReadingWithinIt()
+    {
+        var store = Store();
+        var t = new DateTime(2026, 9, 20, 5, 0, 0, DateTimeKind.Utc);
+        store.Write("grid", "realpower", t.AddMinutes(3), 1500);
+        store.Rollup("grid", "realpower", t.AddMinutes(20));
+
+        var steps = new[] { t, t.AddMinutes(15) };
+        Assert.Equal(1500, store.Series("grid", "realpower", steps, t.AddDays(10))[1]);
+    }
+
+    [Fact]
+    public void ALocalDayEnd_IsNotAnsweredWithTheUtcDayBucketsLaterReading()
+    {
+        var store = Store();
+        var day = new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc);
+        for (var m = 0; m < 2 * 24 * 60; m += 10) store.Write("inverter", "energy", day.AddMinutes(m), m);
+        store.Rollup("inverter", "energy", day.AddDays(2), buckets: 5000);
+
+        var steps = new[] { day.AddHours(6).AddSeconds(-1), day.AddDays(1).AddHours(6).AddSeconds(-1) };
+        var values = store.Series("inverter", "energy", steps, day.AddDays(2));
+
+        Assert.Equal(350, values[0]);
+        Assert.Equal(24 * 60 + 350, values[1]);
     }
 
     [Fact]

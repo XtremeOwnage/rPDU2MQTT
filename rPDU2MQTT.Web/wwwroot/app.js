@@ -1,15 +1,8 @@
 // ── state.ts ────────────────────────────────────────────────────
-// Shared, mutable app state: the config schema and the editable config document, both set on load(), plus
-// the relations a calculated binding can use — served by the backend rather than restated here, because a
-// second copy of the electrics is a second thing to be wrong about.
-// (Authored as ES modules; the build bundles them into one shared scope, as the GUI has always run.)
-const state                                                   = { schema: [], data: {}, derivations: [] };
+// Shared app state, set on load().
+const state                                                                    = { schema: [], data: {}, derivations: [], viewer: false };
 
-/// One page asking another to open on something specific — "show me Solar for today".
-///
-/// Set by whoever is navigating, consumed once by the page that lands. Deliberately not in the URL: the
-/// hash is the tab, and a node set encoded into it would be a second router to keep honest. A request that
-/// is never collected simply expires the next time one is made.
+/// One page asking another to open on something specific; consumed once by the page that lands.
 const focus                                                                         =
   { nodes: null, range: null, label: null };
 
@@ -20,8 +13,7 @@ function requestFocus(nodes          , range               , label              
   focus.label = label;
 }
 
-/// Take the pending request, if there is one. Reading it clears it — landing on the page twice should not
-/// re-apply a selection the reader has since changed.
+/// Take and clear the pending request.
 function takeFocus() {
   if (!focus.nodes) return null;
   const taken = { nodes: focus.nodes, range: focus.range, label: focus.label };
@@ -4381,25 +4373,53 @@ function renderExtensions(kind        , entity     , container     , path       
 }
 
 // ── panel-layout.ts ─────────────────────────────────────────────
-// Where a breaker sits in the panel as it is drawn (#453): odd slots down the left column, even down the
-// right, a double-pole spanning the next slot in its own column, and a tandem sharing one slot.
 
-/// One drawn position: the slot, how many rows it covers, and the breaker (or two tandem halves) in it.
+/// One position a breaker holds: a slot, and which half of it (null for the whole slot).
+
+/// One row of a drawn cell: a breaker, or the free half of a shared slot.
+
+/// One drawn position: the first slot, how many rows it covers, and its breakers in physical order.
 
 const isLeft = (slot        ) => slot % 2 === 1;
 const rowOf = (slot        ) => Math.floor((slot + 1) / 2);
 
-/// The cells of one column, top to bottom. A slot a double-pole reaches into is not drawn again.
+/// A 2-pole with a half holds that half of its slot and the opposite half of slot + 2.
+function holds(b         )         {
+  const half = b.half || null;
+  const out         = [{ slot: b.slot, half }];
+  if ((b.poles || 1) === 2) out.push({ slot: b.slot + 2, half: half ? 3 - half : null });
+  return out;
+}
+
+function collides(a         , b         )          {
+  if (a === b) return false;
+  return holds(a).some(x => holds(b).some(y => x.slot === y.slot && (x.half == null || y.half == null || x.half === y.half)));
+}
+
+const order = (h      ) => h.slot * 2 + (h.half === 2 ? 1 : 0);
+
+/// The cells of one column, top to bottom.
 function column                   (slots        , breakers     , left         )                {
   const cells                = [];
   const covered = new Set        ();
+  const reaches = (b   ) => (b.poles || 1) === 2 && b.slot + 2 <= slots;
   for (let slot = left ? 1 : 2; slot <= slots; slot += 2) {
     if (covered.has(slot)) continue;
-    const halves = breakers.filter(b => b.slot === slot).sort((a, b) => (a.half || 1) - (b.half || 1));
-    // A double-pole in the last slot of a column has nothing to reach into, so it is drawn as one.
-    const spans = halves.some(b => (b.poles || 1) === 2) && slot + 2 <= slots;
-    if (spans) covered.add(slot + 2);
-    cells.push({ slot, span: spans ? 2 : 1, halves });
+    const own = breakers.filter(b => b.slot === slot);
+    const whole = own.some(b => reaches(b) && !b.half);
+    let last = whole ? slot + 2 : slot;
+    if (!whole) while (breakers.some(b => b.slot === last && reaches(b) && b.half)) last += 2;
+    const halves = (whole ? own : breakers.filter(b => b.slot >= slot && b.slot <= last && (b.slot - slot) % 2 === 0))
+      .sort((a, b) => order(holds(a)[0]) - order(holds(b)[0]));
+    for (let s = slot + 2; s <= last; s += 2) covered.add(s);
+    const parts                = halves.map(b => ({ slot: b.slot, half: b.half || null, b }));
+    for (let s = slot; s <= last; s += 2) {
+      const on = halves.flatMap(holds).filter(h => h.slot === s);
+      if (!on.length || on.some(h => h.half == null)) continue;
+      [1, 2].filter(h => !on.some(x => x.half === h)).forEach(half => parts.push({ slot: s, half }));
+    }
+    parts.sort((a, b) => order(a) - order(b));
+    cells.push({ slot, span: (last - slot) / 2 + 1, halves, parts });
   }
   return cells;
 }
@@ -6401,7 +6421,7 @@ function addFlowSection(nav     , sections     ) {
         {
           label: 'Edit this node',
           // Only a node of the config has an editor; a PDU or outlet the bridge derives has none.
-          disabled: !(state.data?.EnergyFlow?.Nodes || []).some((x     ) => x.Id === n.id),
+          disabled: state.viewer || !(state.data?.EnergyFlow?.Nodes || []).some((x     ) => x.Id === n.id),
           run: () => {
             editNodeOnNextOpen(n.id);
             (Array.from(document.querySelectorAll('nav a'))         ).find(a => a.dataset.label === 'Nodes')?.click();
@@ -9658,10 +9678,12 @@ function addEnergyOverviewSection(nav     , sections     ) {
   };
 
   let trendSeries                                                                               = null;
+  let trendMetric = '';
+  let trendLoading = false;
 
   const loadTrend = async (metric        ) => {
-    trendSeries = null;
-    if (hist.at() || hist.span() > 1) return;
+    if (metric !== trendMetric) { trendSeries = null; trendMetric = metric; }
+    if (hist.at() || hist.span() > 1) { trendSeries = null; return; }
     try {
       const minutes = 180, step = 300;
       const r = await api(withInstance(
@@ -9685,6 +9707,11 @@ function addEnergyOverviewSection(nav     , sections     ) {
     const held = board.offsetHeight || 0;
     if (held) board.style.minHeight = held + 'px';
     try { await fillBoard(); } finally { board.style.minHeight = ''; }
+    // The trend is drawn once it arrives, so the board never waits on it.
+    const metric = showSel.value || 'realpower';
+    if (trendLoading) return;
+    trendLoading = true;
+    loadTrend(metric).then(() => { if (trendSeries && !loading) fillBoard(); }).finally(() => { trendLoading = false; });
   };
 
   const fillBoard = async () => {
@@ -9697,7 +9724,7 @@ function addEnergyOverviewSection(nav     , sections     ) {
     if (past) path += (path.includes('?') ? '&' : '?') + past.slice(1);
     try { r = await api(path); }
     catch (e     ) { r = { body: { ok: false, message: 'Could not reach the bridge: ' + (e?.message || 'the request failed') } }; }
-    await loadTrend(metric);
+    if (metric !== trendMetric) trendSeries = null;
     const grid = el('div'), summary = el('div');
     const move = (from     , to     ) => { to.innerHTML = ''; [...from.children].forEach((c     ) => to.appendChild(c)); };
     const swap = () => { move(grid, gridEl); move(summary, summaryEl); };
@@ -11720,8 +11747,9 @@ function trendsPage(nav     , sections     , spec            ) {
         if (v == null) return null;
         if (i === 0 || raw[i - 1] == null || mark == null) { mark = v; return null; }
         if (v >= mark) { const d = v - mark; mark = v; return d; }
-        if (ahead[i] >= mark) return 0;
-        if (v >= mark * 0.9) { mark = v; return 0; }
+        if (v >= mark * 0.9) { if (ahead[i] < mark) mark = v; return 0; }
+        // A single low reading the next one recovers from is not a reset.
+        if ((raw[i + 1] ?? -Infinity) >= mark) return 0;
         s.reset[i] = true;
         resets++;
         mark = v;
@@ -12765,9 +12793,6 @@ function addCircuitFinderSection(nav     , sections     ) {
 }
 
 // ── sections/panel-schedule.ts ──────────────────────────────────
-// The panel schedule (#453): a panel drawn as it is — two columns of slots, a breaker handle on each — with
-// each breaker's number, wire, rating, what it feeds and the live power of the channel measuring it (#454).
-// Slots, breakers, tandem halves and the node measuring each leg are all edited here.
 
 /// A breaker as the API reports it, with its chain and power resolved.
 
@@ -12790,13 +12815,10 @@ const GAPS                         = {
   noreading: 'Its channel has no current reading.',
 };
 
-/// The kinds of node a breaker's circuit can be. A subpanel counts: a breaker feeding one is measured by the
-/// CT on its feed. What carries the breaker — its own panel, and whatever feeds that — is ruled out separately.
 const PANEL_CIRCUIT_KINDS = ['breaker', 'outlet', 'load', 'node', 'panel'];
 
 function addPanelScheduleSection(nav     , sections     ) {
   const link = navLink(nav, 'Breaker Panels', '🗂');
-  // Its name until #593: links and bookmarks to #panel-schedule still open it.
   link.dataset.was = 'panel-schedule';
   link.dataset.section = 'EnergyFlow.Panels,EnergyFlow.Clamps,EnergyFlow.Links';
   const sec = el('div', { class: 'section ps' });
@@ -12818,7 +12840,6 @@ function addPanelScheduleSection(nav     , sections     ) {
   const exportBtn = btn('Export…');
   exportBtn.title = 'Save this directory as a PDF for the panel door, or as text the Import reads back.';
   importBtn.title = 'Paste a directory you already keep — breaker numbers, wires, channels and what each feeds — and see what it reads as before anything is written.';
-  // Watts or amps: the same reading, in the unit the question is being asked in.
   const unitSel = el('select', { class: 'ps-unit' })                     ;
   [['W', 'watts'], ['A', 'amps']].forEach(([v, t]) => unitSel.appendChild(el('option', { value: v, text: t })));
   unitSel.title = 'Show what each breaker is drawing in watts, or in amps against its rating.';
@@ -12827,12 +12848,11 @@ function addPanelScheduleSection(nav     , sections     ) {
   sec.appendChild(el('div', { class: 'ld-toolbar ps-toolbar', style: { flexWrap: 'wrap', gap: '8px' } },
     el('div', { class: 'ps-pick' }, el('label', { class: 'ld-inst' }, 'Panel ', panelSel), el('label', { class: 'ld-inst' }, 'Show ', unitSel)),
     el('div', { class: 'ps-actions' }, refresh, addPanel, importBtn, traceStart, printBtn, exportBtn), status));
+  [addPanel, importBtn, traceStart].forEach(b => b.classList.add('edit-only'));
 
-  // The panel's own settings: what it is called, and how many slots it has.
   const nameIn = el('input', { type: 'text', placeholder: 'Main Panel' })                    ;
   const slotsIn = el('input', { type: 'number', min: '2', max: '200', step: '2', class: 'ps-slots' })                    ;
   slotsIn.title = 'How many breaker positions the panel has, counting both columns. A 42-space panel has 42.';
-  // The node that is this panel: its reading is the power coming in, and its breakers' circuits hang beneath it.
   const nodeSel = el('select', { class: 'ps-panel-node' })                     ;
   nodeSel.title = 'The energy-flow node that is this panel. Its reading is the power coming in, and a circuit mapped to one of its breakers is placed beneath it.';
   const feeders = el('span', { class: 'ps-feeders' });
@@ -12843,20 +12863,16 @@ function addPanelScheduleSection(nav     , sections     ) {
     el('label', { class: 'ld-inst' }, 'Slots ', slotsIn),
     el('label', { class: 'ld-inst' }, 'This panel is ', nodeSel),
     el('label', { class: 'ld-inst' }, 'Fed by ', feeders, feedAdd));
-  // Settings plugins keep on the panel.
   const panelExt = el('div', { class: 'ps-ext' });
-  // The panel is what the page is for, so its settings sit beneath it, folded away on a phone.
   const settingsBox = el('details', { class: 'ps-settings' }, el('summary', { text: 'Panel settings' }), settings, panelExt);
   settingsBox.open = !(window.matchMedia?.('(max-width: 560px)').matches);
   const incoming = el('div', { class: 'desc ps-incoming' });
   sec.appendChild(incoming);
 
-  // What the mapping contradicts, or the readings do (#457). A report: nothing here changes the directory.
   const checks = el('div', { class: 'ps-checks' });
   sec.appendChild(checks);
 
   const grid = el('div', { class: 'ps-grid' });
-  // The enclosure: the two columns of breakers either side of the bus bar down the middle.
   sec.appendChild(el('div', { class: 'ps-panel' }, el('div', { class: 'ps-bus' }), grid));
   sec.appendChild(settingsBox);
 
@@ -12865,14 +12881,12 @@ function addPanelScheduleSection(nav     , sections     ) {
     if (!p) { toast('Add a panel first.', false); return; }
     trace(p, null);
   };
-  // Printing prints the PDF (#592), so paper always gets the same layout whichever way it is made.
   printBtn.onclick = () => {
     const p = shown();
     if (!p) { toast('Add a panel first.', false); return; }
     const url = URL.createObjectURL(new Blob([directoryPdf(p, slotsOf(p))], { type: 'application/pdf' }));
     const frame      = el('iframe', { class: 'ps-print-frame', title: 'Panel directory' });
     frame.onload = () => {
-      // A browser that will not print a PDF from a frame opens it instead, to print from its own viewer.
       try { frame.contentWindow.focus(); frame.contentWindow.print(); }
       catch { window.open(url, '_blank'); }
       setTimeout(() => { frame.remove(); URL.revokeObjectURL(url); }, 60000);
@@ -12900,7 +12914,6 @@ function addPanelScheduleSection(nav     , sections     ) {
   const load = async () => {
     status.textContent = 'loading…';
     let r     ;
-    // Resolved from the directory on screen rather than the saved one, so an edit is drawn before Save.
     const holding = { EnergyFlow: { Panels: panelsIn(), Clamps: clampsIn() } };
     try {
       r = panelsIn().length
@@ -12916,7 +12929,6 @@ function addPanelScheduleSection(nav     , sections     ) {
     panels.forEach(p => panelSel.appendChild(el('option', { value: p.id, text: p.name || p.id })));
     if (panels.some(p => p.id === keep)) panelSel.value = keep;
     status.textContent = '';
-    // The nodes a breaker's circuit can be: whatever the bridge already reads.
     try {
       const f      = await api('/api/flow');
       if (f?.body?.ok) nodes = (f.body.nodes || [])
@@ -12962,7 +12974,6 @@ function addPanelScheduleSection(nav     , sections     ) {
   slotsIn.onchange = () => {
     const p = configPanel(panelSel.value);
     if (!p) return;
-    // Two slots to a row, so an odd count would leave half a row: the panel is sized in rows.
     const want = Math.max(2, Math.min(200, Number(slotsIn.value) || 42));
     p.Slots = want % 2 ? want + 1 : want;
     slotsIn.value = String(p.Slots);
@@ -13047,13 +13058,10 @@ function addPanelScheduleSection(nav     , sections     ) {
       const cand = traceCandidates();
       const was = (id        ) => before [id];
       const drawing = cand.filter(n => typeof was(n.id) === 'number' && (was(n.id)          ) > TRACE_FLOOR);
-      // A channel that went dark: it was drawing, and now it is not. One that stopped reporting altogether is
-      // not a channel that went dark, so it is not offered as the answer.
       const dropped = drawing.filter(n => typeof after[n.id] === 'number'
         && (after[n.id]          ) <= Math.max(TRACE_FLOOR, (was(n.id)          ) * 0.15));
       result.innerHTML = '';
       if (!drawing.length) {
-        // Nothing was drawing to begin with, so switching anything off changes nothing anyone can read.
         result.appendChild(el('div', { class: 'ps-trace-note is-warn' },
           'Nothing was drawing when the baseline was taken, so a breaker going off changes nothing that can be read. '
           + 'Switch something on the circuit on — a lamp, a heater, the appliance itself — then take the baseline again.'));
@@ -13074,7 +13082,6 @@ function addPanelScheduleSection(nav     , sections     ) {
         row.appendChild(el('span', { class: 'ps-trace-name', text: `${n.label} (${n.id})` }));
         row.appendChild(el('span', { class: 'ps-trace-fall',
           text: `${Math.round(was(n.id)          ).toLocaleString('en-US')} W → ${Math.round(after[n.id]          ).toLocaleString('en-US')} W` }));
-        // A channel already recorded against another breaker: one of the two records is wrong, so it is said here.
         const held = takenBy(n.id, panel.id, b.number, 1);
         if (held) row.appendChild(el('span', { class: 'ps-trace-held', text: `already measuring ${held}` }));
         const map = (leg        ) => {
@@ -13144,6 +13151,7 @@ function addPanelScheduleSection(nav     , sections     ) {
   };
 
   const edit = (panel       , b                , slot        , presetHalf         ) => {
+    if (state.viewer) { if (b) history(panel, b); return; }
     const entry = b ? configBreaker(panel.id, b) : null;
     const wasNumber = b?.number || '';
     const field = (label        , input     , hint         ) =>
@@ -13174,26 +13182,17 @@ function addPanelScheduleSection(nav     , sections     ) {
       .forEach(([v, t]) => stateSel.appendChild(el('option', { value: v, text: t })));
     stateSel.value = b?.state || 'unknown';
 
-    // One picker per leg: which node the bridge already reads is this circuit. A 240 V circuit is often
-    // measured by a single CT, which is the whole breaker rather than half of it.
     const wholeBox = el('input', { type: 'checkbox', class: 'ps-whole' })                    ;
     wholeBox.checked = !!clampFor(panel.id, wasNumber, 1)?.Whole;
     const pickers                      = [];
     const pickerRows = el('div', { class: 'ps-legs' });
-    // A house has more channels than anyone wants to scroll: type to narrow them.
     const hunt = el('input', { type: 'search', class: 'ps-hunt', placeholder: 'filter channels by name or id…' })                    ;
     const huntCount = el('span', { class: 'desc', style: { margin: '0 0 0 8px' } });
-    // What carries this breaker: any panel in the directory, and whatever feeds this one, up the chain. A
-    // breaker cannot be measured by something it hangs beneath.
     const above = new Set        ();
     panelsIn().forEach((p     ) => { if (p.Id) above.add(p.Id); if (p.Node) above.add(p.Node); });
     const walkUp = (id        ) => { if (!id || above.has(id)) return; above.add(id); parentsOf(id).forEach(walkUp); };
     walkUp(configPanel(panel.id)?.Node || panel.node || '');
-    // A breaker's own tier is not a channel either: nothing measures it, so nothing can be measured by it.
     const candidates = () => nodes.filter(n => PANEL_CIRCUIT_KINDS.includes(n.kind) && !n.id.startsWith('breaker:') && !above.has(n.id));
-    /// The channels worth showing: those matching what was typed, and whatever is already picked, which must
-    /// never be filtered out from under the person looking at it — a pick the list has lost would be cleared
-    /// by the next Apply.
     const matching = (chosen        ) => {
       const q = hunt.value.trim().toLowerCase();
       const list = candidates();
@@ -13224,7 +13223,6 @@ function addPanelScheduleSection(nav     , sections     ) {
           sel.value = keep;
           huntCount.textContent = `${shown.length} of ${candidates().length} channels`;
         };
-        // The picked node's editor, over this one. Only a node of the config has one; a channel the bridge derives has none.
         const toNode = btn('Edit node');
         const configNode = () => (state.data?.EnergyFlow?.Nodes || []).find((x     ) => x.Id === sel.value);
         const syncToNode = () => {
@@ -13234,7 +13232,6 @@ function addPanelScheduleSection(nav     , sections     ) {
         toNode.onclick = () => {
           const id = sel.value;
           openNodeSheet(id, nodes, () => {
-            // A renamed node reads by its new name in the pickers.
             const n = nodes.find(x => x.id === id);
             const c = (state.data?.EnergyFlow?.Nodes || []).find((x     ) => x.Id === id);
             if (n && c) n.label = c.Label || id;
@@ -13249,26 +13246,28 @@ function addPanelScheduleSection(nav     , sections     ) {
         pickerRows.appendChild(field(legs.length > 1 ? `Measured by (leg ${leg})` : 'Measured by', el('div', { class: 'ps-node-row' }, sel, toNode),
           legs.length > 1 ? 'Both legs need a node before this breaker reports its power.' : ''));
       });
-      // Filtering keeps whatever is picked, so narrowing the list never quietly unpicks it.
       hunt.oninput = () => pickers.forEach(p => (p       )._fill(p.value));
     };
     poles.onchange = () => drawPickers();
     wholeBox.onchange = () => drawPickers();
     drawPickers();
 
-    // What is placed on it on the floor plans (#464).
     const onIt = placementsIn().filter(p => wasNumber && p.Circuit === `${panel.id}/${wasNumber}`);
     const placedField = !integrationIds.has('locations') ? null : field('Placed on it', onIt.length
       ? el('ul', { class: 'ps-placed' }, ...onIt.map(p => el('li', { text: `${p.Label || p.Kind}${p.Room ? ' — ' + p.Room : ''}` })))
       : el('div', { class: 'desc', text: 'Nothing on the floor plans is linked to this circuit.' }));
 
-    // Settings plugins keep on the breaker, edited on a copy and kept on Apply like everything else here.
     const extDraft      = { Ext: entry?.Ext ? JSON.parse(JSON.stringify(entry.Ext)) : undefined };
     const extBox = el('div', { class: 'ps-ext' });
     if (extensionsFor('breaker').length) renderExtensions('breaker', extDraft, extBox, []);
 
     const save = btn('Apply', 'primary');
     save.onclick = () => {
+      const asSlotted = (x     ) => ({ slot: Number(x.Slot), poles: Number(x.Poles) || 1, half: x.Half ? Number(x.Half) : null });
+      const next = { slot, poles: Number(poles.value) || 1, half: half.value ? Number(half.value) : null };
+      const clash = (configPanel(panel.id)?.Breakers || []).find((x     ) => x !== entry && collides(next, asSlotted(x))
+        && !(entry && collides(asSlotted(entry), asSlotted(x))));
+      if (clash) { toast(`That position is already taken by ${clash.Number || clash.Slot}.`, false); return; }
       const target = entry || { Slot: slot };
       if (extDraft.Ext) target.Ext = extDraft.Ext;
       const newNumber = number.value.trim() || String(slot);
@@ -13286,7 +13285,6 @@ function addPanelScheduleSection(nav     , sections     ) {
         const p = configPanel(panel.id);
         if (p) ensure(p, 'Breakers', []).push(target);
       }
-      // A renamed breaker keeps the clamps, placements and devices that were recorded against its old number.
       if (wasNumber && wasNumber !== newNumber) {
         clampsIn().filter((c     ) => c.Panel === panel.id && c.Breaker === wasNumber).forEach((c     ) => { c.Breaker = newNumber; });
         const was = `${panel.id}/${wasNumber}`, now = `${panel.id}/${newNumber}`;
@@ -13294,10 +13292,7 @@ function addPanelScheduleSection(nav     , sections     ) {
       }
       const whole = target.Poles === 2 && wholeBox.checked;
       pickers.forEach((sel, i) => mapLeg(panel.id, newNumber, i + 1, sel.value, target.Wire, whole && i === 0));
-      // One CT for the whole circuit leaves no second leg to record.
       if (whole || target.Poles === 1) mapLeg(panel.id, newNumber, 2, '', '');
-      // The breaker is a node of the flow in its own right (#458), beneath its panel and above its channels,
-      // so nothing has to be wired by hand here.
       refreshDirty();
       closeSheet();
       toast('Breaker updated. Press Save to keep it.', true);
@@ -13321,11 +13316,9 @@ function addPanelScheduleSection(nav     , sections     ) {
       load();
     };
 
-    // Grouped the way it is read off the panel: what it is, its size, its wire, then what measures it.
     const section = (title        , ...children       ) =>
       el('section', { class: 'ps-sec' }, el('h4', { class: 'ps-sec-title', text: title }), el('div', { class: 'ps-sec-grid' }, ...children.filter(Boolean)));
     const wide = (f             ) => { f.classList.add('ps-wide'); return f; };
-    // A group with a long list in it takes the dialog's whole width once two groups fit side by side.
     const full = (s             ) => { s.classList.add('ps-sec-full'); return s; };
     const wiring = (s             ) => { s.classList.add('ps-sec-wiring'); return s; };
     const hasExt = extensionsFor('breaker').length > 0;
@@ -13342,7 +13335,6 @@ function addPanelScheduleSection(nav     , sections     ) {
         ...(b?.node ? [wide(field('On the energy flow', el('div', {
           class: 'desc',
           style: { margin: '0' },
-          // A breaker measured by one channel is that channel: a tier above it would carry the same reading twice.
           text: (b.legs.some(l => l.channel === b.node)
             ? `It is the channel measuring it, ${b.node} — beneath ${panel.name || panel.id}. The circuit and the channel are one node, not two.`
             : `${b.derived ? 'This breaker is a tier of its own, ' : 'It is '}${b.node} — beneath ${panel.name || panel.id}, valued from `
@@ -13356,7 +13348,7 @@ function addPanelScheduleSection(nav     , sections     ) {
 
   /// What this breaker has been drawing: the channels measuring it, summed the way its power is.
   const history = (panel       , b         ) => {
-    const toEditor = btn('Edit breaker');
+    const toEditor = btn('Edit breaker', 'edit-only');
     toEditor.onclick = () => edit(panel, b, b.slot);
     const channels = b.legs.map(l => l.channel).filter(Boolean)            ;
     openHistorySheet({
@@ -13365,7 +13357,6 @@ function addPanelScheduleSection(nav     , sections     ) {
       lineLabel: `${b.number}${b.description ? ' — ' + b.description : ''}`,
       labelOf,
       empty: GAPS[b.gap] || 'Nothing is measuring this breaker, so there is nothing to chart.',
-      // A 240 V circuit is the sum of its legs, and each leg is worth seeing on its own.
       parts: channels.length > 1 ? channels : [],
       partsLabel: 'Its legs',
       footer: [toEditor],
@@ -13376,16 +13367,12 @@ function addPanelScheduleSection(nav     , sections     ) {
     ? (b.current == null ? 'no data' : `${b.current.toFixed(1)} A`)
     : (b.power == null ? 'no data' : `${Math.round(b.power).toLocaleString('en-US')} W`);
 
-  /// How hard the circuit is working, against the breaker holding it. Only ever from a current reading —
-  /// dividing watts by a voltage nobody measured would be a number we made up.
   const loadOf = (b         ) => (b.current == null || !b.amps ? null : b.current / b.amps);
   const loadClass = (b         ) => {
     const load = loadOf(b);
     return load == null ? '' : load >= 0.8 ? ' is-over' : load >= 0.6 ? ' is-busy' : ' is-easy';
   };
 
-  /// Whether a breaker's number says anything the slot stamp has not already said: "1,3" in slots 1+3 has not,
-  /// but "B06" and a tandem's "26.1" have.
   const saysMore = (number        , slotLabel        ) => {
     const digits = (s        ) => (s.match(/\d+/g) || []).join(',');
     return !!number && digits(number) !== digits(slotLabel);
@@ -13398,7 +13385,6 @@ function addPanelScheduleSection(nav     , sections     ) {
     checks.appendChild(el('h3', { class: 'ps-checks-head', text: `${mine.length} thing${mine.length > 1 ? 's' : ''} to look at` }));
     mine.forEach(f => {
       const row = el('div', { class: 'ps-check is-' + f.severity }, el('span', { class: 'ps-check-kind', text: CHECK_TITLES[f.kind] || f.kind }), el('span', { class: 'ps-check-msg', text: f.message }));
-      // Straight to the breaker it names, so it can be put right.
       f.breakers.forEach(ref => {
         const [panelId, number] = [ref.slice(0, ref.indexOf('/')), ref.slice(ref.indexOf('/') + 1)];
         const b = panels.find(p => p.id === panelId)?.breakers.find(x => x.number === number);
@@ -13435,7 +13421,6 @@ function addPanelScheduleSection(nav     , sections     ) {
       catch (e     ) { r = { body: { ok: false, message: e?.message } }; }
       if (!r.body?.ok) { summary.textContent = r.body?.message || 'Could not read it.'; return; }
       rows = r.body.rows || [];
-      // Which line of the box each row came from, so one that could not be read can be corrected in place.
       const raw = text.value.replace(/\r\n?/g, '\n').split('\n');
       let at = -1;
       rows.forEach((x     ) => {
@@ -13451,7 +13436,6 @@ function addPanelScheduleSection(nav     , sections     ) {
       rows.forEach((x     ) => {
         const row = el('div', { class: 'ps-row is-' + (x.note ? 'bad' : x.effect) });
         if (x.note) {
-          // Not read: the line itself is the field, so it can be put right without hunting for it above.
           const fix = el('input', { class: 'ps-row-fix', value: x.line, spellcheck: 'false' })                    ;
           fix.onchange = () => {
             const lines = text.value.replace(/\r\n?/g, '\n').split('\n');
@@ -13488,7 +13472,6 @@ function addPanelScheduleSection(nav     , sections     ) {
           Description: x.description, State: x.state,
         });
         if (x.amps) target.Amps = x.amps;
-        // A channel the line named, recorded as the clamp that measures the breaker.
         if (x.channel && x.channelKnown) { mapLeg(panel.id, x.number, 1, x.channel, x.wire || ''); mapped++; }
       });
       refreshDirty();
@@ -13503,8 +13486,6 @@ function addPanelScheduleSection(nav     , sections     ) {
   };
   importBtn.onclick = () => importSheet();
 
-  /// What a breaker reads as on paper: what it feeds, or that nobody has identified it. Never blank —
-  /// a slot nobody has written down is the point of printing it.
   const printWords = (b         ) =>
     b.state === 'unused' ? 'Unused'
       : b.state === 'unknown' ? (b.description ? `${b.description} ????` : 'Unknown')
@@ -13513,24 +13494,24 @@ function addPanelScheduleSection(nav     , sections     ) {
   const printedOn = () => new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
   const slotsOf = (p       ) => Number(configPanel(p.id)?.Slots) || p.slots;
 
+  const halfIn = (b         , slot        ) => !b.half ? 0 : b.slot === slot ? b.half : 3 - b.half;
+
   /// One slot as paper carries it: a paragraph per breaker, so a tandem's halves each get their own lines.
   const paperSlot = (p       , slot        , slots        ) => {
     const on = p.breakers.filter(b => b.slot === slot || (b.poles === 2 && b.slot + 2 === slot));
     const own = on.filter(b => b.slot === slot);
     const above = on.filter(b => b.slot !== slot);
     return {
-      // A double-pole is one cell across both its slots, as it is one handle in the panel.
-      span: own.length === 1 && own[0].poles === 2 && on.length === 1 && slot + 2 <= slots,
-      below: own.length === 0 && above.length === 1,
-      words: on.length ? [...own.map(b => printWords(b)), ...above.map(b => `${b.number || b.slot} (2-pole)`)] : ['Empty'],
+      span: own.length === 1 && own[0].poles === 2 && !own[0].half && on.length === 1 && slot + 2 <= slots,
+      below: own.length === 0 && above.length === 1 && !above[0].half,
+      words: on.length ? [...on].sort((a, b) => halfIn(a, slot) - halfIn(b, slot))
+        .map(b => b.slot === slot ? printWords(b) : `${b.number || b.slot} (2-pole)`) : ['Empty'],
       wire: own.map(b => b.wire).filter(Boolean),
       amps: own.map(b => b.amps ? String(b.amps) : '').filter(Boolean),
       gap: !on.length || own.some(b => b.state === 'unknown' || (b.state !== 'unused' && !b.description)),
     };
   };
 
-  /// The same directory as a PDF (#592), for the inside of the panel door. Every word is printed: cells wrap
-  /// rather than cut, and the text is set as large as still fits the page. Letter, kept inside A4's width.
   const directoryPdf = (p       , slots        ) => {
     const margin = 36, titleH = 30, headH = 16, pad = 4, bus = 16;
     const left = margin, right = 612 - margin, room = 792 - 2 * margin - titleH - headH;
@@ -13544,14 +13525,12 @@ function addPanelScheduleSection(nav     , sections     ) {
       const wireW = Math.min(110, Math.max(36, ...cells.flatMap(c => c.wire).map(w => pdfTextWidth(w, size) + 2 * pad)));
       const ampsW = pdfTextWidth('100', size) + 2 * pad, numW = pdfTextWidth('100', size, 'bold') + 2 * pad;
       const descW = (right - left - bus) / 2 - wireW - ampsW - numW;
-      // Slot numbers on the outside edges, where they line up with the breakers; circuits meet in the middle.
       const widths = [numW, ampsW, wireW, descW, descW, wireW, ampsW, numW];
       const wrap = (paras          , w        , face                       = 'regular') => paras.flatMap(t => pdfWrap(t, w - 2 * pad, size, face));
       const text = cells.map(c => ({ desc: wrap(c.words, descW, c.gap ? 'italic' : 'regular'), wire: wrap(c.wire, wireW), amps: wrap(c.amps, ampsW) }));
       const need = (slot        ) => { const t = text[slot - 1]; return Math.max(t.desc.length, t.wire.length, t.amps.length, 1) * lead + 2 * pad; };
       const heights = Array.from({ length: rows }, (_, r) => Math.max(lead + 2 * pad,
         ...[2 * r + 1, 2 * r + 2].filter(s => s <= slots && !cell(s).span && !continued(s)).map(need)));
-      // A double-pole's two rows grow together when its cell needs more than both.
       cells.forEach((c, i) => {
         if (!c.span) return;
         const r = Math.floor(i / 2), short = need(i + 1) - heights[r] - heights[r + 1];
@@ -13559,17 +13538,13 @@ function addPanelScheduleSection(nav     , sections     ) {
       });
       return { size, lead, widths, text, heights, total: heights.reduce((a, h) => a + h, 0) };
     };
-    // As large as fits one page; past the smallest legible size, it runs on.
     let L = lay(7);
     for (let size = 11; size > 7; size -= 0.5) { const t = lay(size); if (t.total <= room) { L = t; break; } }
-    // Whatever room is left goes to the rows, as space to write in a change.
     if (L.total < room) { const extra = Math.min((room - L.total) / rows, 3 * L.lead); L.heights = L.heights.map(h => h + extra); }
     const { size, lead, widths, text, heights } = L;
-    // A clear gap down the middle keeps the odd and even sides apart.
     const xs = widths.reduce((a, w, i) => [...a, a[a.length - 1] + w + (i === 3 ? bus : 0)], [left]);
     const midL = xs[4] - bus;
 
-    // Rows to pages, never splitting a double-pole across two.
     const pagesOf             = [[]];
     let used = 0;
     for (let r = 0; r < rows; r++) {
@@ -13582,7 +13557,6 @@ function addPanelScheduleSection(nav     , sections     ) {
     }
 
     const when = printedOn();
-    // Lines centred in a box, horizontally on `cx` or from the left at `x`.
     const block = (page         , lines          , x        , w        , y        , h        , opt      = {}) => {
       const first = y + (h - lines.length * lead) / 2 + lead * 0.78;
       lines.forEach((l, i) => page.text(opt.center ? x + w / 2 : x + pad, first + i * lead, l, size, { ...opt, align: opt.center ? 'center' : 'left' }));
@@ -13614,7 +13588,6 @@ function addPanelScheduleSection(nav     , sections     ) {
           block(page, t.desc, xs[desc], widths[desc], ys[k], h, cell(slot).gap ? { face: 'italic', gray: 0.33 } : {});
         });
       });
-      // Rules last, so no shading covers them. Between rows, a double-pole's cell is not crossed.
       list.forEach((r, k) => {
         if (k === 0) return;
         const y0 = ys[k];
@@ -13631,13 +13604,16 @@ function addPanelScheduleSection(nav     , sections     ) {
 
   /// A breaker as a line of the directory Import reads (#455), so an export pastes straight back in.
   const directoryLine = (b         ) => {
-    // The number, written so it reads back as the same slot: "1,3" for a double-pole, "26.1" for a tandem half.
-    const num = /^(?:[Bb])?(\d{1,3})(?:\s*[,/]\s*(?:[Bb])?(\d{1,3})|\.(\d))?$/.exec(b.number.trim());
+    const num = /^(?:[Bb])?(\d{1,3})(?:\.(\d))?(?:\s*[,/]\s*(?:[Bb])?(\d{1,3})(?:\.(\d))?)?$/.exec(b.number.trim());
+    const other = b.half ? 3 - b.half : 0;
     const fits = !!num && Number(num[1]) === b.slot
-      && (b.poles === 2 ? Math.abs(Number(num[2]) - b.slot) === 2 : !num[2])
-      && (b.half ? Number(num[3]) === b.half : !num[3]);
-    const number = fits ? b.number.trim() : b.poles === 2 ? `${b.slot},${b.slot + 2}` : b.half ? `${b.slot}.${b.half}` : String(b.slot);
-    // The first leg's channel, in the form a directory writes it: n30_1_5 is "N30,1,5".
+      && (b.half ? Number(num[2]) === b.half : !num[2])
+      && (b.poles === 2
+        ? Math.abs(Number(num[3]) - b.slot) === 2 && (b.half ? Number(num[4]) === other : !num[4])
+        : !num[3] && !num[4]);
+    const number = fits ? b.number.trim()
+      : b.poles === 2 ? (b.half ? `${b.slot}.${b.half},${b.slot + 2}.${other}` : `${b.slot},${b.slot + 2}`)
+        : b.half ? `${b.slot}.${b.half}` : String(b.slot);
     const ch = /^([a-z][a-z0-9]{0,15})_(\d{1,3})(?:_(\d{1,3}))?$/i.exec(b.legs?.[0]?.channel || '');
     const channel = ch && !/^w\d/i.test(ch[1]) ? [ch[1].toUpperCase(), ch[2], ch[3]].filter(Boolean).join(',') : '';
     const labels = [number, /^[Ww]\d{1,3}[A-Za-z]?$/.test(b.wire) ? b.wire : '', b.amps ? `${b.amps}A` : '', channel];
@@ -13677,7 +13653,6 @@ function addPanelScheduleSection(nav     , sections     ) {
       grid.appendChild(el('div', { class: 'desc', text: 'No panels yet. Add one to start a directory, then fill in its slots.' }));
       return;
     }
-    // The config is what is being edited, so the drawing follows it rather than the last answer from the API.
     const slots = Number(cfg?.Slots) || drawn.slots;
     const rows = Math.ceil(slots / 2);
     nameIn.value = cfg?.Name ?? drawn.name;
@@ -13685,15 +13660,11 @@ function addPanelScheduleSection(nav     , sections     ) {
     if (cfg) renderExtensions('panel', cfg, panelExt, ['EnergyFlow', 'Panels', String(panelsIn().indexOf(cfg))]);
     slotsIn.value = String(slots);
 
-    // Which node is this panel, and what feeds it.
     const panelNode = cfg?.Node ?? drawn.node ?? '';
     nodeSel.innerHTML = '';
     nodeSel.appendChild(el('option', { value: '', text: '— not mapped —' }));
-    // A panel is a panel: only a node of that kind, and not one another panel in the directory already is.
     const claimed = new Set(panelsIn().filter((p     ) => p.Id !== drawn.id).map((p     ) => p.Node).filter(Boolean));
     const panelChoices = nodes.filter(n => n.kind === 'panel' && !claimed.has(n.id));
-    // What is already recorded stays in the list, even where it is not a panel: opening the page must never
-    // quietly re-point the panel at something else.
     if (panelNode && !panelChoices.some(n => n.id === panelNode))
       panelChoices.push(nodes.find(n => n.id === panelNode) || { id: panelNode, label: panelNode, kind: 'node' });
     panelChoices.forEach(n => nodeSel.appendChild(el('option', {
@@ -13719,11 +13690,9 @@ function addPanelScheduleSection(nav     , sections     ) {
     feedAdd.appendChild(el('option', { value: '', text: '+ add a feeder' }));
     nodes.filter(n => n.id !== panelNode && !fedBy.includes(n.id))
       .forEach(n => feedAdd.appendChild(el('option', { value: n.id, text: `${n.label} (${n.id})` })));
-    // A panel is fed from one place. Once that is said, the way to change it is to drop it and pick again.
     feedAdd.hidden = !panelNode || fedBy.length > 0;
     feedAdd.disabled = !panelNode;
 
-    // The mains figure: power, and the voltage beside it when whatever measures the panel reports one.
     const volts = drawn.volts == null ? '' : ` at ${drawn.volts.toFixed(1)} V`;
     incoming.textContent = !panelNode
       ? 'No node is mapped to this panel, so there is no incoming power to draw. Pick one under Panel settings.'
@@ -13731,27 +13700,23 @@ function addPanelScheduleSection(nav     , sections     ) {
         ? `Incoming: no data${volts ? `, though ${labelOf(panelNode)} reports${volts}` : ` — ${labelOf(panelNode)} has no current reading`}.`
         : `Incoming: ${Math.round(drawn.incoming).toLocaleString('en-US')} W${volts} through ${labelOf(panelNode)}.`;
     drawChecks(drawn);
-    // Every slot is one row tall, so a double-pole spanning two is twice the height of a single — with `auto`
-    // the two rows it spans had nothing else in them and split its height between them instead.
     grid.style.gridTemplateRows = `repeat(${rows}, minmax(var(--ps-row), auto))`;
 
     [true, false].forEach(left => {
       column(slots, drawn.breakers, left).forEach(cell => {
         const place = `${rowOf(cell.slot)} / span ${cell.span}`;
         const box = el('div', {
-          // The column decides which way the breaker faces: handles point at the bus bar down the middle.
-          // A breaker holding two slots has the room of two, so it is read at the size it is drawn.
-          class: 'ps-cell ' + (left ? 'is-left' : 'is-right') + (cell.span === 2 ? ' is-double' : '')
+          class: 'ps-cell ' + (left ? 'is-left' : 'is-right') + (cell.span > 1 && cell.halves.length === 1 ? ' is-double' : '')
             + (cell.halves.length ? '' : ' is-empty'),
           style: { gridColumn: left ? '2' : '3', gridRow: place },
         });
         box.dataset.slot = String(cell.slot);
-        const slotLabel = String(cell.slot) + (cell.span === 2 ? `+${cell.slot + 2}` : '');
-        // Stamped down the outside edge of the frame, as a panel is: one number per slot, counted down.
+        const covers = Array.from({ length: cell.span }, (_, i) => cell.slot + 2 * i);
+        const lastSlot = covers[covers.length - 1];
         const stamped = el('div', {
           class: 'ps-nums',
           style: { gridColumn: left ? '1' : '4', gridRow: place },
-        }, ...(cell.span === 2 ? [cell.slot, cell.slot + 2] : [cell.slot]).map(n => el('span', { text: String(n) })));
+        }, ...covers.map(n => el('span', { text: String(n) })));
         stamped.setAttribute('aria-hidden', 'true');
         grid.appendChild(stamped);
         if (!cell.halves.length) {
@@ -13762,10 +13727,20 @@ function addPanelScheduleSection(nav     , sections     ) {
           add.onclick = () => edit(drawn, null, cell.slot);
           box.appendChild(add);
         } else {
-          cell.halves.forEach(b => {
-            // The breaker as it looks in the panel, not a control: nothing here can switch one. A double-pole
-            // is two handles with a tie between them, as it is on the wall.
-            const poles = b.poles === 2 && cell.span === 2 ? 2 : 1;
+          cell.parts.forEach(part => {
+            const b = part.b;
+            if (!b) {
+              const vacant = el('span', { class: 'ps-breaker is-empty' }, el('span', { class: 'ps-pole is-empty' }));
+              vacant.setAttribute('aria-hidden', 'true');
+              const which = part.half === 1 ? 'upper' : 'lower';
+              const other = el('button', { class: 'ps-open is-empty' }, vacant,
+                el('span', { class: 'ps-desc', text: cell.span > 1 ? `${part.slot}: empty ${which} half` : `empty ${which} half` }));
+              other.title = `Slot ${part.slot}, ${which} half: empty. Tap to fill it in.`;
+              other.onclick = () => edit(drawn, null, part.slot, part.half || undefined);
+              box.appendChild(other);
+              return;
+            }
+            const poles = b.poles === 2 && b.slot + 2 <= lastSlot ? 2 : 1;
             const handle = el('span', { class: 'ps-breaker is-' + b.state });
             for (let i = 0; i < poles; i++)
               handle.appendChild(el('span', { class: 'ps-pole is-' + b.state },
@@ -13774,14 +13749,12 @@ function addPanelScheduleSection(nav     , sections     ) {
             handle.setAttribute('aria-hidden', 'true');
             const open = el('button', { class: 'ps-open' },
               handle,
-              ...(saysMore(b.number, slotLabel) ? [el('span', { class: 'ps-num', text: b.number })] : []),
+              ...(saysMore(b.number, poles === 2 ? `${b.slot}+${b.slot + 2}` : String(b.slot)) ? [el('span', { class: 'ps-num', text: b.number })] : []),
               el('span', { class: 'ps-desc', text: b.state === 'unused' ? 'Unused' : b.description || 'Not identified' }),
-              // The directory's own mark for a circuit nobody has confirmed, description or not.
               ...(b.state === 'unknown' ? [el('span', { class: 'ps-mark', text: '????', title: 'Nobody has identified this circuit yet.' })] : []),
               el('span', { class: 'ps-meta', text: [b.wire, b.amps ? `${b.amps} A` : '', b.gauge].filter(Boolean).join(' · ') }));
             open.title = 'Edit this breaker — what it feeds, its wire, rating, and the node measuring it.';
-            open.onclick = () => edit(drawn, b, cell.slot);
-            // The reading is its own target: what a circuit is drawing now is also the way into what it has been drawing.
+            open.onclick = () => edit(drawn, b, b.slot);
             const shown = unitSel.value === 'A' ? b.current : b.power;
             const reading = el('button', { class: 'ps-power' + (shown == null ? ' is-nodata' : loadClass(b)), text: powerText(b) });
             const load = loadOf(b);
@@ -13792,19 +13765,6 @@ function addPanelScheduleSection(nav     , sections     ) {
             reading.onclick = () => history(drawn, b);
             box.appendChild(el('div', { class: 'ps-half is-' + b.state }, open, reading));
           });
-          // A breaker declared as one half of a tandem leaves the other half of its slot to fill in. Saying
-          // a slot is shared is the editor's business; what is in the other half is the panel's.
-          const lone = cell.halves.length === 1 ? cell.halves[0] : null;
-          if (lone?.half) {
-            const missing = lone.half === 1 ? 2 : 1;
-            const vacant = el('span', { class: 'ps-breaker is-empty' }, el('span', { class: 'ps-pole is-empty' }));
-            vacant.setAttribute('aria-hidden', 'true');
-            const other = el('button', { class: 'ps-open is-empty' }, vacant,
-              el('span', { class: 'ps-desc', text: missing === 1 ? 'empty upper half' : 'empty lower half' }));
-            other.title = `Slot ${cell.slot} shares two breakers; this half is empty. Tap to fill it in.`;
-            other.onclick = () => edit(drawn, null, cell.slot, missing);
-            box.appendChild(other);
-          }
         }
         grid.appendChild(box);
       });
@@ -13812,7 +13772,6 @@ function addPanelScheduleSection(nav     , sections     ) {
   };
 
   link.onclick = () => { activate(link, sec); load(); };
-  // A schedule is read while someone is at the panel, so it keeps up with the channels behind it.
   setInterval(() => { if (sec.classList.contains('active')) load(); }, 10000);
   return { link, sec };
 }
@@ -15135,7 +15094,7 @@ function build() {
   const groupFor = (title        ) => navGroups.find(g => g.title === title) ?? navGroups.find(g => g.title === 'System') ;
 
   state.schema.forEach((n     ) => {
-    if (HIDDEN.has(n.key)) return;
+    if (HIDDEN.has(n.key) || state.viewer) return;
     groupFor(n.group || 'System').items.push({ schema: n.key, child: n.key === 'Overrides' });
   });
   const placed = new Set            ();
@@ -15164,6 +15123,7 @@ function build() {
 
   const containers = new Map             ();
   for (const g of navGroups) {
+    if (state.viewer && g.title !== 'Dashboards') continue;
     // Drop items whose schema section is absent.
     const items = g.items.filter(it => 'tool' in it || byKey.get((it       ).schema));
     if (!items.length) continue;
@@ -15185,6 +15145,7 @@ function build() {
   ([...nav.querySelectorAll('a')]         ).forEach((a     ) => {
     const home = a.dataset?.navGroup && containers.get(a.dataset.navGroup);
     if (home) { a.classList.remove('nav-child'); home.appendChild(a); }
+    else if (state.viewer && a.dataset?.navGroup) a.remove();
   });
 
   // Open the tab named in the URL hash, else the first.
@@ -15663,6 +15624,570 @@ async function showEmonCmsPlan() {
   openSheet({ title: 'EmonCMS feed plan', body, wide: true });
 }
 
+// ── kiosk.ts ────────────────────────────────────────────────────
+// Full-screen, read-only wall display at /kiosk. ?theme=dark|light picks the palette.
+
+const isKiosk = () => /^\/kiosk\/?$/i.test(location.pathname || '');
+
+/// The theme a kiosk URL asks for, or null to follow the system.
+function kioskTheme(search        )                {
+  const t = new URLSearchParams(search || '').get('theme');
+  return t === 'dark' || t === 'light' ? t : null;
+}
+
+const KK_ICON                         = {
+  home: 'M3 11.5 12 4l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
+  solar: 'M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1',
+  grid: 'M9.5 21 11 3h2l1.5 18M6 8h12M5 13h14M10.5 9.5l3 7M13.5 9.5l-3 7',
+  battery: 'M8 5h8a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM10 2.5h4M12.8 9l-2.3 4h3l-2.3 4',
+};
+
+/// A round axis bound at or above `v`.
+function kkNice(v        )         {
+  if (!(v > 0)) return 0;
+  const p = Math.pow(10, Math.floor(Math.log10(v)));
+  for (const m of [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) if (m * p >= v - 1e-9) return m * p;
+  return 10 * p;
+}
+
+const kkW = (w               ) => w == null ? '—'
+  : Math.abs(w) >= 1000 ? `${formatNum(Math.round(Math.abs(w) / 100) / 10)} kW` : `${formatNum(Math.round(Math.abs(w)))} W`;
+const kkKwh = (v               ) => v == null ? '—' : `${formatNum(Math.round(v * 10) / 10)} kWh`;
+const kkTop = (n     ) => !String(n.id).includes('#');
+const kkIds = (nodes       , role        ) => nodes.filter(n => n.balance === role && kkTop(n)).map(n => n.id);
+const kkSum = (nodes       , role        ) => {
+  const vals = nodes.filter(n => n.balance === role && kkTop(n) && typeof n.value === 'number').map(n => n.value);
+  return vals.length ? vals.reduce((a        , b        ) => a + b, 0) : null;
+};
+const kkNet = (out               , back               ) => out == null && back == null ? null : (out || 0) - (back || 0);
+
+const KK_EXPORT = SOURCE_COLOR.gridExport;
+const KK_HOME = 'var(--accent)';
+const KK_IDLE = 'var(--faint)';
+
+/// Battery colour by charge: good at 50% and up, warn from 20%, bad below.
+const kkSocLevel = (pct               ) => pct == null ? 'none' : pct >= 50 ? 'good' : pct >= 20 ? 'warn' : 'bad';
+
+/// Who feeds whom right now. Grid is + importing, battery is + discharging; solar serves the home first.
+function kkSplit(p                                                                                            ) {
+  const pos = (v               ) => Math.max(0, v || 0);
+  let solar = pos(p.solar), home = pos(p.home);
+  let charge = pos(-(p.battery || 0)), exportW = pos(-(p.grid || 0));
+  let dis = pos(p.battery), imp = pos(p.grid);
+  const take = (have        , want        ) => Math.min(have, want);
+  const solarHome = take(solar, home); solar -= solarHome; home -= solarHome;
+  const solarBattery = take(solar, charge); solar -= solarBattery; charge -= solarBattery;
+  const solarGrid = take(solar, exportW); exportW -= solarGrid;
+  const batteryHome = take(dis, home); dis -= batteryHome; home -= batteryHome;
+  const gridHome = take(imp, home); imp -= gridHome;
+  const gridBattery = take(imp, charge);
+  const batteryGrid = take(dis, exportW);
+  return { solarHome, solarBattery, solarGrid, batteryHome, gridHome, gridBattery, batteryGrid };
+}
+
+/// Measured nodes that feed nothing further, largest first.
+function kkLoads(nodes       , links       )                                     {
+  const feeds = new Set(links.filter((l     ) => (l.value ?? 0) > 0).map((l     ) => l.source));
+  return nodes
+    .filter((n     ) => !feeds.has(n.id) && !n.balance && kkTop(n) && n.kind !== 'unmeasured'
+      && !['solar', 'grid', 'battery'].includes(n.kind) && typeof n.value === 'number' && n.value > 0)
+    .map((n     ) => ({ label: n.label || n.id, value: n.value }))
+    .sort((a, b) => b.value - a.value);
+}
+
+const kkPhase = (ms        ) => `-${Date.now() % ms}ms`;
+let kkUid = 0;
+const kkId = () => 'kk' + (kkUid++).toString(36);
+const kkStop = (o        , c        , a = 1) => {
+  const s = svgEl('stop', { offset: o });
+  s.style.stopColor = c; s.style.stopOpacity = String(a);
+  return s;
+};
+
+/// The battery glyph: fill to the charge, coloured by level, with a sweep while charging or discharging.
+function kkBattery(pct               , W        , H        , mode                               ) {
+  const svg = svgEl('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, class: 'kk-batt kk-soc-' + kkSocLevel(pct) });
+  const id = kkId(), r = H * .16, ir = H * .1, fh = H - 16;
+  const fw = pct == null ? 0 : Math.max(pct > 0 ? H * .2 : 0, (W - 34) * Math.min(100, Math.max(0, pct)) / 100);
+  const defs = svgEl('defs', {});
+  const fill = svgEl('linearGradient', { id: id + 'f', x1: 0, x2: 1 });
+  fill.append(kkStop(0, 'color-mix(in srgb, var(--soc) 62%, #000)'), kkStop(1, 'var(--soc)'));
+  const sheen = svgEl('linearGradient', { id: id + 's', x1: 0, x2: 1 });
+  sheen.append(kkStop(0, '#fff', 0), kkStop(.5, '#fff', .45), kkStop(1, '#fff', 0));
+  const clip = svgEl('clipPath', { id: id + 'c' });
+  clip.appendChild(svgEl('rect', { x: 8, y: 8, width: fw, height: fh, rx: ir }));
+  defs.append(fill, sheen, clip);
+  svg.append(defs,
+    svgEl('rect', { x: 2, y: 2, width: W - 22, height: H - 4, rx: r, class: 'kk-batt-case' }),
+    svgEl('rect', { x: W - 16, y: H * .32, width: 12, height: H * .36, rx: 4, class: 'kk-batt-tip' }),
+    svgEl('rect', { x: 8, y: 8, width: fw, height: fh, rx: ir, fill: `url(#${id}f)` }));
+  if (mode && fw > 0) {
+    const sw = Math.max(60, fw * .45);
+    const g = svgEl('g', { 'clip-path': `url(#${id}c)` });
+    const bar = svgEl('rect', { x: 0, y: 8, width: sw, height: fh, fill: `url(#${id}s)`, class: 'kk-sheen' });
+    const [from, to] = mode === 'charge' ? [8 - sw, 8 + fw] : [8 + fw, 8 - sw];
+    bar.style.setProperty('--from', from + 'px'); bar.style.setProperty('--to', to + 'px');
+    bar.style.animationDelay = kkPhase(1800);
+    g.appendChild(bar); svg.appendChild(g);
+    if (mode === 'charge' && W - 34 - fw > H * .4) {
+      const bx = 8 + fw + (W - 34 - fw) / 2, by = H / 2, k = H * .012;
+      const bolt = svgEl('path', { class: 'kk-bolt', d: `M${bx + 4 * k},${by - 16 * k} L${bx - 7 * k},${by + 2 * k} L${bx},${by + 2 * k} L${bx - 4 * k},${by + 16 * k} L${bx + 7 * k},${by - 2 * k} L${bx},${by - 2 * k}Z` });
+      bolt.style.animationDelay = kkPhase(1800);
+      svg.appendChild(bolt);
+    }
+    if (mode === 'discharge') {
+      const edge = svgEl('rect', { x: 8 + fw - 4, y: 8, width: 4, height: fh, class: 'kk-batt-edge' });
+      edge.style.animationDelay = kkPhase(1800);
+      svg.appendChild(edge);
+    }
+  }
+  const t = svgEl('text', { x: (W - 20) / 2, y: H / 2 + H * .15, 'text-anchor': 'middle', 'font-size': H * .44, class: 'kk-batt-pct' });
+  t.textContent = pct == null ? '—' : Math.round(pct) + '%';
+  svg.appendChild(t);
+  return svg;
+}
+
+/// Solar on top, grid and battery either side, home below; arrows run the way power moves, as wide as it is.
+function kkFlow(s       , W        , H        ) {
+  const VW = Math.max(W, 1600), VH = H * VW / W;
+  const svg = svgEl('svg', { width: W, height: H, viewBox: `0 0 ${VW} ${VH}`, class: 'kk-flow-svg kk-soc-' + kkSocLevel(s.soc) });
+  const defs = svgEl('defs', {});
+  svg.appendChild(defs);
+  const add = (tag        , a     , text         ) => { const e = svgEl(tag, a); if (text != null) e.textContent = text; svg.appendChild(e); return e; };
+
+  const dots = svgEl('pattern', { id: 'kkdots', width: 34, height: 34, patternUnits: 'userSpaceOnUse' });
+  dots.appendChild(svgEl('circle', { cx: 17, cy: 17, r: 1.1, class: 'kk-dotgrid' }));
+  const glow = svgEl('radialGradient', { id: 'kkglow' });
+  glow.append(kkStop(0, KK_HOME, .10), kkStop(1, KK_HOME, 0));
+  defs.append(dots, glow);
+  add('rect', { width: VW, height: VH, fill: 'url(#kkdots)' });
+  add('ellipse', { cx: VW / 2, cy: VH / 2, rx: VW * .45, ry: VH * .6, fill: 'url(#kkglow)' });
+
+  const cx = VW / 2, nw = 420, nh = 196;
+  const N                                           = {
+    solar: { x: cx, y: 18 + nh / 2 }, home: { x: cx, y: VH - 18 - nh / 2 },
+    grid: { x: 30 + nw / 2, y: VH / 2 }, battery: { x: VW - 30 - nw / 2, y: VH / 2 },
+  };
+  const exporting = (s.grid ?? 0) < -1, importing = (s.grid ?? 0) > 1;
+  const bmode                                = (s.battery ?? 0) < -1 ? 'charge' : (s.battery ?? 0) > 1 ? 'discharge' : null;
+  const col                         = {
+    solar: (s.solar ?? 0) > 1 ? SOURCE_COLOR.solar : KK_IDLE,
+    grid: exporting ? KK_EXPORT : importing ? SOURCE_COLOR.grid : KK_IDLE,
+    battery: 'var(--soc)', home: KK_HOME,
+  };
+
+  const split = kkSplit(s);
+  const edges                             = [
+    ['solar', 'home', split.solarHome], ['solar', 'grid', split.solarGrid], ['solar', 'battery', split.solarBattery],
+    ['grid', 'home', split.gridHome], ['battery', 'home', split.batteryHome],
+    ['grid', 'battery', split.gridBattery], ['battery', 'grid', split.batteryGrid],
+  ];
+  const shown = (k        ) => k === 'home' || (s.has       )[k];
+  const geo = (a        , b        )                                                     => {
+    const A = N[a], B = N[b];
+    if (a === 'solar' && b === 'home') return { p: [cx, A.y + nh / 2, cx, B.y - nh / 2], k: 'v' };
+    if (a === 'solar') return { p: [A.x + Math.sign(B.x - cx) * nw / 2, A.y, B.x - Math.sign(B.x - cx) * nw / 2, B.y], k: 's' };
+    if (b === 'home') return { p: [A.x, A.y + nh / 2, B.x + Math.sign(A.x - cx) * nw / 2, B.y], k: 'vh' };
+    return { p: [A.x + Math.sign(B.x - A.x) * nw / 2, A.y + nh / 4, B.x - Math.sign(B.x - A.x) * nw / 2, B.y + nh / 4], k: 'h' };
+  };
+  const curve = (k        , x0        , y0        , x1        , y1        ) =>
+    k === 's' ? `M${x0},${y0} C${(x0 + x1) / 2},${y0} ${(x0 + x1) / 2},${y1} ${x1},${y1}`
+    : k === 'vh' ? `M${x0},${y0} C${x0},${y1} ${x0},${y1} ${x1},${y1}` : `M${x0},${y0} L${x1},${y1}`;
+  const pills                                     = [];
+  edges.forEach(([a, b, w]) => {
+    if (!shown(a) || !shown(b)) return;
+    const { p: [x0, y0, x1, y1], k } = geo(a, b);
+    const inter = (a === 'grid' || a === 'battery') && (b === 'grid' || b === 'battery');
+    if (!(w > 1)) { if (!inter) add('path', { d: curve(k, x0, y0, x1, y1), class: 'kk-idle' }); return; }
+    const c0 = a === 'grid' ? SOURCE_COLOR.grid : a === 'battery' ? SOURCE_COLOR.battery : SOURCE_COLOR.solar;
+    const c1 = b === 'grid' ? KK_EXPORT : b === 'battery' ? SOURCE_COLOR.battery : c0;
+    const sw = Math.min(46, 10 + 36 * w / 6000), gid = kkId();
+    const grad = svgEl('linearGradient', { id: gid, gradientUnits: 'userSpaceOnUse', x1: x0, y1: y0, x2: x1, y2: y1 });
+    grad.append(kkStop(0, c0), kkStop(1, c1));
+    defs.appendChild(grad);
+    // The head points the way the line arrives: down for 'v', sideways for the rest.
+    const [ux, uy] = k === 'v' ? [0, 1] : [Math.sign(x1 - x0), 0];
+    const len = Math.max(24, sw * .9), half = sw / 2 + Math.max(9, sw * .3);
+    const bx = x1 - ux * len, by = y1 - uy * len;
+    const d = curve(k, x0, y0, bx + ux * 2, by + uy * 2);
+    add('path', { d, stroke: `url(#${gid})`, 'stroke-width': sw + 16, class: 'kk-halo' });
+    add('path', { d, stroke: `url(#${gid})`, 'stroke-width': sw, class: 'kk-ribbon' });
+    const head = add('path', { d: `M${x1},${y1} L${bx - uy * half},${by + ux * half} L${bx + uy * half},${by - ux * half} Z`, class: 'kk-head' });
+    head.style.fill = c1;
+    const gap = Math.max(26, sw * 1.5), ms = Math.round((2.2 - Math.min(1.5, w / 4000)) * 1000);
+    const flow = add('path', { d: curve(k, x0, y0, bx, by), 'stroke-width': Math.max(4, sw * .26), 'stroke-dasharray': `1 ${gap}`, class: 'kk-dots' });
+    flow.style.setProperty('--o', `${-(gap + 1) * 2}px`);
+    flow.style.animationDuration = ms + 'ms';
+    flow.style.animationDelay = kkPhase(ms);
+    const m                   = k === 'v' ? [x0, (y0 + by) / 2] : k === 's' ? [(x0 + bx) / 2, (y0 + by) / 2]
+      : k === 'vh' ? [x0, (y0 + y1) / 2 + 6] : [x0 + (x1 - x0) * .2, y0];
+    pills.push([m[0], m[1], kkW(w), c1]);
+  });
+  pills.forEach(([x, y, t, c]) => {
+    const wd = t.length * 13 + 30;
+    const r = add('rect', { x: x - wd / 2, y: y - 20, width: wd, height: 40, rx: 20, class: 'kk-pill-bg' }); r.style.stroke = c;
+    add('text', { x, y: y + 8, 'text-anchor': 'middle', class: 'kk-pill-text' }, t);
+  });
+
+  const bar = (x        , y        , w        , parts                    , max        , h = 10) => {
+    add('rect', { x, y, width: w, height: h, rx: h / 2, class: 'kk-track' });
+    const id = kkId(), clip = svgEl('clipPath', { id });
+    clip.appendChild(svgEl('rect', { x, y, width: w, height: h, rx: h / 2 }));
+    defs.appendChild(clip);
+    const g = add('g', { 'clip-path': `url(#${id})` });
+    let o = 0;
+    parts.forEach(([v, c]) => {
+      const pw = max > 0 ? w * Math.max(0, v) / max : 0;
+      if (!(pw > 0)) return;
+      const r = svgEl('rect', { x: x + o, y, width: pw, height: h }); r.style.fill = c;
+      g.appendChild(r); o += pw + 2;
+    });
+  };
+  const node = (key        , label        , state        , body                                ) => {
+    if (!shown(key)) return;
+    const n = N[key], c = col[key], x = n.x - nw / 2, y = n.y - nh / 2, gid = kkId();
+    const tint = svgEl('linearGradient', { id: gid, x1: 0, y1: 0, x2: .6, y2: 1 });
+    tint.append(kkStop(0, c, .16), kkStop(.55, c, 0));
+    defs.appendChild(tint);
+    const g = add('g', { class: 'kk-node kk-node-' + key + (key === 'battery' ? ' kk-soc-' + kkSocLevel(s.soc) : '') });
+    g.style.setProperty('--n', c);
+    g.append(svgEl('rect', { x, y, width: nw, height: nh, rx: 20, class: 'kk-node-bg' }),
+      svgEl('rect', { x, y, width: nw, height: nh, rx: 20, fill: `url(#${gid})`, class: 'kk-node-edge' }),
+      svgEl('rect', { x: x + 22, y, width: 70, height: 3, rx: 1.5, class: 'kk-node-tab' }),
+      svgEl('circle', { cx: x + 40, cy: y + 38, r: 19, class: 'kk-node-badge' }));
+    const icon = svgEl('path', { d: KK_ICON[key], class: 'kk-node-icon', transform: `translate(${x + 28},${y + 26})` });
+    const lab = svgEl('text', { x: x + 70, y: y + 44, class: 'kk-node-label' }); lab.textContent = label;
+    g.append(icon, lab);
+    if (state) {
+      const sw = state.length * 9.5 + 26;
+      const pill = svgEl('rect', { x: x + nw - 20 - sw, y: y + 22, width: sw, height: 30, rx: 15, class: 'kk-state-bg' });
+      const st = svgEl('text', { x: x + nw - 20 - sw / 2, y: y + 43, 'text-anchor': 'middle', class: 'kk-state-text' }); st.textContent = state;
+      g.append(pill, st);
+    }
+    body(x, y);
+  };
+  const big = (x        , y        , text        , cls        ) => add('text', { x: x + 24, y: y + 112, class: 'kk-big ' + cls }, text);
+  const right = (x        , y        , dy        , text        , cls = 'kk-note') => add('text', { x: x + nw - 24, y: y + dy, 'text-anchor': 'end', class: cls }, text);
+  const left = (x        , y        , dy        , text        , cls = 'kk-note') => add('text', { x: x + 24, y: y + dy, class: cls }, text);
+
+  node('solar', 'SOLAR', (s.solar ?? 0) > 1 ? 'PRODUCING' : 'IDLE', (x, y) => {
+    big(x, y, kkW(s.solar), (s.solar ?? 0) > 1 ? 'kk-c-solar' : 'kk-c-idle');
+    right(x, y, 112, `${kkKwh(s.today.solar)} today`, 'kk-note-hi');
+    const peak = Math.max(s.solarPeak ?? 0, s.solar ?? 0);
+    bar(x + 24, y + 140, nw - 48, [[s.solar ?? 0, SOURCE_COLOR.solar]], peak);
+    if (s.solarPeak != null) right(x, y, 176, `24 h peak ${kkW(s.solarPeak)}`);
+  });
+  node('grid', 'GRID', exporting ? 'EXPORTING' : importing ? 'IMPORTING' : 'IDLE', (x, y) => {
+    big(x, y, kkW(s.grid), exporting ? 'kk-c-export' : importing ? 'kk-c-import' : 'kk-c-idle');
+    const tw = (nw - 68) / 2, max = Math.max(s.today.imported ?? 0, s.today.exported ?? 0, 0) * 1.15;
+    left(x, y, 148, 'In today'); add('text', { x: x + 24 + tw, y: y + 148, 'text-anchor': 'end', class: 'kk-note-val' }, kkKwh(s.today.imported));
+    bar(x + 24, y + 160, tw, [[s.today.imported ?? 0, SOURCE_COLOR.grid]], max);
+    add('text', { x: x + 44 + tw, y: y + 148, class: 'kk-note' }, 'Out today'); right(x, y, 148, kkKwh(s.today.exported), 'kk-note-val');
+    bar(x + 44 + tw, y + 160, tw, [[s.today.exported ?? 0, KK_EXPORT]], max);
+  });
+  node('home', 'HOME', '', (x, y) => {
+    big(x, y, kkW(s.home), 'kk-c-home');
+    right(x, y, 112, `${kkKwh(s.today.home)} today`, 'kk-note-hi');
+    const mix                             = [['Solar', split.solarHome, SOURCE_COLOR.solar], ['Battery', split.batteryHome, SOURCE_COLOR.battery], ['Grid', split.gridHome, SOURCE_COLOR.grid]]
+      .filter(([l]) => (s.has       )[l.toLowerCase()])                              ;
+    const tot = mix.reduce((t, m) => t + m[1], 0);
+    bar(x + 24, y + 136, nw - 48, mix.map(([, v, c]) => [v, c]                    ), tot, 14);
+    let lx = x + 24;
+    mix.forEach(([l, v, c]) => {
+      const dot = add('circle', { cx: lx + 5, cy: y + 172, r: 5 }); dot.style.fill = c;
+      add('text', { x: lx + 16, y: y + 177, class: v > 1 ? 'kk-mix' : 'kk-mix kk-mix-off' }, `${l} ${tot > 0 ? Math.round(100 * v / tot) : 0}%`);
+      lx += 130;
+    });
+  });
+  node('battery', 'BATTERY', bmode === 'charge' ? 'CHARGING' : bmode ? 'DISCHARGING' : 'IDLE', (x, y) => {
+    const g = kkBattery(s.soc, 250, 92, bmode);
+    g.setAttribute('x', x + 22); g.setAttribute('y', y + 66);
+    svg.appendChild(g);
+    right(x, y, 100, kkW(bmode ? s.battery : 0), 'kk-mid');
+    if (bmode) right(x, y, 126, bmode === 'charge' ? 'in' : 'out');
+    left(x, y, 182, `Today: charged ${kkKwh(s.today.charged)} · discharged ${kkKwh(s.today.discharged)}`, 'kk-note-hi');
+  });
+  return svg;
+}
+
+/// The last 24 hours of solar, home, grid and battery on one power axis, with hour marks.
+function kkDay(lines                                                                                             , at          , W        , H        ) {
+  const padL = 70, padR = 10, padT = 12, padB = 28;
+  const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, class: 'kk-chart' });
+  const known = lines.flatMap(l => l.values).filter((v)              => typeof v === 'number');
+  if (known.length < 2) return svg;
+  const hi = kkNice(Math.max(0, ...known)), lo = -kkNice(-Math.min(0, ...known));
+  const span = hi - lo || 1, steps = Math.max(...lines.map(l => l.values.length));
+  const x = (i        ) => padL + (i * (W - padL - padR)) / Math.max(1, steps - 1);
+  const y = (v        ) => padT + ((hi - v) / span) * (H - padT - padB);
+  const ticks = lo < 0 ? [hi, hi / 2, 0, lo] : [hi, hi / 2, 0];
+  ticks.forEach(v => {
+    svg.appendChild(svgEl('line', { x1: padL, x2: W - padR, y1: y(v), y2: y(v), class: v === 0 ? 'kk-zero' : 'kk-gridline' }));
+    const t = svgEl('text', { x: padL - 10, y: y(v) + 5, class: 'kk-axis', 'text-anchor': 'end' });
+    t.textContent = v === 0 ? '0' : (v < 0 ? '−' : '') + kkW(v);
+    svg.appendChild(t);
+  });
+  at.forEach((iso, i) => {
+    const d = new Date(iso);
+    if (i === 0 || d.getHours() % 3 !== 0 || new Date(at[i - 1]).getHours() === d.getHours()) return;
+    svg.appendChild(svgEl('line', { x1: x(i), x2: x(i), y1: padT, y2: H - padB, class: 'kk-gridline' }));
+    const edge = x(i) > W - padR - 28;
+    const t = svgEl('text', { x: edge ? W - padR : x(i), y: H - 6, class: 'kk-axis', 'text-anchor': edge ? 'end' : 'middle' });
+    t.textContent = new Date(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours()).toLocaleTimeString([], { hour: 'numeric' });
+    svg.appendChild(t);
+  });
+  const defs = svgEl('defs', {});
+  svg.appendChild(defs);
+  const z = y(Math.max(lo, 0));
+  lines.forEach(l => {
+    const runs                               = [];
+    let run                             = [];
+    l.values.forEach((v, i) => { if (typeof v !== 'number') { if (run.length) runs.push(run); run = []; } else run.push({ i, v }); });
+    if (run.length) runs.push(run);
+    let fill = '';
+    if (l.fill) {
+      const id = kkId(), g = svgEl('linearGradient', { id, x1: 0, x2: 0, y1: 0, y2: 1 });
+      g.append(kkStop(0, l.color, .42), kkStop(1, l.color, .03));
+      defs.appendChild(g); fill = `url(#${id})`;
+    }
+    runs.forEach(r => {
+      const pts = r.map(p => `${x(p.i).toFixed(1)},${y(p.v).toFixed(1)}`).join(' L');
+      if (fill) svg.appendChild(svgEl('path', { d: `M${x(r[0].i).toFixed(1)},${z} L${pts} L${x(r[r.length - 1].i).toFixed(1)},${z} Z`, fill, class: 'kk-area' }));
+      const p = svgEl('path', { d: `M${pts}`, class: 'kk-line' + (l.dash ? ' kk-line-dash' : '') + (l.key === 'home' ? ' kk-line-home' : '') });
+      p.style.setProperty('--c', l.color);
+      svg.appendChild(p);
+    });
+  });
+  return svg;
+}
+
+function startKiosk() {
+  const root      = document.documentElement;
+  root.classList.add('kiosk');
+  const theme = kioskTheme(location.search);
+  if (theme) root.setAttribute('data-theme', theme); else root.removeAttribute('data-theme');
+  document.title = 'rPDU2MQTT';
+
+  const live = el('span', { class: 'kk-dot' });
+  const mqtt = el('span', { class: 'kk-pill' }, el('span', { class: 'kk-dot' }), 'MQTT');
+  const alerts = el('div', { class: 'kk-alerts' });
+  const health = el('span', { class: 'kk-health' });
+  const clock = el('div', { class: 'kk-clock' });
+  const date = el('div', { class: 'kk-date' });
+  const head = el('header', { class: 'kk-head' },
+    el('div', { class: 'kk-brand' }, el('span', { text: '⚡' }), el('span', { text: 'rPDU2MQTT' }), live),
+    alerts, health, mqtt,
+    el('div', { class: 'kk-time' }, clock, date));
+
+  const card = (cls        , label        , color        , ...body       ) => {
+    const c = el('section', { class: 'kk-card ' + cls }, el('div', { class: 'kk-card-head' }, el('span', { class: 'kk-card-label' }, el('i'), label)), ...body);
+    c.style.setProperty('--edge', color);
+    return c;
+  };
+  const flow = el('div', { class: 'kk-flow' });
+  const netPct = el('div', { class: 'kk-net' });
+  const netStats = el('div', { class: 'kk-stats' });
+  const legend = el('div', { class: 'kk-legend' });
+  const chart = el('div', { class: 'kk-chart-box' });
+  const loads = el('div', { class: 'kk-loads' });
+  const dayCard = card('kk-day', 'Last 24 hours', KK_HOME, chart);
+  dayCard.firstChild.appendChild(legend);
+  const view = el('div', { id: 'kiosk', class: 'kk' }, head, flow,
+    el('div', { class: 'kk-bottom' },
+      card('kk-netcard', 'Net self-produced today', 'var(--good)', netPct, netStats),
+      dayCard,
+      card('kk-loadcard', 'Loads now', '#b06fd0', loads)));
+  document.body.innerHTML = '';
+  document.body.appendChild(view);
+
+  const stat = (label        , value        , cls = '') =>
+    el('div', { class: 'kk-stat' }, el('div', { class: 'kk-stat-label', text: label }), el('div', { class: 'kk-stat-value ' + cls, text: value }));
+
+  const tick = () => {
+    const d = new Date();
+    clock.textContent = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    date.textContent = d.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
+  };
+  tick();
+  setInterval(tick, 5000);
+
+  // Keeps a static screen from burning in.
+  let shift = 0;
+  setInterval(() => { shift = (shift + 1) % 4; view.style.transform = `translate(${[0, 2, 2, 0][shift]}px, ${[0, 0, 2, 2][shift]}px)`; }, 10 * 60_000);
+
+  onRealtimeState(s => { live.className = 'kk-dot ' + (s === 'live' ? 'good' : s === 'down' ? 'bad' : 'warn'); });
+
+  let bootVersion                = null;
+  const status = (body     ) => {
+    if (!body) return;
+    mqtt.className = 'kk-pill ' + (body.mqttConnected ? 'good' : 'bad');
+    if (body.version) {
+      if (bootVersion && body.version !== bootVersion) location.reload();
+      bootVersion = bootVersion || body.version;
+    }
+  };
+
+  let day      = null;
+  let solarPeak                = null;
+
+  const drawNow = (power     , energy     , lv                        ) => {
+    const nodes = (power?.nodes || [])         ;
+    const ids = { solar: kkIds(nodes, 'solar'), grid: kkIds(nodes, 'grid'), battery: kkIds(nodes, 'battery') };
+    const solarW = kkSum(nodes, 'solar');
+    const gridW = kkNet(kkSum(nodes, 'grid'), sumKnown(ids.grid.map(id => lv[`${id}|realpower#in`])));
+    const battW = kkNet(kkSum(nodes, 'battery'), sumKnown(ids.battery.map(id => lv[`${id}|realpower#in`])));
+    const loadW = kkIds(nodes, 'home').length ? kkSum(nodes, 'home') : undefined;
+    const homeW = homeEnergy({ solar: solarW, grid: gridW, battery: battW, ...(loadW === undefined ? {} : { load: loadW }) });
+
+    const eNodes = (energy?.nodes || [])         ;
+    const eIn = (list          ) => sumKnown(list.map(id => {
+      const n = eNodes.find((x     ) => x.id === id + '#in');
+      return typeof n?.value === 'number' ? n.value : undefined;
+    }));
+    const eSolar = kkSum(eNodes, 'solar');
+    const eGridOut = kkSum(eNodes, 'grid'), eGridIn = eIn(ids.grid);
+    const eBattOut = kkSum(eNodes, 'battery'), eBattIn = eIn(ids.battery);
+    const eLoad = kkIds(eNodes, 'home').length ? kkSum(eNodes, 'home') : undefined;
+    const eHome = homeEnergy({ solar: eSolar, battery: kkNet(eBattOut, eBattIn), grid: kkNet(eGridOut, eGridIn), ...(eLoad === undefined ? {} : { load: eLoad }) });
+    const self = selfSufficiencyPct(eHome, eGridOut);
+    const net = netSelfProducedPct(eHome, eGridOut == null || eGridIn == null ? null : eGridOut - eGridIn);
+
+    const soc = ids.battery.map(id => lv[`${id}|soc`]).filter((v)              => typeof v === 'number');
+    const now        = {
+      solar: solarW, grid: gridW, battery: battW, home: homeW,
+      soc: soc.length ? Math.max(0, Math.min(100, soc.reduce((a, b) => a + b, 0) / soc.length)) : null,
+      has: { solar: ids.solar.length > 0, grid: ids.grid.length > 0, battery: ids.battery.length > 0 },
+      today: { solar: eSolar, home: eHome, imported: eGridOut, exported: eGridIn, charged: eBattIn, discharged: eBattOut },
+      solarPeak,
+    };
+    const W = flow.clientWidth, H = flow.clientHeight;
+    if (W > 0 && H > 0) flow.replaceChildren(kkFlow(now, W, H));
+
+    netPct.textContent = net == null ? '—' : `${Math.round(net)}%`;
+    netPct.className = 'kk-net' + (net == null ? '' : ' ov-band-' + shareBand(net));
+    netStats.replaceChildren(
+      stat('Self-sufficiency', self == null ? '—' : `${Math.round(self)}%`),
+      stat('Solar today', kkKwh(eSolar)),
+      stat('Imported', kkKwh(eGridOut)),
+      stat('Exported', kkKwh(eGridIn), 'kk-c-export'));
+
+    const list = kkLoads(nodes, power?.links || []);
+    const max = list[0]?.value || 1;
+    const rows = list.slice(0, 12).map(l => {
+      const fill = el('span');
+      fill.style.width = `${Math.max(1, 100 * l.value / max)}%`;
+      return el('div', { class: 'kk-load' },
+        el('div', { class: 'kk-load-row' }, el('span', { class: 'kk-load-name', text: l.label }), el('b', { text: kkW(l.value) })),
+        el('div', { class: 'kk-load-bar' }, fill));
+    });
+    loads.replaceChildren(...rows);
+    // Only whole rows: drop what doesn't fit.
+    while (loads.childElementCount > 1 && loads.clientHeight > 0 && loads.scrollHeight > loads.clientHeight + 1) loads.lastChild.remove();
+    drawDay(false);
+  };
+
+  const drawDay = (force = true) => {
+    const series = (day?.ok && day.series) || [];
+    const at           = day?.at || [];
+    const steps = (series[0]?.values || []).length;
+    const sum = (list       ) => !list.length ? [] : Array.from({ length: steps }, (_, i) => {
+      let t = 0;
+      for (const s of list) { const v = s.values[i]; if (typeof v !== 'number') return null; t += v; }
+      return t                 ;
+    });
+    const ofRole = (role        , back = false) => series.filter((s     ) => s.balance === role && String(s.node).endsWith('#in') === back);
+    const signed = (role        ) => {
+      const o = sum(ofRole(role)), b = sum(ofRole(role, true));
+      if (!o.length && !b.length) return [];
+      return Array.from({ length: steps }, (_, i) => o[i] == null && b[i] == null ? null : (o[i] ?? 0) - (b[i] ?? 0));
+    };
+    const home = () => {
+      const metered = ofRole('home');
+      if (metered.length) return sum(metered);
+      const parts = [sum(ofRole('solar')), signed('grid'), signed('battery')].filter(p => p.some(v => v != null));
+      if (!parts.length) return [];
+      return Array.from({ length: steps }, (_, i) => {
+        let t = 0;
+        for (const p of parts) { const v = p[i]; if (v == null) return null; t += v; }
+        return t                 ;
+      });
+    };
+    const has = (v                   ) => v.some(x => typeof x === 'number');
+    const solar = sum(ofRole('solar'));
+    const known = solar.filter((v)              => typeof v === 'number');
+    solarPeak = known.length ? Math.max(...known) : null;
+    const lines = [
+      { key: 'solar', label: 'Solar', color: SOURCE_COLOR.solar, values: solar, fill: true },
+      { key: 'home', label: 'Home', color: KK_HOME, values: home() },
+      { key: 'grid', label: 'Grid', color: SOURCE_COLOR.grid, values: signed('grid') },
+      { key: 'battery', label: 'Battery', color: SOURCE_COLOR.battery, values: signed('battery'), dash: true },
+    ].filter(l => has(l.values));
+    view.classList.toggle('kk-nohist', !lines.length);
+    legend.replaceChildren(...lines.map(l => {
+      const k = el('span', { class: 'kk-key' + (l.dash ? ' dash' : '') }); k.style.setProperty('--c', l.color);
+      return el('span', {}, k, l.label);
+    }));
+    const W = chart.clientWidth, H = chart.clientHeight;
+    if (!force && chart.dataset.size === `${W}x${H}`) return;
+    chart.dataset.size = `${W}x${H}`;
+    chart.replaceChildren(...(lines.length && W && H ? [kkDay(lines, at, W, H)] : []));
+  };
+
+  const loadNow = async () => {
+    try {
+      const [p, e] = await Promise.all([api('/api/flow?metric=realpower'), api('/api/flow?metric=energy_d')]);
+      const nodes = (p.body?.nodes || [])         ;
+      const battIds = kkIds(nodes, 'battery'), gridIds = kkIds(nodes, 'grid');
+      const q = [
+        ...[...battIds, ...gridIds].map(id => ({ Node: id, Metric: 'realpower#in' })),
+        ...battIds.map(id => ({ Node: id, Metric: 'soc' })),
+      ];
+      const lv                         = {};
+      if (q.length) {
+        try {
+          const r = await api('/api/flow/live', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(q) });
+          (r.body?.values || []).forEach((v     ) => { if (typeof v.value === 'number') lv[`${v.node}|${v.metric}`] = v.value; });
+        } catch { /* absent readings stay dashes */ }
+      }
+      drawNow(p.body, e.body, lv);
+      view.classList.remove('kk-stale');
+    } catch { view.classList.add('kk-stale'); }
+  };
+
+  const loadDay = async () => {
+    try { day = (await api('/api/flow/series?minutes=1440&step=900&metric=realpower')).body; } catch { day = null; }
+    drawDay();
+  };
+
+  const loadBoard = async () => {
+    let list        = [];
+    try { list = ((await api('/api/status/board')).body?.cards) || []; } catch { list = []; }
+    const wrong = list.filter((c     ) => c.level === 'bad' || c.level === 'warn')
+      .sort((a     , b     ) => (a.level === 'bad' ? 0 : 1) - (b.level === 'bad' ? 0 : 1));
+    health.className = 'kk-health ' + (wrong.some((c     ) => c.level === 'bad') ? 'bad' : wrong.length ? 'warn' : 'good');
+    health.textContent = !list.length || wrong.length ? '' : 'All healthy';
+    alerts.replaceChildren(...wrong.slice(0, 3).map((c     ) => el('div', { class: 'kk-alert ' + c.level },
+      el('span', { text: c.level === 'bad' ? '⛔' : '⚠' }),
+      el('span', { class: 'kk-alert-title', text: c.title }),
+      el('span', { class: 'kk-alert-state', text: c.state || '' }))));
+    if (wrong.length > 3) alerts.appendChild(el('span', { class: 'kk-alert-more', text: `+${wrong.length - 3}` }));
+  };
+
+  let pending      = null;
+  const soon = () => { if (!pending) pending = setTimeout(() => { pending = null; loadNow(); }, 2000); };
+  subscribeLive('flow:realpower', soon);
+  subscribeLive('status', status);
+  setInterval(() => { if (!realtimeLive()) loadNow(); }, 15_000);
+  setInterval(loadDay, 5 * 60_000);
+  setInterval(loadBoard, 30_000);
+  setInterval(async () => { try { status((await api('/api/status')).body); } catch { /* retried */ } }, 60_000);
+  window.addEventListener('resize', () => loadNow());
+
+  api('/api/status').then((r     ) => status(r.body)).catch(() => { });
+  loadDay().then(loadNow);
+  loadBoard();
+}
+
 // ── main.ts ─────────────────────────────────────────────────────
 // Shell bootstrap: app bar, live indicator, theme, palette and save bar.
 
@@ -15675,6 +16200,9 @@ window.addEventListener('hashchange', () => {
 });
 
 async function load() {
+  const status = (await api('/api/status')).body;
+  // Signed out on a trusted network: dashboards only.
+  state.viewer = status?.readOnly === true;
   state.schema = (await api('/api/schema')).body;
   state.data = (await api('/api/config')).body;
   // Older backends lack this endpoint.
@@ -15684,7 +16212,7 @@ async function load() {
   build();
   refreshRangeBar();
   setBaseline();
-  refreshStatus();
+  renderStatus(status);
 }
 
 // --- App-bar status --------------------------------------------------------------------------------
@@ -15890,15 +16418,22 @@ function renderStatus(body     ) {
 
   renderRestartPending(body.restart);
 
+  if (typeof body.readOnly === 'boolean') state.viewer = body.readOnly;
+  document.documentElement.classList.toggle('viewer', state.viewer);
+  set('st-login', e => e.classList[state.viewer ? 'remove' : 'add']('is-hidden'));
+
   // A read-only config source cannot be saved.
-  configWritable = body.configWritable !== false;
-  set('st-readonly', e => e.classList[configWritable ? 'add' : 'remove']('is-hidden'));
+  configWritable = body.configWritable !== false && !state.viewer;
+  set('st-readonly', e => {
+    e.classList[configWritable ? 'add' : 'remove']('is-hidden');
+    e.title = state.viewer ? 'Read-only view. Sign in to make changes.' : 'The configuration source is read-only, so changes cannot be saved from here.';
+  });
   renderSaveBar();
 
   // Absent (older server) means show it.
   set('project-link', e => e.classList[body.showProjectLink === false ? 'add' : 'remove']('is-hidden'));
 
-  if (body.auth === 'oidc') {
+  if (body.auth === 'oidc' && !state.viewer) {
     set('st-logout', e => e.classList.remove('is-hidden'));
     if (body.user) set('st-user', e => e.textContent = body.user);
   }
@@ -16104,5 +16639,5 @@ function initShell() {
   document.getElementById('st-range')?.appendChild(rangeBar());
 }
 
-initShell();
-load();
+if (isKiosk()) startKiosk();
+else { initShell(); load(); }

@@ -6,7 +6,7 @@ namespace rPDU2MQTT.Core.History;
 /// <summary>One resolution of one series: how often it is stored, how it is chunked, and how long it is kept.</summary>
 public sealed record SeriesTier(string Name, int IntervalSeconds, ChunkSpan Chunk, int KeepDays);
 
-/// <summary>How much time one file holds. Retention is then deleting whole files rather than rewriting any.</summary>
+/// <summary>How much time one file holds.</summary>
 public enum ChunkSpan { Day, Month, Year }
 
 /// <summary>The bridge's own history: a directory of fixed-interval files, one per series per tier per chunk (#502).</summary>
@@ -85,7 +85,7 @@ public sealed class LocalSeriesStore
 
     // --- Writing -------------------------------------------------------------------------------------
 
-    /// <summary>Store one reading, at the resolution it arrived. A value that is not a number is not stored.</summary>
+    /// <summary>Store one reading, at the resolution it arrived.</summary>
     public void Write(string node, string metric, DateTime atUtc, double value)
     {
         if (string.IsNullOrWhiteSpace(node) || string.IsNullOrWhiteSpace(metric) || !double.IsFinite(value)) return;
@@ -96,7 +96,7 @@ public sealed class LocalSeriesStore
         }
     }
 
-    /// <summary>Store a sweep of readings taken at one moment.</summary>
+    /// <summary>Store a sweep of readings taken at one moment: the readings of a series are written together.</summary>
     public void WriteSweep(DateTime atUtc, IEnumerable<(string Node, string Metric, double Value)> readings)
     {
         lock (gate)
@@ -109,7 +109,7 @@ public sealed class LocalSeriesStore
         }
     }
 
-    /// <summary>Store another system's readings in every tier that keeps them, filling only empty slots unless `replace`; returns the slots written.</summary>
+    /// <summary>Store another system's readings in every tier that keeps them, filling only empty slots unless `replace`.</summary>
     public int Import(string node, string metric, IEnumerable<(DateTime At, double Value)> readings, DateTime nowUtc, bool replace = false)
     {
         if (string.IsNullOrWhiteSpace(node) || string.IsNullOrWhiteSpace(metric)) return 0;
@@ -163,10 +163,21 @@ public sealed class LocalSeriesStore
         foreach (var tier in Tiers)
         {
             if (tier == first) continue;
-            value = FromTier(node, metric, tier, atUtc);
+            value = tier.IntervalSeconds > first.IntervalSeconds ? EndOfBucket(node, metric, tier, atUtc) : FromTier(node, metric, tier, atUtc);
             if (!double.IsNaN(value)) return value;
         }
         return double.NaN;
+    }
+
+    // A coarser bucket holds its last reading, so it only answers for the moment it ended.
+    private double EndOfBucket(string node, string metric, SeriesTier tier, DateTime atUtc)
+    {
+        var end = Floor(atUtc, tier.IntervalSeconds);
+        var minute = tier.IntervalSeconds <= 60;
+        if (!minute && (atUtc - end).TotalSeconds > toleranceSeconds) return double.NaN;
+        var before = end.AddTicks(-1);
+        var chunk = ExistingChunk(node, metric, tier, before);
+        return chunk is null ? double.NaN : chunk.At(chunk.SlotOf(before), minute ? 2 : 0);
     }
 
     private double FromTier(string node, string metric, SeriesTier tier, DateTime atUtc)
@@ -186,7 +197,7 @@ public sealed class LocalSeriesStore
         return gap >= 0 && gap <= LookBack(tier) * (double)tier.IntervalSeconds ? previous.At(lastSlot, LookBack(tier)) : double.NaN;
     }
 
-    /// <summary>One reading per step, NaN where the series has none. Steps are expected in time order.</summary>
+    /// <summary>One reading per step, NaN where the series has none.</summary>
     public double[] Series(string node, string metric, IReadOnlyList<DateTime> steps, DateTime? nowUtc = null)
     {
         var values = new double[steps.Count];
@@ -198,37 +209,99 @@ public sealed class LocalSeriesStore
             ? Math.Max(1, (int)Math.Round((steps[^1] - steps[0]).TotalSeconds / (steps.Count - 1)))
             : 1;
         var tier = TierFor(steps[0], stepSeconds, now);
+        // A step may stand on the latest reading within it.
+        var reach = Math.Max(LookBack(tier), stepSeconds / tier.IntervalSeconds);
 
         // Walked chunk by chunk: the steps of one file are read in one pass rather than a seek per step.
+        var present = ChunksIn(node, metric, tier);
         var at = 0;
         while (at < steps.Count)
         {
             var chunkStart = ChunkStart(tier.Chunk, steps[at]);
-            var chunk = ExistingChunk(node, metric, tier, steps[at]);
+            var chunk = present.Contains(ChunkName(tier.Chunk, steps[at])) ? ExistingChunk(node, metric, tier, steps[at]) : null;
             var last = at;
             while (last + 1 < steps.Count && ChunkStart(tier.Chunk, steps[last + 1]) == chunkStart) last++;
 
             if (chunk is not null)
             {
-                var first = Math.Max(0, chunk.SlotOf(steps[at]) - LookBack(tier));
+                var first = Math.Max(0, chunk.SlotOf(steps[at]) - reach - 1);
                 var end = chunk.SlotOf(steps[last]);
                 var window = chunk.Read(first, (int)(end - first + 1));
                 for (var i = at; i <= last; i++)
                 {
-                    var slot = chunk.SlotOf(steps[i]) - first;
-                    for (var back = Math.Min(slot, window.Length - 1); back >= 0 && slot - back <= LookBack(tier); back--)
+                    if (Standing(tier, steps[i]) is not { } standing || chunk.SlotOf(standing) < first) continue;
+                    var slot = chunk.SlotOf(standing) - first;
+                    for (var back = Math.Min(slot, window.Length - 1); back >= 0 && slot - back <= reach; back--)
                         if (!double.IsNaN(window[back])) { values[i] = window[back]; break; }
                 }
             }
             // A step this chunk had nothing for may still be answered by the chunk before it, or by another tier.
-            for (var i = at; i <= last; i++)
-                if (double.IsNaN(values[i])) values[i] = AnyTier(node, metric, steps[i], tier);
             at = last + 1;
         }
+
+        // Steps the chosen tier lacks: one read per chunk of each other tier, not one per step.
+        foreach (var other in Tiers)
+        {
+            if (other == tier || !values.Any(double.IsNaN)) continue;
+            FillFrom(node, metric, other, steps, values, endOfBucket: other.IntervalSeconds > tier.IntervalSeconds);
+        }
+        // Nothing finer kept: the bucket the step falls in.
+        if (tier.IntervalSeconds > 60 && values.Any(double.IsNaN)) FillFrom(node, metric, tier, steps, values, endOfBucket: false);
         return values;
     }
 
-    /// <summary>The readings a series holds in [from, to), from the tier stored at `intervalSeconds` if there is one, else the finest.</summary>
+    // An hour or day bucket holds its last reading, so a step stands on the bucket that ended at it.
+    private DateTime? Standing(SeriesTier tier, DateTime step)
+    {
+        if (tier.IntervalSeconds <= 60) return step;
+        var start = Floor(step, tier.IntervalSeconds);
+        if ((start.AddSeconds(tier.IntervalSeconds) - step).TotalSeconds <= toleranceSeconds) return step;
+        return (step - start).TotalSeconds <= toleranceSeconds ? start.AddTicks(-1) : null;
+    }
+
+    // One directory listing instead of a failed open per missing chunk.
+    private HashSet<string> ChunksIn(string node, string metric, SeriesTier tier)
+    {
+        var dir = Path.Combine(Root, FolderFor(node, metric), tier.Name);
+        try { return Directory.EnumerateFiles(dir, "*.rts").Select(Path.GetFileNameWithoutExtension).ToHashSet()!; }
+        catch (IOException) { return []; }
+        catch (UnauthorizedAccessException) { return []; }
+    }
+
+    private void FillFrom(string node, string metric, SeriesTier tier, IReadOnlyList<DateTime> steps, double[] values, bool endOfBucket)
+    {
+        var minute = tier.IntervalSeconds <= 60;
+        var back = endOfBucket ? (minute ? 2 : 0) : LookBack(tier);
+        var wanted = new List<(int Step, DateTime At)>();
+        for (var i = 0; i < steps.Count; i++)
+        {
+            if (!double.IsNaN(values[i])) continue;
+            if (!endOfBucket) { wanted.Add((i, steps[i])); continue; }
+            var end = Floor(steps[i], tier.IntervalSeconds);
+            if (!minute && (steps[i] - end).TotalSeconds > toleranceSeconds) continue;
+            wanted.Add((i, end.AddTicks(-1)));
+        }
+        if (wanted.Count == 0) return;
+        var present = ChunksIn(node, metric, tier);
+        foreach (var group in wanted.GroupBy(w => ChunkStart(tier.Chunk, w.At)))
+        {
+            if (!present.Contains(ChunkName(tier.Chunk, group.Key))) continue;
+            var chunk = ExistingChunk(node, metric, tier, group.Key);
+            if (chunk is null) continue;
+            var lo = Math.Max(0, group.Min(w => chunk.SlotOf(w.At)) - back);
+            var hi = group.Max(w => chunk.SlotOf(w.At));
+            if (hi < 0) continue;
+            var window = chunk.Read(lo, (int)(hi - lo + 1));
+            foreach (var (step, when) in group)
+            {
+                var slot = chunk.SlotOf(when) - lo;
+                for (var b = Math.Min(slot, window.Length - 1); b >= 0 && slot - b <= back; b--)
+                    if (!double.IsNaN(window[b])) { values[step] = window[b]; break; }
+            }
+        }
+    }
+
+    /// <summary>The readings a series holds in [from.</summary>
     public List<(DateTime At, double Value)> Readings(string node, string metric, DateTime fromUtc, DateTime toUtc, int intervalSeconds)
     {
         var found = Read(Tiers.FirstOrDefault(t => t.IntervalSeconds == intervalSeconds) ?? Raw);
@@ -366,7 +439,7 @@ public sealed class LocalSeriesStore
         foreach (var tier in Tiers)
         {
             var inTier = OldestIn(tier);
-            // A coarser bucket starts before the reading it holds, so it only counts when it ends before what a finer tier has.
+            // A coarser bucket starts before the reading it holds.
             if (inTier is { } t && (oldest is null || t.AddSeconds(tier.IntervalSeconds) <= oldest)) oldest = t;
         }
         return oldest;
@@ -449,11 +522,10 @@ public sealed class LocalSeriesStore
         return new DateTime(at.Ticks - at.Ticks % ticks, DateTimeKind.Utc);
     }
 
-    /// <summary>Delete the chunks a tier no longer keeps. Retention is whole files, never a rewrite.</summary>
+    /// <summary>Delete the chunks a tier no longer keeps.</summary>
     public int Trim(DateTime nowUtc)
     {
         var gone = 0;
-        lock (gate)
         foreach (var folder in Folders())
             foreach (var tier in Tiers)
             {
@@ -465,7 +537,7 @@ public sealed class LocalSeriesStore
                     if (chunk is null) continue;
                     var ends = Next(tier.Chunk, chunk.Start);
                     if (ends >= nowUtc.AddDays(-tier.KeepDays)) continue;
-                    try { File.Delete(file); gone++; }
+                    try { lock (gate) File.Delete(file); gone++; }
                     catch (IOException) { /* in use: the next sweep gets it */ }
                 }
             }

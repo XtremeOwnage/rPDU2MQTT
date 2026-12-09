@@ -154,7 +154,12 @@ public static class ServiceConfiguration
                     [sp.GetRequiredService<Services.EnergyFlowMqttSourceService>(), liveValues, haSource, .. pluginSources]),
                 sp.GetRequiredService<Core.Flow.IEnergyStore>(),
                 sp.GetRequiredService<Core.ISnapshotCache>(),
-                sp.GetService<LeaderState>()));
+                sp.GetService<LeaderState>(),
+                sp.GetService<Core.History.LocalSeriesStore>() is { } local
+                    ? (node, metric, from, to) => local.Readings(node, metric, from, to, 60)
+                        .Concat(local.Readings(node, metric, from, to, Math.Max(1, cfg.EnergyFlow.Aggregation.SampleIntervalSeconds)))
+                        .OrderBy(p => p.At).ToList()
+                    : null));
             // Only the worker accumulates; other roles read the store.
             if (worker)
                 services.AddHostedService(sp => sp.GetRequiredService<Services.EnergyAggregationService>());

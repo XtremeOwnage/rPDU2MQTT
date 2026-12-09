@@ -260,4 +260,27 @@ public class LocalHistoryProviderTests : IDisposable
         // grid, and main worked out from it.
         Assert.Contains("2 series", withSeries);
     }
+
+    [Fact]
+    public async Task ReadingsKeepBeingStored_WhileHousekeepingIsStillRunning()
+    {
+        var cfg = Configured(root);
+        var live = new Live(new() { ["grid|realpower"] = 800 });
+        var store = new LocalSeriesStore(root, rawIntervalSeconds: 10);
+        var stuck = new TaskCompletionSource();
+        var started = 0;
+        var writer = new LocalHistoryWriterService(cfg, live, store)
+        {
+            RunHousekeeping = _ => { started++; return stuck.Task; },
+        };
+
+        writer.Sweep(At(0), background: true);
+        live.Values["grid|realpower"] = 900;
+        writer.Sweep(At(6), background: true);
+
+        var history = new LocalFlowHistory(cfg, store);
+        var found = await history.ValuesAtAsync(["grid"], "realpower", At(6), CancellationToken.None);
+        Assert.Equal(900, found["grid"]);
+        Assert.Equal(1, started);
+    }
 }
