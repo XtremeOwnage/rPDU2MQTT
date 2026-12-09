@@ -238,11 +238,46 @@ public sealed class LocalSeriesStore
                 }
             }
             // A step this chunk had nothing for may still be answered by the chunk before it, or by another tier.
-            for (var i = at; i <= last; i++)
-                if (double.IsNaN(values[i])) values[i] = AnyTier(node, metric, steps[i], tier);
             at = last + 1;
         }
+
+        // Steps the chosen tier lacks: one read per chunk of each other tier, not one per step.
+        foreach (var other in Tiers)
+        {
+            if (other == tier || !values.Any(double.IsNaN)) continue;
+            FillFrom(node, metric, other, steps, values, endOfBucket: other.IntervalSeconds > tier.IntervalSeconds);
+        }
         return values;
+    }
+
+    private void FillFrom(string node, string metric, SeriesTier tier, IReadOnlyList<DateTime> steps, double[] values, bool endOfBucket)
+    {
+        var minute = tier.IntervalSeconds <= 60;
+        var back = endOfBucket ? (minute ? 2 : 0) : LookBack(tier);
+        var wanted = new List<(int Step, DateTime At)>();
+        for (var i = 0; i < steps.Count; i++)
+        {
+            if (!double.IsNaN(values[i])) continue;
+            if (!endOfBucket) { wanted.Add((i, steps[i])); continue; }
+            var end = Floor(steps[i], tier.IntervalSeconds);
+            if (!minute && (steps[i] - end).TotalSeconds > toleranceSeconds) continue;
+            wanted.Add((i, end.AddTicks(-1)));
+        }
+        foreach (var group in wanted.GroupBy(w => ChunkStart(tier.Chunk, w.At)))
+        {
+            var chunk = ExistingChunk(node, metric, tier, group.Key);
+            if (chunk is null) continue;
+            var lo = Math.Max(0, group.Min(w => chunk.SlotOf(w.At)) - back);
+            var hi = group.Max(w => chunk.SlotOf(w.At));
+            if (hi < 0) continue;
+            var window = chunk.Read(lo, (int)(hi - lo + 1));
+            foreach (var (step, when) in group)
+            {
+                var slot = chunk.SlotOf(when) - lo;
+                for (var b = Math.Min(slot, window.Length - 1); b >= 0 && slot - b <= back; b--)
+                    if (!double.IsNaN(window[b])) { values[step] = window[b]; break; }
+            }
+        }
     }
 
     /// <summary>The readings a series holds in [from.</summary>

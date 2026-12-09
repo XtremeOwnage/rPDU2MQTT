@@ -9782,10 +9782,12 @@ function addEnergyOverviewSection(nav     , sections     ) {
   };
 
   let trendSeries                                                                               = null;
+  let trendMetric = '';
+  let trendLoading = false;
 
   const loadTrend = async (metric        ) => {
-    trendSeries = null;
-    if (hist.at() || hist.span() > 1) return;
+    if (metric !== trendMetric) { trendSeries = null; trendMetric = metric; }
+    if (hist.at() || hist.span() > 1) { trendSeries = null; return; }
     try {
       const minutes = 180, step = 300;
       const r = await api(withInstance(
@@ -9809,6 +9811,11 @@ function addEnergyOverviewSection(nav     , sections     ) {
     const held = board.offsetHeight || 0;
     if (held) board.style.minHeight = held + 'px';
     try { await fillBoard(); } finally { board.style.minHeight = ''; }
+    // The trend is drawn once it arrives, so the board never waits on it.
+    const metric = showSel.value || 'realpower';
+    if (trendLoading) return;
+    trendLoading = true;
+    loadTrend(metric).then(() => { if (trendSeries && !loading) fillBoard(); }).finally(() => { trendLoading = false; });
   };
 
   const fillBoard = async () => {
@@ -9821,7 +9828,7 @@ function addEnergyOverviewSection(nav     , sections     ) {
     if (past) path += (path.includes('?') ? '&' : '?') + past.slice(1);
     try { r = await api(path); }
     catch (e     ) { r = { body: { ok: false, message: 'Could not reach the bridge: ' + (e?.message || 'the request failed') } }; }
-    await loadTrend(metric);
+    if (metric !== trendMetric) trendSeries = null;
     const grid = el('div'), summary = el('div');
     const move = (from     , to     ) => { to.innerHTML = ''; [...from.children].forEach((c     ) => to.appendChild(c)); };
     const swap = () => { move(grid, gridEl); move(summary, summaryEl); };
