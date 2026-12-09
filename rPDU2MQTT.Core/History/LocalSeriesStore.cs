@@ -217,11 +217,12 @@ public sealed class LocalSeriesStore
         var reach = Math.Max(LookBack(tier), stepSeconds / tier.IntervalSeconds);
 
         // Walked chunk by chunk: the steps of one file are read in one pass rather than a seek per step.
+        var present = ChunksIn(node, metric, tier);
         var at = 0;
         while (at < steps.Count)
         {
             var chunkStart = ChunkStart(tier.Chunk, steps[at]);
-            var chunk = ExistingChunk(node, metric, tier, steps[at]);
+            var chunk = present.Contains(ChunkName(tier.Chunk, steps[at])) ? ExistingChunk(node, metric, tier, steps[at]) : null;
             var last = at;
             while (last + 1 < steps.Count && ChunkStart(tier.Chunk, steps[last + 1]) == chunkStart) last++;
 
@@ -262,6 +263,15 @@ public sealed class LocalSeriesStore
         return (step - start).TotalSeconds <= toleranceSeconds ? start.AddTicks(-1) : null;
     }
 
+    // One directory listing instead of a failed open per missing chunk.
+    private HashSet<string> ChunksIn(string node, string metric, SeriesTier tier)
+    {
+        var dir = Path.Combine(Root, FolderFor(node, metric), tier.Name);
+        try { return Directory.EnumerateFiles(dir, "*.rts").Select(Path.GetFileNameWithoutExtension).ToHashSet()!; }
+        catch (IOException) { return []; }
+        catch (UnauthorizedAccessException) { return []; }
+    }
+
     private void FillFrom(string node, string metric, SeriesTier tier, IReadOnlyList<DateTime> steps, double[] values, bool endOfBucket)
     {
         var minute = tier.IntervalSeconds <= 60;
@@ -275,8 +285,11 @@ public sealed class LocalSeriesStore
             if (!minute && (steps[i] - end).TotalSeconds > toleranceSeconds) continue;
             wanted.Add((i, end.AddTicks(-1)));
         }
+        if (wanted.Count == 0) return;
+        var present = ChunksIn(node, metric, tier);
         foreach (var group in wanted.GroupBy(w => ChunkStart(tier.Chunk, w.At)))
         {
+            if (!present.Contains(ChunkName(tier.Chunk, group.Key))) continue;
             var chunk = ExistingChunk(node, metric, tier, group.Key);
             if (chunk is null) continue;
             var lo = Math.Max(0, group.Min(w => chunk.SlotOf(w.At)) - back);
