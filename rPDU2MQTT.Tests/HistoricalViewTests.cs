@@ -60,4 +60,21 @@ public class HistoricalViewTests
         Assert.False(((IFlowValueSource)new FlowValueCache()).Exclusive);
         Assert.True(new HistoricalFlowValueSource(new Dictionary<string, double>(), "realpower").Exclusive);
     }
+
+    [Fact]
+    public void HistoricalFlowValues_AnswersEachMetricFromItsOwnValues()
+    {
+        var values = new HistoricalFlowValues(new Dictionary<string, IReadOnlyDictionary<string, double>>
+        {
+            ["realpower"] = new Dictionary<string, double> { ["b1"] = 1200, ["grid#in"] = 300 },
+            ["current"] = new Dictionary<string, double> { ["b1"] = 10 },
+        });
+
+        Assert.True(values.Exclusive);
+        Assert.True(values.TryGetValue("b1", "realpower", out var w)); Assert.Equal(1200, w);
+        Assert.True(values.TryGetValue("b1", "current", out var a)); Assert.Equal(10, a);
+        Assert.True(values.TryGetValue("grid", "realpower" + FlowMetricKey.InSuffix, out var back)); Assert.Equal(300, back);
+        Assert.False(values.TryGetValue("b1", "voltage", out _));
+        Assert.False(values.TryGetValue("b2", "realpower", out _));
+    }
 }
