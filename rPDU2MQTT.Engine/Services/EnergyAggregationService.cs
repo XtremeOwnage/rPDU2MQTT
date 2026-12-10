@@ -36,7 +36,6 @@ public sealed class EnergyAggregationService : BackgroundService, IFlowValueSour
         this.store = store;
         this.snapshots = snapshots;
         this.leader = leader;
-        // The last chance to write the totals while the lease is still held.
         if (leader is not null)
             leader.SteppingDown += () =>
             {
@@ -100,12 +99,11 @@ public sealed class EnergyAggregationService : BackgroundService, IFlowValueSour
         if (!states.TryGetValue(key, out var s) || s.LastSampleUtc == default)
             return false;
 
-        // A total added from a real counter's rises is not an estimate.
         if (period ? !Periods : !(Integrating || (s.LastCounterKWh is not null && Periods)))
             return false;
 
         // A period total is only meaningful once its baseline was captured.
-        if (period && (s.PeriodKey is null || s.PeriodPartial))
+        if (period && (s.PeriodKey is null || s.PeriodPartial || Stale(s)))
             return false;
 
         // KWh on a counter-observed state is OUR re-based total.
@@ -116,16 +114,31 @@ public sealed class EnergyAggregationService : BackgroundService, IFlowValueSour
         return true;
     }
 
+    /// <summary>No fresh reading within the gap the integrator still counts.</summary>
+    private bool Stale(EnergyState s)
+    {
+        var agg = cfg.EnergyFlow.Aggregation;
+        var limit = Math.Max(agg.MaxGapSeconds, 3 * agg.SampleIntervalSeconds);
+        return (newestSampleUtc - Utc(s.LastSampleUtc)).TotalSeconds > limit;
+    }
+
+    private static DateTime Utc(DateTime t) => t.Kind == DateTimeKind.Utc ? t : DateTime.SpecifyKind(t, DateTimeKind.Utc);
+
+    private static DateTime Newest(IEnumerable<EnergyState> all)
+        => all.Select(x => Utc(x.LastSampleUtc)).DefaultIfEmpty(default).Max();
+
+    /// <summary>The latest sample held, the clock a node's own last sample is judged against.</summary>
+    private DateTime newestSampleUtc;
+
     /// <summary>Continue from wherever the last run got to.</summary>
     /// <param name="mirror">Re-reading another process's totals: say nothing about what did not carry over, since nothing restarted.</param>
     public int LoadTotals(bool mirror = false)
     {
-        // A failed read is not an empty store: keep what is held.
         if (!store.TryLoad(out var read)) return states.Count;
         states = new Dictionary<string, EnergyState>(read, StringComparer.OrdinalIgnoreCase);
+        newestSampleUtc = Newest(states.Values);
         loaded = true;
         CarriedOverNodes = states.Count;
-        // Nothing carried over means every daily figure starts here, whatever the clock says the day is.
         AccumulatingSinceUtc = DateTime.UtcNow;
         if (Periods && CarriedOverNodes == 0 && !mirror)
             Log.Warning($"Daily energy totals did not carry over: the {StoreKind} store held nothing. "
@@ -182,7 +195,6 @@ public sealed class EnergyAggregationService : BackgroundService, IFlowValueSour
         catch (OperationCanceledException) { /* shutting down */ }
         finally
         {
-            // A clean stop is the one chance to record the last few samples — the leader's, not a standby's copy.
             if (Leading && loaded)
                 try { store.Save(states); } catch (Exception ex) { Log.Warning($"Could not persist energy totals on shutdown: {ex.Message}"); }
         }
@@ -201,7 +213,6 @@ public sealed class EnergyAggregationService : BackgroundService, IFlowValueSour
             mirroring = true;
             return;
         }
-        // Just promoted: carry on from where the last leader got to.
         if (mirroring) { LoadTotals(mirror: true); mirroring = false; }
         else if (!loaded) LoadTotals();
         if (loaded) Sample(maxGap, now);
@@ -223,33 +234,28 @@ public sealed class EnergyAggregationService : BackgroundService, IFlowValueSour
             var id = node.Id?.Trim();
             if (string.IsNullOrEmpty(id)) continue;
 
-            // A node bound to a real cumulative energy source is re-based exactly as an outlet is.
             if (Periods && upstream.TryGetValue(id, EnergyMetric, out var counter))
             {
                 next[id] = Rebuild(id, ObserveLifetime(id, "energy", Resume(Prev(next, id)), counter, now, periodKey), now);
                 sampled++;
             }
-            // A daily counter's rises are just as real, so they add up to the cumulative total nothing else gives this node.
             else if (Periods && upstream.TryGetValue(id, EnergyPeriod.Metric, out var daily))
             {
                 next[id] = EnergyIntegrator.Observe(Resume(Prev(next, id)), daily, now, periodKey);
                 sampled++;
             }
-            // Nothing meters this node's energy, so derive it from power — but only when asked to.
             else if (Integrating && upstream.TryGetValue(id, PowerMetric, out var watts))
             {
                 next[id] = Bridge(Prev(next, id), watts, now, maxGap, periodKey);
                 sampled++;
             }
 
-            // The return lane — a battery being charged, a grid being exported to.
             var inId = id + FlowMetricKey.InSuffix;
             if (Periods && upstream.TryGetValue(id, EnergyInMetric, out var inCounter))
             {
                 next[inId] = Rebuild(inId, ObserveLifetime(id, "energy (in)", Resume(Prev(next, inId)), inCounter, now, periodKey), now);
                 sampled++;
 
-                // Now that both energy directions are known for this node.
                 AuditDirection(id, next, now);
             }
             else if (Periods && upstream.TryGetValue(id, PeriodInMetric, out var dailyIn))
@@ -267,6 +273,7 @@ public sealed class EnergyAggregationService : BackgroundService, IFlowValueSour
 
         sampled += SampleOutlets(next, periodKey, now);
 
+        newestSampleUtc = Newest(next.Values);
         states = next;
         if (sampled > 0) store.Save(next);
     }
@@ -302,7 +309,6 @@ public sealed class EnergyAggregationService : BackgroundService, IFlowValueSour
         }
     }
 
-    // Integrate power; a known counter is marked so its next reading does not count the same span again.
     private static EnergyState Bridge(EnergyState prev, double watts, DateTime now, TimeSpan maxGap, string? periodKey)
         => EnergyIntegrator.Accumulate(prev, watts, now, maxGap, periodKey) with { Bridged = prev.LastCounterKWh is not null };
 
@@ -323,16 +329,13 @@ public sealed class EnergyAggregationService : BackgroundService, IFlowValueSour
         return observed;
     }
 
-    // Counters already reported as restarting, so a daily one says it once rather than nightly.
     private readonly HashSet<string> warnedReset = new(StringComparer.OrdinalIgnoreCase);
 
-    // Warned nodes, so a contradiction that persists is said once rather than every sampling pass.
     private readonly HashSet<string> warnedDirection = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Where each node's counters stood at the start of the current comparison window.</summary>
     private readonly Dictionary<string, (DateTime At, double Out, double In)> directionWindow = new(StringComparer.OrdinalIgnoreCase);
 
-    // Long enough that a coarse counter (often 0.1 kWh resolution) has actually moved.
     private static readonly TimeSpan DirectionWindow = TimeSpan.FromMinutes(10);
 
     private void AuditDirection(string id, Dictionary<string, EnergyState> next, DateTime now)
@@ -380,7 +383,6 @@ public sealed class EnergyAggregationService : BackgroundService, IFlowValueSour
                             System.Globalization.CultureInfo.InvariantCulture, out var counter))
                         continue;
 
-                    // Same id the flow graph builds for this outlet, so the value lands on the right node.
                     var id = Core.Flow.FlowNodeId.ForOutlet(device.Entity_Name, outlet.Key);
                     next[id] = EnergyIntegrator.Observe(
                         next.TryGetValue(id, out var prev) ? prev : EnergyState.Empty, counter, now, periodKey);
