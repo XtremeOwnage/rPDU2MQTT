@@ -1575,6 +1575,11 @@ spec:
                 items:
                   type: string
                 description: Plugins not to load, by folder or DLL name. Restart to apply.
+              EnabledPlugins:
+                type: array
+                items:
+                  type: string
+                description: Off-by-default plugins to load, by folder name. Restart to apply.
               Cache:
                 type: object
                 x-kubernetes-preserve-unknown-fields: true

@@ -10,7 +10,7 @@ namespace rPDU2MQTT.Plugins;
 /// <param name="Capabilities">What its integrations do between them: destination, history, values, …</param>
 public sealed record PluginInfo(string Key, string Name, string? Version, bool Bundled, bool Disabled,
                                 IReadOnlyList<string> Integrations, string? Error,
-                                string? Description = null, IReadOnlyList<string>? Capabilities = null);
+                                string? Description = null, IReadOnlyList<string>? Capabilities = null, bool DefaultOff = false);
 
 /// <summary>Every plugin found at startup.</summary>
 public sealed class PluginCatalog
@@ -35,6 +35,7 @@ public sealed class PluginCatalog
                               integrations.Select(i => i.Id).ToList(),
                               files.Select(f => f.Error).FirstOrDefault(e => e is not null),
                               info?.Comments is { Length: > 0 } c ? c : null,
-                              integrations.SelectMany(Core.Integrations.IntegrationRegistry.Capabilities).Distinct().ToList());
+                              integrations.SelectMany(Core.Integrations.IntegrationRegistry.Capabilities).Distinct().ToList(),
+                              main.DefaultOff);
     }
 }

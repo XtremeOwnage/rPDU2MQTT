@@ -1,0 +1,68 @@
+---
+title: TP-Link Kasa
+---
+
+# TP-Link Kasa
+
+Kasa plugs and power strips (HS300, KP303, HS110, KP115, HS103 and other IOT-protocol models) read and switched over the local network. Each device appears like a PDU: one device with its outlets, published to MQTT and Home Assistant.
+
+## Turn on the plugin
+
+The plugin is off by default and does not load until enabled.
+
+**System › Plugins**. Switch on **TP-Link Kasa**, **Save**, restart.
+
+## Add devices
+
+**Sources › TP-Link Kasa**. Turn on **Enabled**, **+ Add** a device with its ID and host, **Save**.
+
+![TP-Link Kasa settings page](../assets/screenshots/kasa.webp)
+
+| Field | Setting | Default |
+| --- | --- | --- |
+| Enabled | `Plugins.kasa.Enabled` | off |
+| Poll Interval Seconds | `PollIntervalSeconds` | `10` |
+| Timeout Seconds | `TimeoutSeconds` | `5` |
+| ID | `Devices[].Id` | |
+| Name | `Devices[].Name` | the device's own name |
+| Enabled | `Devices[].Enabled` | on |
+| Host | `Devices[].Host` | |
+| Protocol | `Devices[].Protocol`: `Auto`, `Legacy`, `Klap` | `Auto` |
+| Username | `Devices[].Username`: TP-Link account email | |
+| Password | `Devices[].Password` | |
+
+- **Test** reads each device's model, firmware, protocol and outlet count.
+- `Auto` tries the legacy protocol on TCP 9999, then KLAP on port 80.
+- KLAP (newer firmware, e.g. HS300 hardware 2.0) needs the TP-Link account the device is registered to.
+
+## Readings
+
+| Measurement | Units | Devices |
+| --- | --- | --- |
+| `realPower` | W | metered (HS300, HS110, KP115, KP125, EP25) |
+| `current` | A | metered |
+| `voltage` | V | metered |
+| `energy` | kWh | metered; the device's lifetime counter |
+| state | `on` / `off` | all |
+
+Outlets are numbered from 0 in topics (`rPDU2MQTT/<id>/outlets/0/...`). A single plug is one outlet.
+
+## Switching
+
+- Home Assistant gets an on/off switch per outlet.
+- MQTT: publish `on` or `off` to `rPDU2MQTT/<id>/outlets/<n>/set`.
+- Reboot, delays and power-on action are not supported.
+
+## In YAML
+
+```yaml
+EnabledPlugins:
+  - kasa
+Plugins:
+  kasa:
+    Enabled: true
+    Devices:
+      - { Id: rack-strip, Host: 10.0.0.50 }
+      - { Id: freezer, Host: 10.0.0.51 }
+      - { Id: office-strip, Host: 10.0.0.52, Protocol: Klap, Username: me@example.com, Password: secret }
+```

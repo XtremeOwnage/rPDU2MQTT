@@ -11,9 +11,10 @@ namespace rPDU2MQTT.Plugins;
 /// <param name="Error">Why it could not be loaded, or null.</param>
 /// <param name="Key">The folder or DLL name that <c>DisabledPlugins</c> matches.</param>
 /// <param name="Bundled">Shipped with the bridge.</param>
-/// <param name="Disabled">Skipped by <c>DisabledPlugins</c>; never loaded.</param>
+/// <param name="Disabled">Not loaded: in <c>DisabledPlugins</c>, or off by default and not in <c>EnabledPlugins</c>.</param>
+/// <param name="DefaultOff">Loads only when named in <c>EnabledPlugins</c>.</param>
 public sealed record LoadedPlugin(string File, IReadOnlyList<IIntegration> Integrations, string? Error = null,
-                                  string Key = "", bool Bundled = false, bool Disabled = false);
+                                  string Key = "", bool Bundled = false, bool Disabled = false, bool DefaultOff = false);
 
 /// <summary>Loads integrations from plugin assemblies.</summary>
 public static class PluginLoader
@@ -27,26 +28,32 @@ public static class PluginLoader
     /// <summary>Plugins shipped with the bridge; not hidden by a volume over <see cref="DefaultDirectory"/>.</summary>
     public static string BundledDirectory => Path.Combine(AppContext.BaseDirectory, "bundled-plugins");
 
+    /// <summary>A file in a plugin folder that keeps it unloaded unless named in <c>EnabledPlugins</c>.</summary>
+    public const string DefaultOffMarker = "default-off";
+
     /// <summary>External plugins, then bundled ones not already loaded from the external directory.</summary>
     /// <param name="disabled">Folder or DLL names to skip without loading.</param>
-    public static IReadOnlyList<LoadedPlugin> LoadAll(IEnumerable<string>? disabled = null, Action<string>? log = null)
-        => LoadAll(DefaultDirectory, BundledDirectory, disabled, log);
+    /// <param name="enabled">Off-by-default folders to load.</param>
+    public static IReadOnlyList<LoadedPlugin> LoadAll(IEnumerable<string>? disabled = null, Action<string>? log = null, IEnumerable<string>? enabled = null)
+        => LoadAll(DefaultDirectory, BundledDirectory, disabled, log, enabled);
 
-    internal static IReadOnlyList<LoadedPlugin> LoadAll(string externalDir, string bundledDir, IEnumerable<string>? disabled, Action<string>? log)
+    internal static IReadOnlyList<LoadedPlugin> LoadAll(string externalDir, string bundledDir, IEnumerable<string>? disabled, Action<string>? log,
+        IEnumerable<string>? enabled = null)
     {
         var off = new HashSet<string>(disabled ?? [], StringComparer.OrdinalIgnoreCase);
+        var on = new HashSet<string>(enabled ?? [], StringComparer.OrdinalIgnoreCase);
         var external = Units(externalDir).ToList();
         var names = external.SelectMany(u => u.Files).Select(Path.GetFileName).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var bundled = Units(bundledDir).Where(u => !u.Files.Any(f => names.Contains(Path.GetFileName(f))));
-        return [.. external.SelectMany(u => LoadUnit(u, false, off, log)), .. bundled.SelectMany(u => LoadUnit(u, true, off, log))];
+        return [.. external.SelectMany(u => LoadUnit(u, false, off, on, log)), .. bundled.SelectMany(u => LoadUnit(u, true, off, on, log))];
     }
 
     /// <summary>Load every plugin in <paramref name="directory"/>. Never throws; a bad plugin is reported and skipped.</summary>
     public static IReadOnlyList<LoadedPlugin> Load(string? directory = null, Action<string>? log = null)
-        => Units(directory ?? DefaultDirectory).SelectMany(u => LoadUnit(u, false, new HashSet<string>(), log)).ToList();
+        => Units(directory ?? DefaultDirectory).SelectMany(u => LoadUnit(u, false, new HashSet<string>(), null, log)).ToList();
 
     /// <summary>One switchable plugin: a loose DLL, or a folder and everything in it.</summary>
-    private sealed record Unit(string Key, IReadOnlyList<string> Files);
+    private sealed record Unit(string Key, IReadOnlyList<string> Files, bool DefaultOff = false);
 
     private static IEnumerable<Unit> Units(string dir)
     {
@@ -56,19 +63,19 @@ public static class PluginLoader
         foreach (var sub in Directory.EnumerateDirectories(dir).OrderBy(d => d))
         {
             var files = Directory.EnumerateFiles(sub, "*.dll", SearchOption.AllDirectories).OrderBy(f => f).ToList();
-            if (files.Count > 0) yield return new(Path.GetFileName(sub), files);
+            if (files.Count > 0) yield return new(Path.GetFileName(sub), files, File.Exists(Path.Combine(sub, DefaultOffMarker)));
         }
     }
 
-    private static IEnumerable<LoadedPlugin> LoadUnit(Unit unit, bool bundled, ISet<string> off, Action<string>? log)
+    private static IEnumerable<LoadedPlugin> LoadUnit(Unit unit, bool bundled, ISet<string> off, ISet<string>? on, Action<string>? log)
     {
-        if (off.Contains(unit.Key))
+        if (off.Contains(unit.Key) || unit.DefaultOff && on?.Contains(unit.Key) != true)
         {
-            log?.Invoke($"Plugin disabled: {unit.Key}.");
-            return [new LoadedPlugin(MainFile(unit), [], Key: unit.Key, Bundled: bundled, Disabled: true)];
+            log?.Invoke(unit.DefaultOff ? $"Plugin not enabled: {unit.Key}." : $"Plugin disabled: {unit.Key}.");
+            return [new LoadedPlugin(MainFile(unit), [], Key: unit.Key, Bundled: bundled, Disabled: true, DefaultOff: unit.DefaultOff)];
         }
         return unit.Files.Select(f => LoadFile(f, log)).OfType<LoadedPlugin>()
-                   .Select(p => p with { Key = unit.Key, Bundled = bundled }).ToList();
+                   .Select(p => p with { Key = unit.Key, Bundled = bundled, DefaultOff = unit.DefaultOff }).ToList();
     }
 
     // The assembly with a .deps.json is the plugin; the rest are its dependencies.

@@ -34,6 +34,7 @@
 		<!-- Bundled plugins: built with the bridge, not referenced by it. -->
 		<ProjectReference Include="..\plugins\rPDU2MQTT.Plugin.EmonCms\rPDU2MQTT.Plugin.EmonCms.csproj" ReferenceOutputAssembly="false" Private="false" />
 		<ProjectReference Include="..\plugins\rPDU2MQTT.Plugin.IotaWatt\rPDU2MQTT.Plugin.IotaWatt.csproj" ReferenceOutputAssembly="false" Private="false" />
+		<ProjectReference Include="..\plugins\rPDU2MQTT.Plugin.Kasa\rPDU2MQTT.Plugin.Kasa.csproj" ReferenceOutputAssembly="false" Private="false" />
 		<ProjectReference Include="..\plugins\rPDU2MQTT.Plugin.Locations\rPDU2MQTT.Plugin.Locations.csproj" ReferenceOutputAssembly="false" Private="false" />
 		<ProjectReference Include="..\plugins\rPDU2MQTT.Plugin.Tigo\rPDU2MQTT.Plugin.Tigo.csproj" ReferenceOutputAssembly="false" Private="false" />
 		<ProjectReference Include="..\plugins\rPDU2MQTT.Plugin.Vertiv\rPDU2MQTT.Plugin.Vertiv.csproj" ReferenceOutputAssembly="false" Private="false" />
@@ -60,6 +61,7 @@
 	<ItemGroup>
 		<BundledPlugin Include="..\plugins\rPDU2MQTT.Plugin.EmonCms\rPDU2MQTT.Plugin.EmonCms.csproj" PluginDir="emoncms" />
 		<BundledPlugin Include="..\plugins\rPDU2MQTT.Plugin.IotaWatt\rPDU2MQTT.Plugin.IotaWatt.csproj" PluginDir="iotawatt" />
+		<BundledPlugin Include="..\plugins\rPDU2MQTT.Plugin.Kasa\rPDU2MQTT.Plugin.Kasa.csproj" PluginDir="kasa" DefaultOff="true" />
 		<BundledPlugin Include="..\plugins\rPDU2MQTT.Plugin.Locations\rPDU2MQTT.Plugin.Locations.csproj" PluginDir="locations" />
 		<BundledPlugin Include="..\plugins\rPDU2MQTT.Plugin.Tigo\rPDU2MQTT.Plugin.Tigo.csproj" PluginDir="tigo" />
 		<BundledPlugin Include="..\plugins\rPDU2MQTT.Plugin.Vertiv\rPDU2MQTT.Plugin.Vertiv.csproj" PluginDir="vertiv" />
@@ -71,8 +73,10 @@
 	</Target>
 	<Target Name="CopyBundledPlugins" AfterTargets="Build" DependsOnTargets="ResolveBundledPlugins">
 		<Copy SourceFiles="@(BundledPluginDll)" DestinationFolder="$(OutDir)bundled-plugins\%(BundledPluginDll.PluginDir)" SkipUnchangedFiles="true" />
+		<WriteLinesToFile Condition="'%(BundledPluginDll.DefaultOff)' == 'true'" File="$(OutDir)bundled-plugins\%(BundledPluginDll.PluginDir)\default-off" Lines="" Overwrite="true" />
 	</Target>
 	<Target Name="PublishBundledPlugins" AfterTargets="Publish" DependsOnTargets="ResolveBundledPlugins">
 		<Copy SourceFiles="@(BundledPluginDll)" DestinationFolder="$(PublishDir)bundled-plugins\%(BundledPluginDll.PluginDir)" SkipUnchangedFiles="true" />
+		<WriteLinesToFile Condition="'%(BundledPluginDll.DefaultOff)' == 'true'" File="$(PublishDir)bundled-plugins\%(BundledPluginDll.PluginDir)\default-off" Lines="" Overwrite="true" />
 	</Target>
 </Project>

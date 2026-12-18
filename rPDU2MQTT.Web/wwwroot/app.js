@@ -14114,10 +14114,14 @@ function addPluginsSection(nav     , sections     ) {
   sec.appendChild(el('h2', { text: 'Plugins' }));
   const list = el('div'); sec.appendChild(list);
 
-  const isOff = (key        ) => (state.data.DisabledPlugins || []).some((k        ) => k.toLowerCase() === key.toLowerCase());
-  const setOff = (key        , off         ) => {
-    const keep = (state.data.DisabledPlugins || []).filter((k        ) => k.toLowerCase() !== key.toLowerCase());
-    state.data.DisabledPlugins = off ? [...keep, key] : keep;
+  // Off-by-default plugins load only when listed in EnabledPlugins.
+  const listOf = (p     ) => p.defaultOff ? 'EnabledPlugins' : 'DisabledPlugins';
+  const listed = (p     ) => (state.data[listOf(p)] || []).some((k        ) => k.toLowerCase() === p.key.toLowerCase());
+  const isOff = (p     ) => p.defaultOff ? !listed(p) : listed(p);
+  const setOff = (p     , off         ) => {
+    const name = listOf(p);
+    const keep = (state.data[name] || []).filter((k        ) => k.toLowerCase() !== p.key.toLowerCase());
+    state.data[name] = off !== !!p.defaultOff ? [...keep, p.key] : keep;
     refreshDirty();
   };
 
@@ -14126,9 +14130,9 @@ function addPluginsSection(nav     , sections     ) {
     if (!plugins.length) { list.appendChild(el('div', { class: 'desc', text: 'No plugins found.' })); return; }
     for (const p of plugins) {
       const input      = el('input', { type: 'checkbox', class: 'switch' });
-      input.checked = !isOff(p.key);
+      input.checked = !isOff(p);
       const label = el('span', { class: 'switch-state', text: input.checked ? 'On' : 'Off' });
-      input.onchange = () => { setOff(p.key, !input.checked); label.textContent = input.checked ? 'On' : 'Off'; };
+      input.onchange = () => { setOff(p, !input.checked); label.textContent = input.checked ? 'On' : 'Off'; };
       const meta = [p.version, p.bundled ? 'Bundled' : 'External', p.disabled ? 'Not loaded' : p.error ? 'Failed: ' + p.error : 'Loaded']
         .filter(Boolean).join(' · ');
       const f = el('div', { class: 'field' }, el('label', { text: p.name }));
@@ -14136,7 +14140,7 @@ function addPluginsSection(nav     , sections     ) {
       const provides = capabilityText(p.capabilities);
       if (provides) f.appendChild(el('div', { class: 'desc', text: 'Provides: ' + provides }));
       f.append(el('div', { class: 'desc', text: meta }), el('label', { class: 'switch-wrap' }, input, label));
-      f.dataset.path = 'DisabledPlugins.' + p.key;
+      f.dataset.path = listOf(p) + '.' + p.key;
       list.appendChild(f);
     }
   };
@@ -14981,7 +14985,7 @@ function build() {
 
   const byKey = new Map(state.schema.map((n     ) => [n.key, n]));
   // Sections with no page of their own.
-  const HIDDEN = new Set(['EnergyFlow', 'Plugins', 'Health', 'Debug', 'PlanStorage', 'Api', 'Cache', 'DisabledPlugins']);
+  const HIDDEN = new Set(['EnergyFlow', 'Plugins', 'Health', 'Debug', 'PlanStorage', 'Api', 'Cache', 'DisabledPlugins', 'EnabledPlugins']);
   // The PDU pages need the Vertiv plugin.
   const noPdu = !integrationIds.has('vertiv');
   if (noPdu) PDU_BLOCK.forEach(k => HIDDEN.add(k));
