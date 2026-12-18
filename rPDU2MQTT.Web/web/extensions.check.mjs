@@ -63,13 +63,15 @@ room.dispatch('change', {});
 await new Promise(r => setTimeout(r, 20));
 if (save.disabled) fail('editing a plugin setting is not an unsaved change');
 
-// A field whose choices the server answers: a dropdown, and a list of boxes to tick.
-const place = query(section, 'select', false);
-if (!place) fail('a field with server choices is not a dropdown');
-const opts = query(place, 'option', true).map(o => o.value);
-if (!opts.includes('garage')) fail(`the dropdown did not get the server's choices: ${JSON.stringify(opts)}`);
-place.value = 'garage';
-place.dispatch('change', {});
+// A field whose choices the server answers: a searchable dropdown, and a list of boxes to tick.
+const place = query(section, '.ss-btn', false);
+if (!place) fail('a field with server choices is not a searchable dropdown');
+place.click();
+await new Promise(r => setTimeout(r, 20));
+const opts = query(section, '.ss-opt', true);
+const garage = opts.find(o => /garage/i.test(o.textContent || ''));
+if (!garage) fail(`the dropdown did not get the server's choices: ${JSON.stringify(opts.map(o => o.textContent))}`);
+garage.click();
 const boxes = query(section, '.choice-box', true);
 if (boxes.length !== 2) fail(`a list with server choices drew ${boxes.length} boxes, not 2`);
 const tick = query(boxes[0], 'input', false);

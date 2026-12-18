@@ -1880,9 +1880,8 @@
 .ext-section > legend { padding: 0 6px; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .05em; }
 .ne-ext > .ext-section { margin: 0 12px 12px; }
 .choice-boxes { display:flex; flex-wrap:wrap; gap:4px 14px; }
-.choice-pick { display:flex; flex-direction:column; gap:4px; max-width:420px; }
-.choice-pick > select[size] { padding-right:11px; background-image:none; }
 .choice-search { margin-bottom:4px; }
+.choice-pick { max-width:420px; }
 .choice-box { display:inline-flex; align-items:center; gap:4px; }
 
 /* Diagnostics: the directories this process writes to. */
@@ -2106,3 +2105,7 @@
 .kk-load-bar { height: 8px; border-radius: 4px; background: var(--panel3); margin-top: 5px; }
 .kk-load-bar span { display: block; height: 100%; border-radius: 4px; background: linear-gradient(90deg, var(--accent), #b06fd0); }
 @media (prefers-reduced-motion: reduce) { .kk-dots, .kk-sheen, .kk-bolt, .kk-batt-edge { animation: none; } }
+button.is-busy { position:relative; color:transparent !important; }
+button.is-busy::after { content:''; position:absolute; inset:0; margin:auto; width:14px; height:14px; border-radius:50%; border:2px solid var(--line); border-top-color:var(--accent); animation:rpdu-spin .8s linear infinite; }
+button.btn-ok { border-color:var(--good); background:var(--good-bg); color:var(--good); }
+button.btn-bad { border-color:var(--bad); background:var(--bad-bg); color:var(--bad); }

@@ -1,5 +1,5 @@
 // Schema-driven config form, nav, and build().
-import { ensure, el, btn, activate, slug, api, toast, navLink, navLabel, navMatches } from './helpers.js';
+import { ensure, el, btn, busyButton, activate, slug, api, toast, navLink, navLabel, navMatches } from './helpers.js';
 import { templateHelp } from './template-field.js';
 import { state } from './state.js';
 import { expectRestart } from './realtime.js';
@@ -15,6 +15,7 @@ import { addFlowSection, addNodesSection, addEnergyOverviewSection, addMqttImpor
 import { addNodeDataSection } from './sections/nodedata.js';
 import { addTrendsSection } from './sections/trends.js';
 import { renderPduTags } from './sections/pdu-tags.js';
+import { searchSelect } from './search-select.js';
 import { addMqttExplorerSection, openMqttExplorer, openRegisterExplorer } from './sections/explorer.js';
 import { addNodeTrendsSection } from './sections/node-trends.js';
 import { addGroupsSection } from './sections/groups.js';
@@ -40,33 +41,23 @@ async function fetchChoices(path: string): Promise<[string, string][]> {
   } catch { return []; }
 }
 
-/// A select with a search box; typing lists the matching choices.
-function searchableSelect(current: () => string, set: (v: string) => void): any {
+/// A searchable picker whose choices load later.
+function choicePicker(current: () => string, set: (v: string) => void): any {
   const wrap: any = el('div', { class: 'choice-pick' });
-  const search = el('input', { type: 'search', placeholder: 'Search…', class: 'choice-search' }) as HTMLInputElement;
-  const sel = document.createElement('select');
-  let all: [string, string][] = [];
-  const draw = () => {
+  let disabled = false;
+  const draw = (choices: [string, string][]) => {
     const cur = current();
-    const q = search.value.trim().toLowerCase();
-    const list = all.slice();
-    if (cur && !list.some(([v]) => v === cur)) list.push([cur, cur + ' — not recognised']);
-    const shown = q ? list.filter(([v, l]) => v === cur || (v + ' ' + l).toLowerCase().includes(q)) : list;
-    sel.innerHTML = '';
-    [['', '(none)'] as [string, string], ...shown].forEach(([v, label]) => {
-      const o = document.createElement('option'); o.value = v; o.textContent = label; sel.appendChild(o);
-    });
-    sel.value = cur;
-    if (q) sel.size = Math.min(10, Math.max(2, shown.length + 1)); else sel.removeAttribute('size');
+    const list = [{ value: '', label: '(none)' }, ...choices.map(([value, label]) => ({ value, label }))];
+    if (cur && !choices.some(([v]) => v === cur)) list.push({ value: cur, label: cur + ' — not recognised' });
+    const pick = searchSelect(list, cur, set);
+    pick.querySelector('.ss-btn').disabled = disabled;
+    wrap.innerHTML = '';
+    wrap.appendChild(pick);
   };
-  wrap.fill = (choices: [string, string][]) => { all = choices; draw(); };
-  search.oninput = draw;
-  search.addEventListener('change', e => e.stopPropagation());
-  search.onkeydown = (e: KeyboardEvent) => { if (e.key === 'ArrowDown') { e.preventDefault(); sel.focus(); } };
-  sel.onchange = () => { set(sel.value); if (search.value) { search.value = ''; draw(); } };
-  Object.defineProperty(wrap, 'disabled', { set: (d: boolean) => { sel.disabled = d; search.disabled = d; }, get: () => sel.disabled });
-  wrap.append(search, sel);
-  draw();
+  wrap.addEventListener('change', (e: Event) => { if (e.target !== wrap) e.stopPropagation(); });
+  wrap.fill = draw;
+  Object.defineProperty(wrap, 'disabled', { get: () => disabled, set: (d: boolean) => { disabled = d; const b = wrap.querySelector('.ss-btn'); if (b) b.disabled = d; } });
+  draw([]);
   return wrap;
 }
 
@@ -77,7 +68,7 @@ function scalarInput(node: any, obj: any): any {
     el = document.createElement('input'); el.type = 'checkbox'; el.className = 'switch'; el.checked = !!(obj[node.key] ?? node.default);
     el.onchange = () => { obj[node.key] = el.checked; touched(); };
   } else if (node.choicesFrom) {
-    el = searchableSelect(() => obj[node.key] == null ? '' : String(obj[node.key]),
+    el = choicePicker(() => obj[node.key] == null ? '' : String(obj[node.key]),
       v => { obj[node.key] = v === '' ? undefined : v; touched(); });
     fetchChoices(node.choicesFrom).then(el.fill);
   } else if (node.type === 'enum') {
@@ -435,7 +426,7 @@ function renderList(node: any, arr: any[], path: string[]) {
         test.style.display = 'none';
         test.onclick = () => {
           const item = arr[idx] || {};
-          testPluginSettings(pid, { ...(state.data.Plugins?.[pid] || {}), [listKey]: [item] }, item.Name || item.Id || item.Host || 'entry');
+          busyButton(test, () => testPluginSettings(pid, { ...(state.data.Plugins?.[pid] || {}), [listKey]: [item] }, item.Name || item.Id || item.Host || 'entry'));
         };
         testsUnsaved(pid).then(yes => { if (yes) test.style.display = ''; });
         wrap.appendChild(test);
@@ -1080,9 +1071,7 @@ function sectionActions(node: any) {
 
   const add = (label: string, fn: any, cls?: string) => {
     const b = btn(label, cls);
-    b.onclick = async () => {
-      const was = b.textContent;
-      b.disabled = true; b.textContent = 'Working…';
+    b.onclick = () => busyButton(b, async () => {
       result.textContent = '';
       result.className = 'desc test-result';
       try {
@@ -1091,12 +1080,13 @@ function sectionActions(node: any) {
           result.textContent = (out.ok ? '✓ ' : '✗ ') + out.message;
           result.classList.add(out.ok ? 'test-ok' : 'test-bad');
         }
+        return out ?? null;
       } catch (e: any) {
-        // A throwing action must not leave the button stuck on "Working…".
         result.textContent = '✗ ' + (e?.message || e);
         result.classList.add('test-bad');
-      } finally { b.disabled = false; b.textContent = was; }
-    };
+        return false;
+      }
+    });
     bar.appendChild(b);
   };
 

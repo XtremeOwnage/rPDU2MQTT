@@ -1,5 +1,5 @@
 // Section-level connection tests + Home Assistant discovery actions (wired from sectionActions()).
-import { api, toast, el, btn, openSheet } from './helpers.js';
+import { api, toast, el, btn, busyButton, openSheet } from './helpers.js';
 import { state } from './state.js';
 import { refreshStatus } from './main.js';
 
@@ -134,12 +134,13 @@ export async function testPluginSettings(id: string, settings: any, what: string
     out = { ok: false, message: `${what}: could not reach the bridge (${e?.message || e}).` };
   }
   toast(out.message, out.ok);
+  return out;
 }
 
 export async function runIntegrationAction(id: string, action: any) {
   // Anything that removes something at the far end is confirmed, and named, before it happens.
   if (action.effect === 'destructive'
-    && !confirm(`${action.title}\n\n${action.description}\n\nThis cannot be undone. Continue?`)) return;
+    && !confirm(`${action.title}\n\n${action.description}\n\nThis cannot be undone. Continue?`)) return null;
 
   if (action.name === 'probe' && await testsUnsaved(id))
     return testPluginSettings(id, state.data?.Plugins?.[id] || {}, action.title);
@@ -151,8 +152,9 @@ export async function runIntegrationAction(id: string, action: any) {
   const result = body.result ?? {};
   const message = body.message ?? result.message ?? result.detail
     ?? (body.ok ? `${action.title} finished.` : `${action.title} failed.`);
-  toast(message, body.ok !== false && result.ok !== false);
-  return body;
+  const ok = body.ok !== false && result.ok !== false;
+  toast(message, ok);
+  return { ok, message, body };
 }
 
 /// The buttons for one integration, or null when it has none to offer.
@@ -166,7 +168,7 @@ export async function integrationActionBar(id: string): Promise<any> {
   found.actions.forEach((a: any) => {
     const b = btn(a.title, a.effect === 'destructive' ? 'danger' : a.effect === 'write' ? 'primary' : undefined);
     b.title = a.description;
-    b.onclick = () => runIntegrationAction(id, a);
+    b.onclick = () => busyButton(b, () => runIntegrationAction(id, a));
     bar.appendChild(b);
   });
   return bar;

@@ -47,6 +47,24 @@ function el(tag        , props      , ...children       )      {
 // A small ".small" button (add a class like "danger"/"primary" via cls).
 function btn(label        , cls         )      { return el('button', { class: 'small' + (cls ? ' ' + cls : ''), text: label }); }
 
+/// Runs `work` with the button greyed out and spinning, then shows green or red for a few seconds.
+/// `work` returns false for a failure; anything else counts as success.
+async function busyButton(b                   , work                    )               {
+  if (b.classList.contains('is-busy')) return;
+  clearTimeout((b       )._resultTimer);
+  b.classList.remove('btn-ok', 'btn-bad');
+  b.classList.add('is-busy'); b.disabled = true;
+  let ok                 = true, out     ;
+  try { out = await work(); ok = out === null ? null : out !== false && out?.ok !== false; }
+  catch (e) { ok = false; throw e; }
+  finally {
+    b.classList.remove('is-busy'); b.disabled = false;
+    if (ok !== null) b.classList.add(ok ? 'btn-ok' : 'btn-bad');
+    (b       )._resultTimer = setTimeout(() => b.classList.remove('btn-ok', 'btn-bad'), 4000);
+  }
+  return out;
+}
+
 function formatNum(v     ) { return (typeof v === 'number' && Number.isFinite(v)) ? v.toLocaleString('en-US', { maximumFractionDigits: 3 }) : String(v); }
 
 // Units that step by a thousand, smallest first. Only the ones where a reading realistically crosses the
@@ -14335,33 +14353,23 @@ async function fetchChoices(path        )                              {
   } catch { return []; }
 }
 
-/// A select with a search box; typing lists the matching choices.
-function searchableSelect(current              , set                     )      {
+/// A searchable picker whose choices load later.
+function choicePicker(current              , set                     )      {
   const wrap      = el('div', { class: 'choice-pick' });
-  const search = el('input', { type: 'search', placeholder: 'Search…', class: 'choice-search' })                    ;
-  const sel = document.createElement('select');
-  let all                     = [];
-  const draw = () => {
+  let disabled = false;
+  const draw = (choices                    ) => {
     const cur = current();
-    const q = search.value.trim().toLowerCase();
-    const list = all.slice();
-    if (cur && !list.some(([v]) => v === cur)) list.push([cur, cur + ' — not recognised']);
-    const shown = q ? list.filter(([v, l]) => v === cur || (v + ' ' + l).toLowerCase().includes(q)) : list;
-    sel.innerHTML = '';
-    [['', '(none)']                    , ...shown].forEach(([v, label]) => {
-      const o = document.createElement('option'); o.value = v; o.textContent = label; sel.appendChild(o);
-    });
-    sel.value = cur;
-    if (q) sel.size = Math.min(10, Math.max(2, shown.length + 1)); else sel.removeAttribute('size');
+    const list = [{ value: '', label: '(none)' }, ...choices.map(([value, label]) => ({ value, label }))];
+    if (cur && !choices.some(([v]) => v === cur)) list.push({ value: cur, label: cur + ' — not recognised' });
+    const pick = searchSelect(list, cur, set);
+    pick.querySelector('.ss-btn').disabled = disabled;
+    wrap.innerHTML = '';
+    wrap.appendChild(pick);
   };
-  wrap.fill = (choices                    ) => { all = choices; draw(); };
-  search.oninput = draw;
-  search.addEventListener('change', e => e.stopPropagation());
-  search.onkeydown = (e               ) => { if (e.key === 'ArrowDown') { e.preventDefault(); sel.focus(); } };
-  sel.onchange = () => { set(sel.value); if (search.value) { search.value = ''; draw(); } };
-  Object.defineProperty(wrap, 'disabled', { set: (d         ) => { sel.disabled = d; search.disabled = d; }, get: () => sel.disabled });
-  wrap.append(search, sel);
-  draw();
+  wrap.addEventListener('change', (e       ) => { if (e.target !== wrap) e.stopPropagation(); });
+  wrap.fill = draw;
+  Object.defineProperty(wrap, 'disabled', { get: () => disabled, set: (d         ) => { disabled = d; const b = wrap.querySelector('.ss-btn'); if (b) b.disabled = d; } });
+  draw([]);
   return wrap;
 }
 
@@ -14372,7 +14380,7 @@ function scalarInput(node     , obj     )      {
     el = document.createElement('input'); el.type = 'checkbox'; el.className = 'switch'; el.checked = !!(obj[node.key] ?? node.default);
     el.onchange = () => { obj[node.key] = el.checked; touched(); };
   } else if (node.choicesFrom) {
-    el = searchableSelect(() => obj[node.key] == null ? '' : String(obj[node.key]),
+    el = choicePicker(() => obj[node.key] == null ? '' : String(obj[node.key]),
       v => { obj[node.key] = v === '' ? undefined : v; touched(); });
     fetchChoices(node.choicesFrom).then(el.fill);
   } else if (node.type === 'enum') {
@@ -14730,7 +14738,7 @@ function renderList(node     , arr       , path          ) {
         test.style.display = 'none';
         test.onclick = () => {
           const item = arr[idx] || {};
-          testPluginSettings(pid, { ...(state.data.Plugins?.[pid] || {}), [listKey]: [item] }, item.Name || item.Id || item.Host || 'entry');
+          busyButton(test, () => testPluginSettings(pid, { ...(state.data.Plugins?.[pid] || {}), [listKey]: [item] }, item.Name || item.Id || item.Host || 'entry'));
         };
         testsUnsaved(pid).then(yes => { if (yes) test.style.display = ''; });
         wrap.appendChild(test);
@@ -15373,9 +15381,7 @@ function sectionActions(node     ) {
 
   const add = (label        , fn     , cls         ) => {
     const b = btn(label, cls);
-    b.onclick = async () => {
-      const was = b.textContent;
-      b.disabled = true; b.textContent = 'Working…';
+    b.onclick = () => busyButton(b, async () => {
       result.textContent = '';
       result.className = 'desc test-result';
       try {
@@ -15384,12 +15390,13 @@ function sectionActions(node     ) {
           result.textContent = (out.ok ? '✓ ' : '✗ ') + out.message;
           result.classList.add(out.ok ? 'test-ok' : 'test-bad');
         }
+        return out ?? null;
       } catch (e     ) {
-        // A throwing action must not leave the button stuck on "Working…".
         result.textContent = '✗ ' + (e?.message || e);
         result.classList.add('test-bad');
-      } finally { b.disabled = false; b.textContent = was; }
-    };
+        return false;
+      }
+    });
     bar.appendChild(b);
   };
 
@@ -15565,12 +15572,13 @@ async function testPluginSettings(id        , settings     , what        ) {
     out = { ok: false, message: `${what}: could not reach the bridge (${e?.message || e}).` };
   }
   toast(out.message, out.ok);
+  return out;
 }
 
 async function runIntegrationAction(id        , action     ) {
   // Anything that removes something at the far end is confirmed, and named, before it happens.
   if (action.effect === 'destructive'
-    && !confirm(`${action.title}\n\n${action.description}\n\nThis cannot be undone. Continue?`)) return;
+    && !confirm(`${action.title}\n\n${action.description}\n\nThis cannot be undone. Continue?`)) return null;
 
   if (action.name === 'probe' && await testsUnsaved(id))
     return testPluginSettings(id, state.data?.Plugins?.[id] || {}, action.title);
@@ -15582,8 +15590,9 @@ async function runIntegrationAction(id        , action     ) {
   const result = body.result ?? {};
   const message = body.message ?? result.message ?? result.detail
     ?? (body.ok ? `${action.title} finished.` : `${action.title} failed.`);
-  toast(message, body.ok !== false && result.ok !== false);
-  return body;
+  const ok = body.ok !== false && result.ok !== false;
+  toast(message, ok);
+  return { ok, message, body };
 }
 
 /// The buttons for one integration, or null when it has none to offer.
@@ -15597,7 +15606,7 @@ async function integrationActionBar(id        )               {
   found.actions.forEach((a     ) => {
     const b = btn(a.title, a.effect === 'destructive' ? 'danger' : a.effect === 'write' ? 'primary' : undefined);
     b.title = a.description;
-    b.onclick = () => runIntegrationAction(id, a);
+    b.onclick = () => busyButton(b, () => runIntegrationAction(id, a));
     bar.appendChild(b);
   });
   return bar;
