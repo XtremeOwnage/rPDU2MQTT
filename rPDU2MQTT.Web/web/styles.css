@@ -1880,6 +1880,9 @@
 .ext-section > legend { padding: 0 6px; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .05em; }
 .ne-ext > .ext-section { margin: 0 12px 12px; }
 .choice-boxes { display:flex; flex-wrap:wrap; gap:4px 14px; }
+.choice-pick { display:flex; flex-direction:column; gap:4px; max-width:420px; }
+.choice-pick > select[size] { padding-right:11px; background-image:none; }
+.choice-search { margin-bottom:4px; }
 .choice-box { display:inline-flex; align-items:center; gap:4px; }
 
 /* Diagnostics: the directories this process writes to. */

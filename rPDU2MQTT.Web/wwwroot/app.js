@@ -14335,6 +14335,36 @@ async function fetchChoices(path        )                              {
   } catch { return []; }
 }
 
+/// A select with a search box; typing lists the matching choices.
+function searchableSelect(current              , set                     )      {
+  const wrap      = el('div', { class: 'choice-pick' });
+  const search = el('input', { type: 'search', placeholder: 'Search…', class: 'choice-search' })                    ;
+  const sel = document.createElement('select');
+  let all                     = [];
+  const draw = () => {
+    const cur = current();
+    const q = search.value.trim().toLowerCase();
+    const list = all.slice();
+    if (cur && !list.some(([v]) => v === cur)) list.push([cur, cur + ' — not recognised']);
+    const shown = q ? list.filter(([v, l]) => v === cur || (v + ' ' + l).toLowerCase().includes(q)) : list;
+    sel.innerHTML = '';
+    [['', '(none)']                    , ...shown].forEach(([v, label]) => {
+      const o = document.createElement('option'); o.value = v; o.textContent = label; sel.appendChild(o);
+    });
+    sel.value = cur;
+    if (q) sel.size = Math.min(10, Math.max(2, shown.length + 1)); else sel.removeAttribute('size');
+  };
+  wrap.fill = (choices                    ) => { all = choices; draw(); };
+  search.oninput = draw;
+  search.addEventListener('change', e => e.stopPropagation());
+  search.onkeydown = (e               ) => { if (e.key === 'ArrowDown') { e.preventDefault(); sel.focus(); } };
+  sel.onchange = () => { set(sel.value); if (search.value) { search.value = ''; draw(); } };
+  Object.defineProperty(wrap, 'disabled', { set: (d         ) => { sel.disabled = d; search.disabled = d; }, get: () => sel.disabled });
+  wrap.append(search, sel);
+  draw();
+  return wrap;
+}
+
 function scalarInput(node     , obj     )      {
   const touched = () => refreshDirty();
   let el     ;
@@ -14342,20 +14372,9 @@ function scalarInput(node     , obj     )      {
     el = document.createElement('input'); el.type = 'checkbox'; el.className = 'switch'; el.checked = !!(obj[node.key] ?? node.default);
     el.onchange = () => { obj[node.key] = el.checked; touched(); };
   } else if (node.choicesFrom) {
-    el = document.createElement('select');
-    const current = obj[node.key] == null ? '' : String(obj[node.key]);
-    const fill = (choices                    ) => {
-      el.innerHTML = '';
-      const list = choices.slice();
-      if (current && !list.some(([v]) => v === current)) list.push([current, current + ' — not recognised']);
-      [['', '(none)']                    , ...list].forEach(([v, label]) => {
-        const o = document.createElement('option'); o.value = v; o.textContent = label; el.appendChild(o);
-      });
-      el.value = current;
-    };
-    fill([]);
-    fetchChoices(node.choicesFrom).then(fill);
-    el.onchange = () => { obj[node.key] = el.value === '' ? undefined : el.value; touched(); };
+    el = searchableSelect(() => obj[node.key] == null ? '' : String(obj[node.key]),
+      v => { obj[node.key] = v === '' ? undefined : v; touched(); });
+    fetchChoices(node.choicesFrom).then(el.fill);
   } else if (node.type === 'enum') {
     el = document.createElement('select');
     // A blank choice means unset; leave the field out.
@@ -14651,10 +14670,17 @@ function renderList(node     , arr       , path          ) {
 
   if (node.choicesFrom) {
     if (node.description) { const d = document.createElement('div'); d.className = 'desc'; d.textContent = node.description; fs.appendChild(d); }
+    const search = el('input', { type: 'search', placeholder: 'Search…', class: 'choice-search' })                    ;
+    fs.appendChild(search);
     const boxes = el('div', { class: 'choice-boxes' });
+    let loaded                     = [];
+    search.oninput = () => draw(loaded);
+    search.addEventListener('change', e => e.stopPropagation());
     const draw = (choices                    ) => {
+      loaded = choices;
       boxes.innerHTML = '';
-      const list = choices.slice();
+      const q = search.value.trim().toLowerCase();
+      const list = choices.filter(([v, l]) => !q || arr.includes(v) || (v + ' ' + l).toLowerCase().includes(q));
       arr.filter(v => !list.some(([c]) => c === v)).forEach(v => list.push([v, v + ' — not recognised']));
       list.forEach(([v, label]) => {
         const cb = el('input', { type: 'checkbox' })                    ;
