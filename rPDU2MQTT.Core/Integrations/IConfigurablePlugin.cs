@@ -17,6 +17,9 @@ public interface IConfigurablePlugin
 /// <summary>Rebinds from <c>Plugins.{id}</c> on the running config, so a saved change applies without a restart.</summary>
 public interface ILivePluginSettings { }
 
+/// <summary>Its Test can run on unsaved settings: <see cref="IIntegration.ProbeAsync"/> is given them in <c>Plugins.{id}</c> and keeps none of them.</summary>
+public interface IProbesUnsavedSettings { }
+
 public static class PluginConfigBinder
 {
     private static readonly JsonSerializerOptions Options = new()

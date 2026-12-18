@@ -51,6 +51,7 @@ public sealed class IntegrationRegistry
         if (integration is INodeProvider) names.Add("discovers");
         if (integration is IIntegrationApi) names.Add("actions");
         if (integration is IGuiPageProvider) names.Add("pages");
+        if (integration is IProbesUnsavedSettings) names.Add("tests-unsaved");
         return names;
     }
 }

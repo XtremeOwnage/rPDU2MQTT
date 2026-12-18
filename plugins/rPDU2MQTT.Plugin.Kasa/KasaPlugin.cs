@@ -10,10 +10,9 @@ using rPDU2MQTT.Models.PDU;
 namespace rPDU2MQTT.Plugin.Kasa;
 
 /// <summary>TP-Link Kasa plugs and power strips as devices with switchable outlets, metered where the hardware has a meter.</summary>
-public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginSettings, IDeviceSourcePlugin, IDeviceControlPlugin, IStatusProvider
+public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginSettings, IProbesUnsavedSettings, IDeviceSourcePlugin, IDeviceControlPlugin, IStatusProvider
 {
     private KasaSettings settings = new();
-    private string settingsSeen = "";
     private readonly Func<KasaDevice, string, IKasaTransport> connect;
     private readonly ConcurrentDictionary<string, StripState> strips = new(StringComparer.OrdinalIgnoreCase);
 
@@ -50,24 +49,36 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
     {
         var s = Current(cfg);
         if (!s.Enabled) return null;
-        if (s.Devices.Any(d => d.Enabled && string.IsNullOrWhiteSpace(d.Id))) return "A device has no id.";
+        if (s.Devices.Any(d => d.Enabled && string.IsNullOrWhiteSpace(d.Host))) return "A device has no host.";
         if (!Active(s).Any()) return "No device is configured: add one with its host.";
-        var dup = s.Devices.GroupBy(d => d.Id.Trim(), StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
+        var dup = Active(s).GroupBy(Key, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
         return dup is not null ? $"Two devices share the id '{dup.Key}'." : null;
     }
 
+    /// <summary>Settings from <paramref name="c"/>, parsed once per distinct section; never changes another config's.</summary>
     private KasaSettings Current(Config c)
     {
         if (c.Plugins is null || !c.Plugins.TryGetValue(Id, out var raw) || raw is null) return settings;
         var print = raw is string str ? str : JsonSerializer.Serialize(raw);
-        if (print == settingsSeen) return settings;
-        settingsSeen = print;
-        PluginConfigBinder.Bind(this, Id, c.Plugins);
-        return settings;
+        var seen = parsed;
+        if (seen.Print == print) return seen.Settings;
+        var next = (KasaSettings)PluginConfigBinder.Bind(new KasaPlugin(connect), Id, c.Plugins);
+        parsed = (print, next);
+        return next;
     }
 
+    private (string Print, KasaSettings Settings) parsed = ("", new());
+
     private static IEnumerable<KasaDevice> Active(KasaSettings s)
-        => s.Devices.Where(d => d.Enabled && !string.IsNullOrWhiteSpace(d.Id) && !string.IsNullOrWhiteSpace(d.Host));
+        => s.Devices.Where(d => d.Enabled && !string.IsNullOrWhiteSpace(d.Host));
+
+    /// <summary>The device's id, or one made from its host when blank.</summary>
+    internal static string Key(KasaDevice d)
+    {
+        if (!string.IsNullOrWhiteSpace(d.Id)) return d.Id.Trim();
+        var host = d.Host.Trim();
+        return System.Net.IPAddress.TryParse(host, out _) ? host.Replace('.', '-').Replace(':', '-') : host.Split('.')[0];
+    }
 
     // --- Polling --------------------------------------------------------------------------------------
 
@@ -79,7 +90,7 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
         var active = Active(s).ToList();
         var read = await Task.WhenAll(active.Select(d => ReadStripAsync(s, d, ct)));
         if (read.All(r => r is null))
-            throw new KasaException(string.Join("; ", active.Select(d => $"{d.Id}: {State(d).Error}")));
+            throw new KasaException(string.Join("; ", active.Select(d => $"{Key(d)}: {State(d).Error}")));
 
         var data = new PduData();
         data.Devices.AddRange(read.OfType<Device>());
@@ -111,18 +122,18 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
         catch (Exception ex)
         {
             state.Error = Describe(d, ex, s.TimeoutSeconds);
-            Log.Debug($"Kasa '{d.Id}': {state.Error}");
+            Log.Debug($"Kasa '{Key(d)}': {state.Error}");
             return null;
         }
     }
 
     internal static Device ToDevice(KasaDevice d, KasaStrip strip, IReadOnlyList<KasaMeter> meters)
     {
-        var name = EntityName(d.Id);
-        var display = !string.IsNullOrWhiteSpace(d.Name) ? d.Name.Trim() : strip.Alias.Length > 0 ? strip.Alias : d.Id;
+        var name = EntityName(Key(d));
+        var display = !string.IsNullOrWhiteSpace(d.Name) ? d.Name.Trim() : strip.Alias.Length > 0 ? strip.Alias : Key(d);
         var device = new Device
         {
-            Key = d.Id.Trim(), Name = display, Label = display, State = "normal", Type = strip.Model,
+            Key = Key(d), Name = display, Label = display, State = "normal", Type = strip.Model,
             Entity_Name = name, Entity_DisplayName = display, Entity_Make = "TP-Link", Entity_Model = strip.Model,
         };
         foreach (var o in strip.Outlets)
@@ -167,7 +178,7 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
 
     // --- Transport ------------------------------------------------------------------------------------
 
-    private StripState State(KasaDevice d) => strips.GetOrAdd(d.Id.Trim(), _ => new StripState());
+    private StripState State(KasaDevice d) => strips.GetOrAdd(Key(d), _ => new StripState());
 
     private static string Signature(KasaDevice d) => $"{d.Host.Trim()}|{d.Protocol}|{d.Username}|{d.Password}";
 
@@ -237,8 +248,8 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
     public async Task<string> ControlOutletAsync(Config cfg, string deviceId, int outletIndex, string action, CancellationToken ct)
     {
         var s = Current(cfg);
-        var d = Active(s).FirstOrDefault(x => string.Equals(x.Id.Trim(), deviceId, StringComparison.OrdinalIgnoreCase)
-                                             || string.Equals(EntityName(x.Id), deviceId, StringComparison.OrdinalIgnoreCase))
+        var d = Active(s).FirstOrDefault(x => string.Equals(Key(x), deviceId, StringComparison.OrdinalIgnoreCase)
+                                             || string.Equals(EntityName(Key(x)), deviceId, StringComparison.OrdinalIgnoreCase))
                 ?? throw new KasaException($"No enabled Kasa device has the id '{deviceId}'.");
         if (action is not ("on" or "off")) throw new KasaException($"Kasa outlets support on and off, not '{action}'.");
 
@@ -249,14 +260,14 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
         {
             var before = KasaWire.ParseSysInfo(await t.SendAsync(KasaWire.SysInfo, timeout.Token));
             var outlet = before.Outlets.FirstOrDefault(o => o.Index == outletIndex)
-                         ?? throw new KasaException($"'{d.Id}' has no outlet {outletIndex}.");
+                         ?? throw new KasaException($"'{Key(d)}' has no outlet {outletIndex}.");
             KasaWire.EnsureOk(await t.SendAsync(KasaWire.SetRelay(outlet.ChildId, action == "on"), timeout.Token), "system", "set_relay_state");
             var after = KasaWire.ParseSysInfo(await t.SendAsync(KasaWire.SysInfo, timeout.Token));
             state.Strip = after;
             return after.Outlets.First(o => o.Index == outletIndex).On ? "on" : "off";
         }, timeout.Token);
 
-        Log.Information($"Kasa '{d.Id}' outlet {outletIndex + 1}: {confirmed}.");
+        Log.Information($"Kasa '{Key(d)}' outlet {outletIndex + 1}: {confirmed}.");
         return confirmed;
     }
 
@@ -278,9 +289,9 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
     }
 
     private static string Line(KasaDevice d, StripState st)
-        => st.Error is not null ? $"{d.Id}: {st.Error}"
-         : st.Strip is { } k ? $"{d.Id}: {k.Model} {k.Firmware} · {st.Transport?.Name} · {k.Outlets.Count} outlets"
-         : $"{d.Id}: not read yet";
+        => st.Error is not null ? $"{Key(d)}: {st.Error}"
+         : st.Strip is { } k ? $"{Key(d)}: {k.Model} {k.Firmware} · {st.Transport?.Name} · {k.Outlets.Count} outlets"
+         : $"{Key(d)}: not read yet";
 
     public async Task<(bool Ok, string Detail)> ProbeAsync(Config cfg, CancellationToken ct)
     {
@@ -291,7 +302,7 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
         var ok = true;
         foreach (var d in active)
         {
-            var state = State(d);
+            var state = new StripState();
             try
             {
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -302,6 +313,7 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch (Exception ex) { state.Error = Describe(d, ex, s.TimeoutSeconds); ok = false; }
+            finally { state.Transport?.Dispose(); }
             lines.Add(Line(d, state));
         }
         return (ok, string.Join("; ", lines));

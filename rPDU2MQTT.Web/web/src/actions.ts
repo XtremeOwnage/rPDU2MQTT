@@ -104,10 +104,40 @@ export async function clearHa() {
 // replaces; they stay until every built-in is converted.
 
 /// Run one action and report what came back.
+let integrationsCache: Promise<any[]> | null = null;
+function integrationList(): Promise<any[]> {
+  integrationsCache ??= api('/api/integrations').then(r => (r.body?.ok ? r.body.integrations || [] : [])).catch(() => []);
+  return integrationsCache;
+}
+
+/// Whether this plugin's Test runs on the unsaved form.
+export async function testsUnsaved(id: string): Promise<boolean> {
+  return (await integrationList()).some((i: any) => i.id === id && (i.capabilities || []).includes('tests-unsaved'));
+}
+
+/// Test a plugin against the given (unsaved) settings section.
+export async function testPluginSettings(id: string, settings: any, what: string) {
+  toast(`Testing ${what}…`, true);
+  let out: TestResult;
+  try {
+    const r = await api(`/api/integrations/${encodeURIComponent(id)}/probe`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ settings }),
+    });
+    const o = testOutcome(r.body);
+    out = { ok: o.ok && !!r.body?.ok, message: o.message || `${what}: no answer.` };
+  } catch (e: any) {
+    out = { ok: false, message: `${what}: could not reach the bridge (${e?.message || e}).` };
+  }
+  toast(out.message, out.ok);
+}
+
 export async function runIntegrationAction(id: string, action: any) {
   // Anything that removes something at the far end is confirmed, and named, before it happens.
   if (action.effect === 'destructive'
     && !confirm(`${action.title}\n\n${action.description}\n\nThis cannot be undone. Continue?`)) return;
+
+  if (action.name === 'probe' && await testsUnsaved(id))
+    return testPluginSettings(id, state.data?.Plugins?.[id] || {}, action.title);
 
   toast(`${action.title}…`, true);
   const r = await api(`/api/integrations/${encodeURIComponent(id)}/${encodeURIComponent(action.name)}`, { method: 'POST' });

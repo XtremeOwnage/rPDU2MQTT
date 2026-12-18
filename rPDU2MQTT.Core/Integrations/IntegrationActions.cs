@@ -34,6 +34,21 @@ public static class IntegrationActions
     /// (a UI-only process with a cold cache), in which case those actions decline rather than publishing an
     /// empty world, which would read at the far end as "everything is gone".
     /// </param>
+    /// <summary>The live config, with the body's <c>settings</c> as this plugin's section when it can test unsaved settings.</summary>
+    internal static Config WithUnsaved(IIntegration integration, IntegrationActionContext ctx)
+    {
+        if (integration is not IProbesUnsavedSettings || string.IsNullOrWhiteSpace(ctx.Body)) return ctx.Config;
+        System.Text.Json.Nodes.JsonNode? settings;
+        try { settings = System.Text.Json.Nodes.JsonNode.Parse(ctx.Body)?["settings"]; }
+        catch (System.Text.Json.JsonException) { return ctx.Config; }
+        if (settings is not System.Text.Json.Nodes.JsonObject section) return ctx.Config;
+
+        var test = new Config();
+        test.CopyFrom(ctx.Config);
+        test.Plugins = new Dictionary<string, object?>(ctx.Config.Plugins) { [integration.Id] = section };
+        return test;
+    }
+
     public static IReadOnlyList<IntegrationAction> For(
         IIntegration integration, Func<ExportPass?>? passFor = null)
     {
@@ -43,7 +58,7 @@ public static class IntegrationActions
                 ActionEffect.Read,
                 async (ctx, ct) =>
                 {
-                    var (ok, detail) = await integration.ProbeAsync(ctx.Config, ct);
+                    var (ok, detail) = await integration.ProbeAsync(WithUnsaved(integration, ctx), ct);
                     return new { ok, detail };
                 }),
         };

@@ -14673,6 +14673,18 @@ function renderList(node     , arr       , path          ) {
       const del = btn('Remove', 'danger');
       del.onclick = () => { arr.splice(idx, 1); rebuild(); refreshDirty(); };
       wrap.appendChild(del);
+      // A plugin list entry (e.g. Plugins.kasa.Devices[n]) can be tested alone, unsaved.
+      if (path[0] === 'Plugins' && path.length === 3) {
+        const [, pid, listKey] = path;
+        const test = btn('Test');
+        test.style.display = 'none';
+        test.onclick = () => {
+          const item = arr[idx] || {};
+          testPluginSettings(pid, { ...(state.data.Plugins?.[pid] || {}), [listKey]: [item] }, item.Name || item.Id || item.Host || 'entry');
+        };
+        testsUnsaved(pid).then(yes => { if (yes) test.style.display = ''; });
+        wrap.appendChild(test);
+      }
     }
     renderValue(fixedKey ? withoutKey(node.valueSchema, fixedKey) : node.valueSchema, arr, idx, wrap, [...path, String(idx)]);
     entries.appendChild(wrap);
@@ -15465,10 +15477,40 @@ async function clearHa() {
 // replaces; they stay until every built-in is converted.
 
 /// Run one action and report what came back.
+let integrationsCache                        = null;
+function integrationList()                 {
+  integrationsCache ??= api('/api/integrations').then(r => (r.body?.ok ? r.body.integrations || [] : [])).catch(() => []);
+  return integrationsCache;
+}
+
+/// Whether this plugin's Test runs on the unsaved form.
+async function testsUnsaved(id        )                   {
+  return (await integrationList()).some((i     ) => i.id === id && (i.capabilities || []).includes('tests-unsaved'));
+}
+
+/// Test a plugin against the given (unsaved) settings section.
+async function testPluginSettings(id        , settings     , what        ) {
+  toast(`Testing ${what}…`, true);
+  let out            ;
+  try {
+    const r = await api(`/api/integrations/${encodeURIComponent(id)}/probe`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ settings }),
+    });
+    const o = testOutcome(r.body);
+    out = { ok: o.ok && !!r.body?.ok, message: o.message || `${what}: no answer.` };
+  } catch (e     ) {
+    out = { ok: false, message: `${what}: could not reach the bridge (${e?.message || e}).` };
+  }
+  toast(out.message, out.ok);
+}
+
 async function runIntegrationAction(id        , action     ) {
   // Anything that removes something at the far end is confirmed, and named, before it happens.
   if (action.effect === 'destructive'
     && !confirm(`${action.title}\n\n${action.description}\n\nThis cannot be undone. Continue?`)) return;
+
+  if (action.name === 'probe' && await testsUnsaved(id))
+    return testPluginSettings(id, state.data?.Plugins?.[id] || {}, action.title);
 
   toast(`${action.title}…`, true);
   const r = await api(`/api/integrations/${encodeURIComponent(id)}/${encodeURIComponent(action.name)}`, { method: 'POST' });

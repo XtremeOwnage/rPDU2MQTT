@@ -201,6 +201,22 @@ public class KasaPluginTests
     }
 
     [Fact]
+    public async Task TestRunsOnUnsavedSettingsWithABlankId()
+    {
+        var running = new Config();
+        var plugin = new KasaPlugin((_, _) => new FakeStrip());
+        var probe = Core.Integrations.IntegrationActions.For(plugin).Single(a => a.Name == "probe");
+        var body = """{"settings":{"Enabled":false,"Devices":[{"Name":"Office Desk","Host":"kasa-office-desk.iot.example.com","Enabled":true}]}}""";
+
+        var result = await probe.Handler(new Core.Integrations.IntegrationActionContext(running, new Dictionary<string, string?>(), body), CancellationToken.None);
+
+        Assert.Contains("kasa-office-desk: HS300(US)", System.Text.Json.JsonSerializer.Serialize(result, new System.Text.Json.JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
+        Assert.Empty(running.Plugins);
+        Assert.Null(await plugin.PollAsync(running, CancellationToken.None));
+        Assert.Equal("10-0-0-5", KasaPlugin.Key(new KasaDevice { Host = "10.0.0.5" }));
+    }
+
+    [Fact]
     public void KlapHashesMatchPythonKasa()
     {
         var local = Enumerable.Range(0, 16).Select(i => (byte)i).ToArray();
