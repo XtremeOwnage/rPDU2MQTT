@@ -135,6 +135,7 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
         {
             Key = Key(d), Name = display, Label = display, State = "normal", Type = strip.Model,
             Entity_Name = name, Entity_DisplayName = display, Entity_Make = "TP-Link", Entity_Model = strip.Model,
+            Upstream = Blank(d.Upstream), Location = Blank(d.Location), Controllable = d.ActionsEnabled,
         };
         foreach (var o in strip.Outlets)
         {
@@ -173,6 +174,8 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
         "voltage" => "Voltage",
         _ => "Energy",
     };
+
+    private static string? Blank(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 
     private static string EntityName(string id) => id.Trim().Replace('-', '_').Replace('.', '_').FormatName();
 
@@ -251,6 +254,7 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
         var d = Active(s).FirstOrDefault(x => string.Equals(Key(x), deviceId, StringComparison.OrdinalIgnoreCase)
                                              || string.Equals(EntityName(Key(x)), deviceId, StringComparison.OrdinalIgnoreCase))
                 ?? throw new KasaException($"No enabled Kasa device has the id '{deviceId}'.");
+        if (!d.ActionsEnabled) throw new KasaException($"Actions are off for '{Key(d)}'.");
         if (action is not ("on" or "off")) throw new KasaException($"Kasa outlets support on and off, not '{action}'.");
 
         var state = State(d);

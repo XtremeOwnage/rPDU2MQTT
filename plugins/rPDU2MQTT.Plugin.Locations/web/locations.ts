@@ -11,7 +11,7 @@ type LocLive = { places: LocPlace[]; nodes: LocNode[]; sensors?: LocSensor[]; un
 
 const LOC_STATE: Record<string, string> = { unmetered: 'Nothing metered here yet.', unknown: 'A reading is missing.' };
 const LOC_TEMP = 'temperature', LOC_HUM = 'percent';
-const LOC_VIA: Record<string, string> = { own: 'Node', rule: 'Rule', placement: 'Floor plan', circuit: 'Circuit' };
+const LOC_VIA: Record<string, string> = { own: 'Node', device: 'Device', rule: 'Rule', placement: 'Floor plan', circuit: 'Circuit' };
 const LOC_SYNC: [string, string, [string, string][], string][] = [
   ['Areas', 'Rooms → areas', [['create', 'Create and update'], ['update', 'Update linked only'], ['off', 'Off']], 'create'],
   ['Floors', 'Floors → floors', [['create', 'Create and update'], ['update', 'Update linked only'], ['off', 'Off']], 'off'],

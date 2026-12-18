@@ -6,7 +6,7 @@ import { expectRestart } from './realtime.js';
 import { registerField, clearFieldRegistry, refreshDirty, onDirty, changeCountFor } from './dirty.js';
 import { renderOverrides, previewOverridePaths } from './overrides.js';
 import { tagInput } from './tags.js';
-import { testMqtt, testPdu, testEmonCms, provisionEmonCmsFeeds, deleteEmonCmsFeeds, cleanupEmonCmsInputs, cleanupEmonCmsFeeds, showEmonCmsPlan, rediscoverHa, clearHa, testModbus, testHistory, integrationActionBar, testsUnsaved, testPluginSettings } from './actions.js';
+import { testMqtt, testPdu, testEmonCms, provisionEmonCmsFeeds, deleteEmonCmsFeeds, cleanupEmonCmsInputs, cleanupEmonCmsFeeds, showEmonCmsPlan, rediscoverHa, clearHa, testModbus, testHistory, integrationActionBar, testsUnsaved, testPluginSettings, suppliesDevices } from './actions.js';
 import { addPathsSection } from './sections/paths.js';
 import { addDiagnosticsSection } from './sections/diagnostics.js';
 import { addControlSection } from './sections/control.js';
@@ -80,7 +80,14 @@ function scalarInput(node: any, obj: any): any {
     el = document.createElement('input'); el.type = 'number'; if (node.type === 'double') el.step = 'any';
     if (node.min != null) el.min = node.min; if (node.max != null) el.max = node.max;
     if (obj[node.key] != null) el.value = obj[node.key];
-    el.onchange = () => { obj[node.key] = el.value === '' ? null : Number(el.value); touched(); };
+    else if (node.default != null) el.value = node.default;
+    el.onchange = () => {
+      const n = Number(el.value);
+      const bad = el.value !== '' && (!Number.isFinite(n) || (node.min != null && n < node.min) || (node.max != null && n > node.max));
+      el.setCustomValidity(bad ? `Between ${node.min ?? '…'} and ${node.max ?? '…'}.` : '');
+      if (bad) { el.reportValidity(); return; }
+      obj[node.key] = el.value === '' ? null : n; touched();
+    };
   } else {
     el = document.createElement('input'); el.type = node.type === 'password' ? 'password' : 'text';
     if (obj[node.key] != null) el.value = obj[node.key];
@@ -696,6 +703,14 @@ function renderConfigSection(node: any, nav: any, sections: any) {
     }
     else renderNode(node, state.data, sec, []);
     if (node.isPlugin) integrationActionBar(node.key).then(bar => { if (bar) sec.appendChild(bar); });
+    if (node.isPlugin) suppliesDevices(node.key).then(yes => {
+      if (!yes) return;
+      const tags = renderPduTags(node.key);
+      sec.appendChild(tags.el);
+      const open = link.onclick;
+      link.onclick = (ev: any) => { open?.call(link, ev); tags.load(); };
+      if (sec.classList.contains('active')) tags.load();
+    });
     if (node.key === 'HomeAssistant') addDiscoveryCleanup(sec);
     if (node.key === 'History') wireHistoryProvider(sec);
     if (node.key === 'Gui') wireGuiAuth(sec);

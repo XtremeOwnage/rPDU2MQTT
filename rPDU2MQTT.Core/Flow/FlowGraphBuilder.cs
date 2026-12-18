@@ -209,6 +209,13 @@ public static class FlowGraphBuilder
         foreach (var (child, parent) in flow.Parents)
             if (!string.IsNullOrEmpty(child) && !string.IsNullOrEmpty(parent) && label.ContainsKey(child) && label.ContainsKey(parent))
                 if (AddEdgeSafe(parent, child)) wiredEdges.Add(EdgeKey(parent, child));
+        foreach (var device in data.Devices)
+        {
+            var pduId = FlowNodeId.ForPdu(device.Entity_Name);
+            var up = device.Upstream?.Trim();
+            if (!string.IsNullOrEmpty(up) && !explicitlyFed.Contains(pduId) && label.ContainsKey(up) && label.ContainsKey(pduId))
+                if (AddEdgeSafe(up, pduId)) wiredEdges.Add(EdgeKey(up, pduId));
+        }
         bool Wired(string from, string to) => wiredEdges.Contains(EdgeKey(from, to));
 
         // Each mapped breaker is a tier between its panel and its channels (#458).

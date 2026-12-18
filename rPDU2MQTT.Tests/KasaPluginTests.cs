@@ -46,14 +46,14 @@ public class KasaPluginTests
         public void Dispose() { }
     }
 
-    private static Config Cfg(string protocol = "Auto") => new()
+    private static Config Cfg(string protocol = "Auto", bool actions = true) => new()
     {
         Plugins = new Dictionary<string, object?>
         {
             ["kasa"] = new Dictionary<string, object?>
             {
                 ["Enabled"] = true,
-                ["Devices"] = new List<object?> { new Dictionary<string, object?> { ["Id"] = "rack-strip", ["Host"] = "10.0.0.5", ["Protocol"] = protocol } },
+                ["Devices"] = new List<object?> { new Dictionary<string, object?> { ["Id"] = "rack-strip", ["Host"] = "10.0.0.5", ["Protocol"] = protocol, ["ActionsEnabled"] = actions } },
             },
         },
     };
@@ -183,6 +183,41 @@ public class KasaPluginTests
         Assert.Equal("off", await plugin.ControlOutletAsync(Cfg(), "rack_strip", 0, "off", CancellationToken.None));
         Assert.False(strip.Relays[0]);
         Assert.False(plugin.Supports("reboot"));
+    }
+
+    [Fact]
+    public async Task MonitorOnlyRefusesControl()
+    {
+        var strip = new FakeStrip();
+        var plugin = new KasaPlugin((_, _) => strip);
+
+        var ex = await Assert.ThrowsAsync<KasaException>(() => plugin.ControlOutletAsync(Cfg(actions: false), "rack-strip", 1, "on", CancellationToken.None));
+        Assert.Contains("Actions are off", ex.Message);
+        Assert.False(strip.Relays[1]);
+        Assert.False((await plugin.PollAsync(Cfg(actions: false), CancellationToken.None))!.Devices[0].Controllable);
+    }
+
+    [Fact]
+    public void UpstreamAndLocationPlaceTheStrip()
+    {
+        var device = new KasaDevice { Id = "rack-strip", Host = "10.0.0.5", Upstream = "outlet:pdu_1:3", Location = "office" };
+        var data = new Models.PDU.PduData();
+        data.Devices.Add(KasaPlugin.ToDevice(device, KasaWire.ParseSysInfo(SysInfo), [new(10, 0.1, 120, 1), new(5, 0.05, 120, 1), new(1, 0.01, 120, 1)]));
+        var pdu = new Models.PDU.Device { Key = "pdu_1", Entity_Name = "pdu_1", Entity_DisplayName = "PDU 1" };
+        pdu.Outlets.Add(new Models.PDU.Outlet { Key = 3, Entity_Name = "outlet_4", Entity_DisplayName = "Outlet 4",
+            Measurements = [new Models.PDU.Measurement { Type = "realPower", Units = "W", Value = "20" }] });
+        data.Devices.Add(pdu);
+        var flow = new Models.Config.EnergyFlowConfig();
+
+        var topology = Core.Flow.FlowTopology.For(data, flow);
+        Assert.Contains("outlet:pdu_1:3", topology.Feeders("pdu:rack_strip"));
+        Assert.Equal("office", topology.Location("pdu:rack_strip"));
+
+        var graph = Core.Flow.FlowGraphBuilder.Build(data, flow, Core.Flow.FlowGraphBuilder.DefaultMetric, null);
+        Assert.Contains(graph.Links, l => l.Source == "outlet:pdu_1:3" && l.Target == "pdu:rack_strip");
+
+        flow.Links.Add(new Models.Config.EnergyFlowLink { From = "elsewhere", To = "pdu:rack_strip" });
+        Assert.DoesNotContain("outlet:pdu_1:3", Core.Flow.FlowTopology.For(data, flow).Feeders("pdu:rack_strip"));
     }
 
     [Fact]

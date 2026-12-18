@@ -109,8 +109,33 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
     private const string NoPdu = "No PDU instance configured.";
 
     /// <summary>Current data for an instance from the snapshot cache, else a direct poll.</summary>
-    private async Task<Models.PDU.PduData> ResolveData(string id, Core.Integrations.IPduInstance? pdu, CancellationToken ct) =>
-        snapshots.Get(id)?.Data ?? (pdu is null ? new Models.PDU.PduData() : await pdu.ReadAsync(ct));
+    private async Task<Models.PDU.PduData> ResolveData(string id, Core.Integrations.IPduInstance? pdu, CancellationToken ct, bool plugins = true)
+    {
+        var own = snapshots.Get(id)?.Data ?? (pdu is null ? new Models.PDU.PduData() : await pdu.ReadAsync(ct));
+        if (!plugins || !string.Equals(id, ResolveInstanceId(null), StringComparison.OrdinalIgnoreCase)) return own;
+        var extra = PluginDevices().Select(x => x.Device).ToList();
+        if (extra.Count == 0) return own;
+        var merged = new Models.PDU.PduData { Groups = own.Groups, PDUs = own.PDUs };
+        merged.Devices.AddRange(own.Devices);
+        merged.Devices.AddRange(extra);
+        return merged;
+    }
+
+    /// <summary>Devices reported by plugins, with the instance that reported each.</summary>
+    private IEnumerable<(string InstanceId, Models.PDU.Device Device)> PluginDevices() =>
+        snapshots.All
+            .Where(s => s.Data.PDUs.Length == 0 && !registry.All.ContainsKey(s.InstanceId))
+            .OrderBy(s => s.InstanceId, StringComparer.OrdinalIgnoreCase)
+            .SelectMany(s => s.Data.Devices.Select(d => (s.InstanceId, d)));
+
+    /// <summary>The outlet actions a plugin device accepts: none when it is monitor only.</summary>
+    private string[] PluginActions(string instanceId, Models.PDU.Device device)
+    {
+        if (!device.Controllable) return [];
+        var control = (integrations?.All ?? []).FirstOrDefault(i => i is Core.Integrations.IDeviceSourcePlugin d
+            && string.Equals(d.InstanceId, instanceId, StringComparison.OrdinalIgnoreCase)) as Core.Integrations.IDeviceControlPlugin;
+        return control is null ? [] : new[] { "on", "off", "reboot" }.Where(control.Supports).ToArray();
+    }
 
     /// <summary>The instance id a request targets, else the primary's.</summary>
     private string ResolveInstanceId(string? requested) =>
@@ -2093,6 +2118,41 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
             }
         });
 
+        // The device and outlet nodes one source reports, for its tags table: ?source=<plugin id>, else the PDUs.
+        app.MapGet("/api/tag-nodes", (HttpContext ctx) =>
+        {
+            var source = ctx.Request.Query["source"].ToString();
+            var plugin = string.IsNullOrEmpty(source) ? null : (integrations?.All ?? []).FirstOrDefault(i => string.Equals(i.Id, source, StringComparison.OrdinalIgnoreCase)) as Core.Integrations.IDeviceSourcePlugin;
+            var devices = string.IsNullOrEmpty(source)
+                ? snapshots.All.Where(x => registry.All.ContainsKey(x.InstanceId)).SelectMany(x => x.Data.Devices)
+                : plugin is not null && snapshots.Get(plugin.InstanceId) is { } snap ? snap.Data.Devices : [];
+            var list = devices.OrderBy(d => d.Entity_Name, StringComparer.OrdinalIgnoreCase).Select(d => new
+            {
+                id = Core.Flow.FlowNodeId.ForPdu(d.Entity_Name),
+                label = d.Entity_DisplayName,
+                outlets = d.Outlets.OrderBy(o => o.Key).Select(o => new { id = Core.Flow.FlowNodeId.ForOutlet(d.Entity_Name, o.Key), label = o.Entity_DisplayName }).ToArray(),
+            }).ToArray();
+            return Results.Json(new { ok = true, devices = list }, ConfigSchema.Json);
+        });
+
+        // Every flow node as [id, label], for a picker.
+        app.MapGet("/api/flow/node-choices", async (HttpContext ctx) =>
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted);
+            cts.CancelAfter(TimeSpan.FromSeconds(20));
+            try
+            {
+                var (id, pdu, _) = ResolveInstance(null);
+                var data = await ResolveData(id, pdu, cts.Token);
+                var graph = FlowGraphBuilder.Build(data, config.EnergyFlow, FlowGraphBuilder.DefaultMetric, live);
+                var choices = graph.Nodes.Where(n => !n.Synthetic)
+                    .OrderBy(n => n.Label, StringComparer.OrdinalIgnoreCase)
+                    .Select(n => new[] { n.Id, n.Label == n.Id ? n.Id : $"{n.Label} ({n.Id})" }).ToArray();
+                return Results.Json(choices, ConfigSchema.Json);
+            }
+            catch { return Results.Json(Array.Empty<string[]>(), ConfigSchema.Json); }
+        });
+
         // Energy-flow graph for the Flow tab.
         app.MapGet("/api/flow", async (HttpContext ctx) =>
         {
@@ -2233,9 +2293,24 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
             try
             {
                 var (id, pdu, instanceCfg) = ResolveInstance(ctx.Request.Query["instance"]);
-                if (pdu is null) return Results.Json(new { ok = false, message = NoPdu }, ConfigSchema.Json);
-                var data = await ResolveData(id, pdu, cts.Token);
-                var outlets = data.Devices.SelectMany(d => d.Outlets.OrderBy(o => o.Key).Select(o => new
+                var primary = string.Equals(id, ResolveInstanceId(null), StringComparison.OrdinalIgnoreCase);
+                var pluginOutlets = (primary ? PluginDevices() : []).SelectMany(x => x.Device.Outlets.OrderBy(o => o.Key).Select(o => new
+                {
+                    deviceId = x.Device.Key,
+                    device = x.Device.Entity_DisplayName,
+                    index = o.Key,
+                    number = o.Key + 1,
+                    name = o.Entity_DisplayName,
+                    state = o.State,
+                    plugin = true,
+                    actions = PluginActions(x.InstanceId, x.Device),
+                })).ToList<object>();
+                if (pdu is null)
+                    return pluginOutlets.Count == 0
+                        ? Results.Json(new { ok = false, message = NoPdu }, ConfigSchema.Json)
+                        : Results.Json(new { ok = true, actionsEnabled = false, outlets = pluginOutlets, groups = Array.Empty<object>(), devices = Array.Empty<object>() }, ConfigSchema.Json);
+                var data = await ResolveData(id, pdu, cts.Token, plugins: false);
+                var outlets = data.Devices.SelectMany(d => d.Outlets.OrderBy(o => o.Key).Select(o => (object)new
                 {
                     deviceId = d.Key,
                     device = d.Entity_DisplayName,
@@ -2249,7 +2324,9 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                     offDelay = pdu.ResolveOutletConfig(d.Key, o.Key, "offDelay", o.OffDelay.ToString()),
                     rebootDelay = pdu.ResolveOutletConfig(d.Key, o.Key, "rebootDelay", o.RebootDelay.ToString()),
                     poaAction = pdu.ResolveOutletConfig(d.Key, o.Key, "poaAction", o.PoaAction ?? ""),
-                })).ToList();
+                    plugin = false,
+                    actions = instanceCfg.ActionsEnabled ? new[] { "on", "off", "reboot", "resetstats" } : [],
+                })).Concat(pluginOutlets).ToList();
                 // Member-outlet lookup (deviceId, index) for per-member state.
                 var outletByKey = data.Devices
                     .SelectMany(d => d.Outlets.Select(o => (dev: d, outlet: o)))
@@ -2334,6 +2411,24 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
             catch { req = null; }
             if (req is null || string.IsNullOrWhiteSpace(req.DeviceId))
                 return Results.BadRequest(new { ok = false, message = "deviceId, index and action are required." });
+
+            var pluginDevice = PluginDevices().FirstOrDefault(x => string.Equals(x.Device.Key, req.DeviceId, StringComparison.OrdinalIgnoreCase));
+            if (pluginDevice.Device is { } owned)
+            {
+                var act = (req.Action ?? string.Empty).Trim().ToLowerInvariant();
+                if (!PluginActions(pluginDevice.InstanceId, owned).Contains(act))
+                    return Results.Json(new { ok = false, message = owned.Controllable ? $"{owned.Entity_DisplayName} does not support '{act}'." : $"Actions are off for {owned.Entity_DisplayName}." }, statusCode: 409);
+                if (outletControl is null)
+                    return Results.Json(new { ok = false, message = "Outlet control is not available." }, statusCode: 409);
+                using var pcts = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted);
+                pcts.CancelAfter(TimeSpan.FromSeconds(20));
+                try
+                {
+                    var wrote = await outletControl.Control(owned.Key, req.Index, act, pcts.Token);
+                    return Results.Json(new { ok = wrote.Ok, message = wrote.Ok ? $"Outlet {req.Index + 1} → {act}." : wrote.Message }, ConfigSchema.Json);
+                }
+                catch (Exception ex) { return Results.Json(new { ok = false, message = $"Control failed: {ex.Message}" }, ConfigSchema.Json); }
+            }
 
             var (_, pdu, instanceCfg) = ResolveInstance(req.Instance);
             if (pdu is null)

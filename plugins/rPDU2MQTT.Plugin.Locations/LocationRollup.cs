@@ -39,7 +39,7 @@ public static class LocationRollup
         string? Of(string id, HashSet<string> visiting)
         {
             if (placed.TryGetValue(id, out var known)) return known;
-            if (index.LocationOf(id) is { } own) return placed[id] = own;
+            if (index.LocationOf(id, topology) is { } own) return placed[id] = own;
             if (!visiting.Add(id)) return null;
             var from = topology.Feeders(id).Select(f => Of(f, visiting)).Distinct(Ids).ToList();
             visiting.Remove(id);

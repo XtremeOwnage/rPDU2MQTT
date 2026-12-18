@@ -4971,12 +4971,15 @@ function addControlSection(nav     , sections     ) {
       const tdDev = document.createElement('td'); tdDev.textContent = o.device; tr.appendChild(tdDev);
       const tdName = document.createElement('td');
       tdName.appendChild(document.createTextNode('#' + o.number + ' — ' + (o.name || '')));
-      // Current write-action config, so changes made via HA are visible here.
-      const cfg = document.createElement('div'); cfg.className = 'ld-count';
-      cfg.textContent = 'delays: on ' + o.onDelay + 's / off ' + o.offDelay + 's / reboot ' + o.rebootDelay + 's · power-on: ' + (o.poaAction || '?');
-      tdName.appendChild(cfg); tr.appendChild(tdName);
-      // Editable PDU label.
+      if (!o.plugin) {
+        const cfg = document.createElement('div'); cfg.className = 'ld-count';
+        cfg.textContent = 'delays: on ' + o.onDelay + 's / off ' + o.offDelay + 's / reboot ' + o.rebootDelay + 's · power-on: ' + (o.poaAction || '?');
+        tdName.appendChild(cfg);
+      }
+      tr.appendChild(tdName);
       const tdLabel = document.createElement('td');
+      if (o.plugin) { tdLabel.textContent = '—'; tdLabel.style.color = 'var(--muted)'; tr.appendChild(tdLabel); }
+      else {
       const lin = document.createElement('input'); lin.type = 'text'; lin.value = o.label || ''; lin.style.width = '150px'; lin.disabled = !enabled;
       const setBtn = btn('Set'); setBtn.disabled = !enabled; setBtn.style.marginLeft = '6px';
       setBtn.onclick = () => setLabel(o, lin.value);
@@ -4988,13 +4991,17 @@ function addControlSection(nav     , sections     ) {
         tdLabel.appendChild(resetBtn);
       }
       tr.appendChild(tdLabel);
+      }
       const tdState = document.createElement('td');
       const dot = document.createElement('span'); dot.className = 'dot ' + (o.state === 'on' ? 'good' : 'bad'); tdState.appendChild(dot);
       tdState.appendChild(document.createTextNode(o.state || '?')); tr.appendChild(tdState);
       const tdAct = document.createElement('td');
-      [['On', 'on'], ['Off', 'off'], ['Reboot', 'reboot'], ['Reset Stats', 'resetstats']].forEach(([lab, a]) => {
-        const b = btn(lab, a === 'off' ? 'danger' : ''); b.disabled = !enabled; b.style.marginRight = '6px'; b.onclick = () => act(o, a); tdAct.appendChild(b);
+      const allowed           = o.actions || (enabled ? ['on', 'off', 'reboot', 'resetstats'] : []);
+      const offered = o.plugin ? [['On', 'on'], ['Off', 'off'], ['Reboot', 'reboot']].filter(([, a]) => allowed.includes(a)) : [['On', 'on'], ['Off', 'off'], ['Reboot', 'reboot'], ['Reset Stats', 'resetstats']];
+      offered.forEach(([lab, a]) => {
+        const b = btn(lab, a === 'off' ? 'danger' : ''); b.disabled = !allowed.includes(a); b.style.marginRight = '6px'; b.onclick = () => act(o, a); tdAct.appendChild(b);
       });
+      if (o.plugin && !offered.length) { tdAct.textContent = 'Monitor only'; tdAct.style.color = 'var(--muted)'; }
       tr.appendChild(tdAct); tb.appendChild(tr);
     });
     t.appendChild(tb); tableWrap.innerHTML = ''; tableWrap.appendChild(t);
@@ -5003,7 +5010,7 @@ function addControlSection(nav     , sections     ) {
     const r = await api(withInstance('/api/control/outlets', instSel));
     if (!r.body.ok) { tableWrap.innerHTML = '<div class="desc" style="color:var(--bad)">' + (r.body.message || 'Could not load outlets.') + '</div>'; return; }
     rows = r.body.outlets || []; groups = r.body.groups || []; devices = r.body.devices || []; enabled = !!r.body.actionsEnabled;
-    warn.style.display = enabled ? 'none' : 'block'; drawGroups(); drawDevices(); draw();
+    warn.style.display = enabled || !rows.some(o => !o.plugin) ? 'none' : 'block'; drawGroups(); drawDevices(); draw();
   };
   refresh.onclick = load; filter.oninput = draw;
   link.onclick = () => { activate(link, sec); load(); };
@@ -14203,46 +14210,56 @@ function ruleTags(match        ) {
   });
 }
 
-/// The tags panel for the PDU page, and the load that reads the discovered PDUs and outlets into it.
-function renderPduTags()                                                 {
+/// The tags panel for a device source: the PDUs when `source` is blank, else that plugin's devices.
+function renderPduTags(source = '')                                                 {
   const box = el('div', { class: 'pdu-tags', style: { margin: '18px 0' } });
-  let graph      = null;
+  let devices               = null;
+
+  const row = (name        , id        , indent = false) => el('tr', {},
+    el('td', { text: name, style: indent ? { paddingLeft: '22px' } : {} }), el('td', { class: 'desc', text: id }), el('td', {}, ruleTags(id)));
 
   const draw = () => {
     box.innerHTML = '';
     box.appendChild(el('h3', { text: 'Tags', style: { margin: '4px 0', fontSize: '15px' } }));
-    box.appendChild(el('div', { class: 'desc', text:
-      'Tags for what the PDUs report. Every PDU and every outlet can carry default tags, and each one its own '
-      + 'on top of them. Patterns covering part of a PDU are on the Nodes page, and every tag is listed on the '
-      + 'Tags page. Circuits are not nodes in the energy flow, so they cannot carry tags yet.' }));
+    box.appendChild(el('div', { class: 'desc', text: source
+      ? 'Tags for each device, the default for its outlets, and each outlet\'s own.'
+      : 'Tags for what the PDUs report. Every PDU and every outlet can carry default tags, and each one its own '
+        + 'on top of them. Patterns covering part of a PDU are on the Nodes page, and every tag is listed on the '
+        + 'Tags page. Circuits are not nodes in the energy flow, so they cannot carry tags yet.' }));
 
-    const defaults = el('table', { class: 'ld' });
-    defaults.appendChild(el('thead', {}, el('tr', {}, el('th', { text: 'Applies to' }), el('th', { text: 'Default tags' }))));
-    const dbody = el('tbody');
-    ([['All PDUs', 'pdu:*'], ['All outlets', 'outlet:*']]                      ).forEach(([name, match]) =>
-      dbody.appendChild(el('tr', {}, el('td', { text: name }), el('td', {}, ruleTags(match)))));
-    defaults.appendChild(dbody);
-    box.appendChild(defaults);
+    if (!source) {
+      const defaults = el('table', { class: 'ld' });
+      defaults.appendChild(el('thead', {}, el('tr', {}, el('th', { text: 'Applies to' }), el('th', { text: 'Default tags' }))));
+      const dbody = el('tbody');
+      ([['All PDUs', 'pdu:*'], ['All outlets', 'outlet:*']]                      ).forEach(([name, match]) =>
+        dbody.appendChild(el('tr', {}, el('td', { text: name }), el('td', {}, ruleTags(match)))));
+      defaults.appendChild(dbody);
+      box.appendChild(defaults);
+    }
 
-    const derived = (graph?.nodes || [])
-      .filter((n     ) => /^(pdu|outlet):/.test(String(n.id || '')))
-      .sort((a     , b     ) => String(a.id).localeCompare(String(b.id), undefined, { numeric: true }));
-    if (!derived.length) {
+    if (!devices?.length) {
       box.appendChild(el('div', { class: 'desc', style: { marginTop: '8px' },
-        text: 'No PDU or outlet has been reported yet, so there is nothing to tag individually.' }));
+        text: source ? 'No device has been read yet.' : 'No PDU or outlet has been reported yet, so there is nothing to tag individually.' }));
       return;
     }
     const items = el('table', { class: 'ld', style: { marginTop: '10px' } });
-    items.appendChild(el('thead', {}, el('tr', {}, el('th', { text: 'PDU or outlet' }), el('th', { text: 'Id' }), el('th', { text: 'Its own tags' }))));
+    items.appendChild(el('thead', {}, el('tr', {}, el('th', { text: source ? 'Device or outlet' : 'PDU or outlet' }), el('th', { text: 'Id' }), el('th', { text: 'Its own tags' }))));
     const ibody = el('tbody');
-    derived.forEach((n     ) => ibody.appendChild(el('tr', {},
-      el('td', { text: n.label || n.id }), el('td', { class: 'desc', text: n.id }), el('td', {}, ruleTags(n.id)))));
+    devices.forEach((d     ) => {
+      ibody.appendChild(row(d.label || d.id, d.id));
+      const outlets        = d.outlets || [];
+      if (source && outlets.length > 1) ibody.appendChild(row('All its outlets', d.id.replace(/^pdu:/, 'outlet:') + ':*', true));
+      outlets.forEach((o     ) => ibody.appendChild(row(o.label || o.id, o.id, true)));
+    });
     items.appendChild(ibody);
     box.appendChild(items);
   };
 
   const load = async () => {
-    try { const r      = await api('/api/flow'); graph = r?.body?.ok ? r.body : null; } catch { graph = null; }
+    try {
+      const r      = await api('/api/tag-nodes' + (source ? `?source=${encodeURIComponent(source)}` : ''));
+      devices = r?.body?.ok ? r.body.devices : null;
+    } catch { devices = null; }
     draw();
   };
 
@@ -14358,7 +14375,14 @@ function scalarInput(node     , obj     )      {
     el = document.createElement('input'); el.type = 'number'; if (node.type === 'double') el.step = 'any';
     if (node.min != null) el.min = node.min; if (node.max != null) el.max = node.max;
     if (obj[node.key] != null) el.value = obj[node.key];
-    el.onchange = () => { obj[node.key] = el.value === '' ? null : Number(el.value); touched(); };
+    else if (node.default != null) el.value = node.default;
+    el.onchange = () => {
+      const n = Number(el.value);
+      const bad = el.value !== '' && (!Number.isFinite(n) || (node.min != null && n < node.min) || (node.max != null && n > node.max));
+      el.setCustomValidity(bad ? `Between ${node.min ?? '…'} and ${node.max ?? '…'}.` : '');
+      if (bad) { el.reportValidity(); return; }
+      obj[node.key] = el.value === '' ? null : n; touched();
+    };
   } else {
     el = document.createElement('input'); el.type = node.type === 'password' ? 'password' : 'text';
     if (obj[node.key] != null) el.value = obj[node.key];
@@ -14972,6 +14996,14 @@ function renderConfigSection(node     , nav     , sections     ) {
     }
     else renderNode(node, state.data, sec, []);
     if (node.isPlugin) integrationActionBar(node.key).then(bar => { if (bar) sec.appendChild(bar); });
+    if (node.isPlugin) suppliesDevices(node.key).then(yes => {
+      if (!yes) return;
+      const tags = renderPduTags(node.key);
+      sec.appendChild(tags.el);
+      const open = link.onclick;
+      link.onclick = (ev     ) => { open?.call(link, ev); tags.load(); };
+      if (sec.classList.contains('active')) tags.load();
+    });
     if (node.key === 'HomeAssistant') addDiscoveryCleanup(sec);
     if (node.key === 'History') wireHistoryProvider(sec);
     if (node.key === 'Gui') wireGuiAuth(sec);
@@ -15486,6 +15518,11 @@ function integrationList()                 {
 /// Whether this plugin's Test runs on the unsaved form.
 async function testsUnsaved(id        )                   {
   return (await integrationList()).some((i     ) => i.id === id && (i.capabilities || []).includes('tests-unsaved'));
+}
+
+/// Whether this plugin reports devices of its own.
+async function suppliesDevices(id        )                   {
+  return id !== 'vertiv' && (await integrationList()).some((i     ) => i.id === id && (i.capabilities || []).includes('device'));
 }
 
 /// Test a plugin against the given (unsaved) settings section.

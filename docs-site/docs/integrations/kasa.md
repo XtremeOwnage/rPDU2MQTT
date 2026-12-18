@@ -28,12 +28,21 @@ The plugin is off by default and does not load until enabled.
 | Enabled | `Devices[].Enabled` | on |
 | Host | `Devices[].Host` | |
 | Protocol | `Devices[].Protocol`: `Auto`, `Legacy`, `Klap` | `Auto` |
-| Username | `Devices[].Username`: TP-Link account email | |
-| Password | `Devices[].Password` | |
+| Username | `Devices[].Username`: TP-Link account email; Auto or Klap only | |
+| Password | `Devices[].Password`; Auto or Klap only | |
+| Actions Enabled | `Devices[].ActionsEnabled`: off is monitor only | off |
+| Upstream | `Devices[].Upstream`: the flow node that feeds the device | |
+| Location | `Devices[].Location`: a Locations room, area, floor or site | |
 
 - **Test** reads each device's model, firmware, protocol and outlet count.
 - `Auto` tries the legacy protocol on TCP 9999, then KLAP on port 80.
 - KLAP (newer firmware, e.g. HS300 hardware 2.0) needs the TP-Link account the device is registered to.
+- **Upstream** links the device under that node in the energy flow; its outlets follow it.
+- **Location** puts the device and its outlets in that place, and sets their Home Assistant area for a room.
+
+## Tags
+
+The **Tags** table under the devices sets tags for each device, all of its outlets, and each outlet.
 
 ## Readings
 
@@ -49,6 +58,9 @@ Outlets are numbered from 0 in topics (`rPDU2MQTT/<id>/outlets/0/...`). A single
 
 ## Switching
 
+Needs **Actions Enabled** on the device.
+
+- **PDU Control** lists each outlet with On and Off.
 - Home Assistant gets an on/off switch per outlet.
 - MQTT: publish `on` or `off` to `rPDU2MQTT/<id>/outlets/<n>/set`.
 - Reboot, delays and power-on action are not supported.
@@ -62,7 +74,7 @@ Plugins:
   kasa:
     Enabled: true
     Devices:
-      - { Id: rack-strip, Host: 10.0.0.50 }
+      - { Id: rack-strip, Host: 10.0.0.50, ActionsEnabled: true, Upstream: "outlet:rack_pdu_1:3", Location: office }
       - { Id: freezer, Host: 10.0.0.51 }
       - { Id: office-strip, Host: 10.0.0.52, Protocol: Klap, Username: me@example.com, Password: secret }
 ```
