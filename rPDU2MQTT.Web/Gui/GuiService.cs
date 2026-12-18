@@ -830,7 +830,8 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                 // Config this process is running, before replacement.
                 var pageSettings = (integrations?.All ?? []).OfType<Core.Integrations.IGuiPageProvider>()
                     .SelectMany(p => p.PageSettings.Select(k => $"Plugins.{((Core.Integrations.IIntegration)p).Id}.{k}"));
-                var stranded = ConfigApply.NeedingRestart(config, parsed, pageSettings);
+                var livePlugins = (integrations?.All ?? []).Where(i => i is Core.Integrations.ILivePluginSettings).Select(i => i.Id).ToList();
+                var stranded = ConfigApply.NeedingRestart(config, parsed, pageSettings.Concat(livePlugins.Select(id => $"Plugins.{id}")));
 
                 await configSource.SaveAsync(parsed, ctx.RequestAborted);
                 Log.Information($"Configuration saved via GUI to {configSource.Describe}.");
@@ -848,6 +849,8 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                 config.Gui.KioskAuth = reloaded.Gui.KioskAuth;
                 foreach (var p in (integrations?.All ?? []).OfType<Core.Integrations.IGuiPageProvider>().Where(p => p.PageSettings.Count > 0))
                     ConfigApply.CopyPluginKeys(config, reloaded, ((Core.Integrations.IIntegration)p).Id, p.PageSettings);
+                if (livePlugins.Count > 0)
+                    config.Plugins = ConfigApply.WithPluginSections(config.Plugins, reloaded.Plugins, livePlugins);
 
                 var renamed = historyCopy?.RenameNodes(renames);
 

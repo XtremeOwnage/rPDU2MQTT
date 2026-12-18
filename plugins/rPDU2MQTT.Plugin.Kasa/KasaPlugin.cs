@@ -10,7 +10,7 @@ using rPDU2MQTT.Models.PDU;
 namespace rPDU2MQTT.Plugin.Kasa;
 
 /// <summary>TP-Link Kasa plugs and power strips as devices with switchable outlets, metered where the hardware has a meter.</summary>
-public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, IDeviceSourcePlugin, IDeviceControlPlugin, IStatusProvider
+public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginSettings, IDeviceSourcePlugin, IDeviceControlPlugin, IStatusProvider
 {
     private KasaSettings settings = new();
     private string settingsSeen = "";

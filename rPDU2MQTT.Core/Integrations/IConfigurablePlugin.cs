@@ -14,6 +14,9 @@ public interface IConfigurablePlugin
 }
 
 /// <summary>Binds <c>Config.Plugins</c> sections to each plugin's settings class.</summary>
+/// <summary>Rebinds from <c>Plugins.{id}</c> on the running config, so a saved change applies without a restart.</summary>
+public interface ILivePluginSettings { }
+
 public static class PluginConfigBinder
 {
     private static readonly JsonSerializerOptions Options = new()

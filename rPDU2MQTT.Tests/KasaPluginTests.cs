@@ -186,6 +186,21 @@ public class KasaPluginTests
     }
 
     [Fact]
+    public async Task SavedSettingsApplyWithoutARestart()
+    {
+        var running = new Config();
+        var plugin = new KasaPlugin((_, _) => new FakeStrip());
+        Assert.Null(await plugin.PollAsync(running, CancellationToken.None));
+
+        var saved = Cfg();
+        Assert.Empty(Services.Gui.ConfigApply.NeedingRestart(running, saved, ["Plugins.kasa"]));
+        running.Plugins = Services.Gui.ConfigApply.WithPluginSections(running.Plugins, saved.Plugins, ["kasa"]);
+
+        Assert.Equal("rack-strip", Assert.Single((await plugin.PollAsync(running, CancellationToken.None))!.Devices).Key);
+        Assert.Equal((true, "rack-strip: HS300(US) 1.0.12 Build 220121 Rel.175814 · legacy · 3 outlets"), await plugin.ProbeAsync(running, CancellationToken.None));
+    }
+
+    [Fact]
     public void KlapHashesMatchPythonKasa()
     {
         var local = Enumerable.Range(0, 16).Select(i => (byte)i).ToArray();
