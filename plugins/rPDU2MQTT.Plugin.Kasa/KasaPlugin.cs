@@ -121,7 +121,7 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
-            state.Error = Describe(d, ex, s.TimeoutSeconds);
+            state.Error = Describe(d, ex, s.TimeoutSeconds, state);
             Log.Debug($"Kasa '{Key(d)}': {state.Error}");
             return null;
         }
@@ -237,9 +237,10 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
         return answer;
     }
 
-    private static string Describe(KasaDevice d, Exception ex, int timeoutSeconds) => ex switch
+    private static string Describe(KasaDevice d, Exception ex, int timeoutSeconds, StripState? state = null) => ex switch
     {
-        OperationCanceledException => $"{d.Host}: no answer within {timeoutSeconds}s",
+        OperationCanceledException => $"{d.Host}: no answer within {timeoutSeconds}s"
+            + (state?.Transport is KasaXorTransport { Stage.Length: > 0 } x ? $" ({x.Stage})" : ""),
         KasaException k => $"{d.Host}: {k.Message}",
         _ => $"{d.Host}: {ex.Message}",
     };
@@ -316,7 +317,7 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
                 state.Error = null;
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-            catch (Exception ex) { state.Error = Describe(d, ex, s.TimeoutSeconds); ok = false; }
+            catch (Exception ex) { state.Error = Describe(d, ex, s.TimeoutSeconds, state); ok = false; }
             finally { state.Transport?.Dispose(); }
             lines.Add(Line(d, state));
         }

@@ -13,28 +13,74 @@ public interface IKasaTransport : IDisposable
     Task<string> SendAsync(string json, CancellationToken ct);
 }
 
-/// <summary>Legacy protocol: XOR over TCP 9999, one connection per request.</summary>
+/// <summary>Legacy protocol: XOR over TCP 9999, one connection kept open and reopened after a failure.</summary>
 public sealed class KasaXorTransport(string host, int port = 9999) : IKasaTransport
 {
+    private readonly SemaphoreSlim gate = new(1, 1);
+    private TcpClient? client;
+
     public string Name => "legacy";
+
+    /// <summary>What the last request was doing when it stopped.</summary>
+    public string Stage { get; private set; } = "";
 
     public async Task<string> SendAsync(string json, CancellationToken ct)
     {
-        using var client = new TcpClient { NoDelay = true };
-        await client.ConnectAsync(host, port, ct);
-        var stream = client.GetStream();
-        await stream.WriteAsync(KasaWire.Encrypt(json), ct);
-
-        var header = new byte[4];
-        await stream.ReadExactlyAsync(header, ct);
-        var length = BinaryPrimitives.ReadInt32BigEndian(header);
-        if (length is < 0 or > 1 << 20) throw new KasaException($"bad frame length {length}");
-        var body = new byte[length];
-        await stream.ReadExactlyAsync(body, ct);
-        return KasaWire.Decrypt(body);
+        await gate.WaitAsync(ct);
+        try
+        {
+            var reused = client is not null;
+            try { return await ExchangeAsync(json, reused, ct); }
+            catch (Exception ex) when (reused && (ex is IOException || ex is SocketException) && !ct.IsCancellationRequested)
+            {
+                return await ExchangeAsync(json, false, ct);
+            }
+        }
+        finally { gate.Release(); }
     }
 
-    public void Dispose() { }
+    private async Task<string> ExchangeAsync(string json, bool reused, CancellationToken ct)
+    {
+        var started = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            if (client is null)
+            {
+                Stage = "connecting";
+                var c = new TcpClient(AddressFamily.InterNetwork) { NoDelay = true };
+                try { await c.ConnectAsync(host, port, ct); }
+                catch { c.Dispose(); throw; }
+                client = c;
+            }
+            var stream = client.GetStream();
+            Stage = "sending";
+            await stream.WriteAsync(KasaWire.Encrypt(json), ct);
+
+            Stage = "waiting for the reply";
+            var header = new byte[4];
+            await stream.ReadExactlyAsync(header, ct);
+            var length = BinaryPrimitives.ReadInt32BigEndian(header);
+            if (length is < 0 or > 1 << 20) throw new KasaException($"bad frame length {length}");
+            Stage = $"reading {length} bytes";
+            var body = new byte[length];
+            await stream.ReadExactlyAsync(body, ct);
+            Stage = "";
+            return KasaWire.Decrypt(body);
+        }
+        catch
+        {
+            Stage = $"{Stage} after {started.ElapsedMilliseconds} ms{(reused ? " on a reused connection" : "")}";
+            client?.Dispose();
+            client = null;
+            throw;
+        }
+    }
+
+    public void Dispose()
+    {
+        client?.Dispose();
+        client = null;
+    }
 }
 
 /// <summary>KLAP: AES over HTTP port 80, after a two-step handshake keyed on the TP-Link account.</summary>
