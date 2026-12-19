@@ -1,5 +1,5 @@
-// Editing one node — name, kind, how it is valued, its live sources.
-import { api, btn, el, ensure, formatNum, toast } from '../helpers.js';
+// Editing one node
+import { api, btn, el, ensure, formatNum, formatMeasure, toast } from '../helpers.js';
 import { state } from '../state.js';
 import { noteRename, refreshDirty } from '../dirty.js';
 import { wouldLoop } from './flow.js';
@@ -19,11 +19,11 @@ import {
 
 let pickerSeq = 0;
 
-/// A modal panel over the page. Returns the body to fill; closes on the button, the backdrop, or Escape.
+/// A modal panel over the page.
 export function overlay(title: string, onClose?: () => void, opts: { footer?: any, className?: string, sub?: string } = {}): { body: any, close: () => void } {
   const back = el('div', { class: 'sheet-backdrop' });
   const panel = el('div', { class: 'sheet-panel' + (opts.className ? ' ' + opts.className : '') });
-  // Header and footer stay put while the body scrolls under them: Close and Save are always in reach.
+  // Header and footer stay put while the body scrolls under them
   const head = el('div', { class: 'sheet-head' });
   const titles = el('div', { class: 'sheet-titles' }, el('h4', { text: title }));
   if (opts.sub) titles.appendChild(el('code', { class: 'sheet-sub', text: opts.sub }));
@@ -60,7 +60,7 @@ async function fetchTopicDetail(topic: string): Promise<any | null> {
   return (r.body && r.body.ok) ? r.body : null;
 }
 
-/// Inline autocomplete for a topic input: a datalist kept in step with what you've typed.
+/// Inline autocomplete for a topic input
 function topicSuggester(input: any, onExactPick: () => void) {
   const list = el('datalist', { id: 'topics-' + (++pickerSeq) });
   input.setAttribute('list', list.id);
@@ -91,13 +91,13 @@ function jsonFieldSuggester(input: any, topicOf: () => string) {
   return list;
 }
 
-/// Fill in what the payload tells us about a freshly chosen topic — without overwriting deliberate choices.
+/// Fill in what the payload tells us about a freshly chosen topic
 async function applyTopicHint(src: any, topic: string, fieldIn: any, rerender: () => void) {
   const detail = await fetchTopicDetail(topic);
   if (!detail) return;
 
   const notes: string[] = [];
-  // Only infer where the user hasn't already decided: an untouched binding still reads 'realpower'.
+  // Only infer where the user hasn't already decided
   if (detail.metric && (!src.Metric || src.Metric === 'realpower') && detail.metric !== src.Metric) {
     src.Metric = detail.metric; src.Unit = undefined; notes.push(metricLabel(detail.metric));
   }
@@ -115,7 +115,7 @@ async function applyTopicHint(src: any, topic: string, fieldIn: any, rerender: (
   if (notes.length) rerender();
 }
 
-/// The topic browser: search what's on the broker, see each topic's last value, click to bind it.
+/// The topic browser
 function openTopicPicker(current: string, onPick: (topic: string) => void) {
   const { body, close } = overlay('Browse broker topics');
   body.appendChild(el('div', { class: 'desc', text: 'Live topics seen on the broker while this window is open. Nothing is indexed in the background — the subscription starts when you browse and stops when you stop.' }));
@@ -146,7 +146,7 @@ function openTopicPicker(current: string, onPick: (topic: string) => void) {
     const b = await fetchTopics(search.value.trim(), 100, filterIn.value.trim() || '#');
     tbody.innerHTML = '';
     if (b.granted === false) {
-      // The broker refused the subscription — say so plainly instead of a mysterious empty list.
+      // The broker refused the subscription
       status.style.color = 'var(--bad)';
       status.textContent = `The broker denied the subscription to “${b.filter || filterIn.value.trim()}”. Your MQTT account lacks read permission on it — grant it, or narrow the filter above to a prefix you can read (e.g. solar_assistant/#).`;
       return;
@@ -176,7 +176,6 @@ function openTopicPicker(current: string, onPick: (topic: string) => void) {
   const poll = setInterval(() => { if (!document.body.contains(tbl)) { clearInterval(poll); return; } load(); }, 5000);
 }
 
-/// Every feed on the EmonCMS server, fetched once per page and shared by every binding's picker.
 let emonFeeds: Promise<any[]> | null = null;
 function emonCmsFeeds(force = false): Promise<any[]> {
   if (force || !emonFeeds) {
@@ -237,7 +236,7 @@ function openEmonCmsPicker(current: string, onPick: (feed: any) => void) {
   search.oninput = () => emonCmsFeeds().then(draw);
 }
 
-/// The Source and Details cells for an EmonCMS binding: which feed, and what it currently reads.
+/// The Source and Details cells for an EmonCMS binding
 function emonCmsSourceEditor(src: any, onChange: () => void): [any, any] {
   const feedIn = el('input', { type: 'text', value: src.Feed || '', placeholder: 'feed name or id', style: { width: '220px' } }) as HTMLInputElement;
   feedIn.title = 'The feed to read: its name (e.g. 1_power), tag/name when the name is not unique, or its numeric id.';
@@ -246,7 +245,6 @@ function emonCmsSourceEditor(src: any, onChange: () => void): [any, any] {
   const browse = btn('Browse…');
   browse.title = 'List the feeds on the EmonCMS server and pick one.';
   browse.onclick = () => openEmonCmsPicker(feedIn.value.trim(), f => {
-    // Stored by name where the name identifies it, so the binding survives a re-provision that renumbers the feed.
     emonCmsFeeds().then(all => {
       const dupes = all.filter(o => o.name === f.name).length > 1;
       feedIn.value = dupes ? String(f.id) : f.name;
@@ -256,7 +254,6 @@ function emonCmsSourceEditor(src: any, onChange: () => void): [any, any] {
     });
   });
 
-  // What the named feed reads right now, so a wrong name is obvious here instead of as a blank node later.
   const detail = el('div', { class: 'desc', style: { margin: '0' }, text: '' });
   const redraw = () => {
     const wanted = (src.Feed || '').trim();
@@ -286,7 +283,7 @@ function emonCmsSourceEditor(src: any, onChange: () => void): [any, any] {
   return [el('td', {}, feedIn, ' ', browse), el('td', {}, detail)];
 }
 
-/// The Modbus explorer: read a block of registers off the device and pick the one that looks right.
+/// The Modbus explorer
 function openModbusExplorer(src: any, onPick: () => void) {
   const conns: any[] = (state.data?.Modbus?.Connections) || [];
   const conn = conns.find(c => c.Id === src.Connection);
@@ -442,11 +439,11 @@ export function field(labelText: string, control: HTMLElement, hint?: string) {
   return f;
 }
 
-// Per-node editor (#129): what the node is, where its readings come from, and how it is wired.
+// Per-node editor (#129)
 export function renderNodeEditor(node: any, links: any[], cand: Map<string, any>, rerender: (close?: boolean) => void) {
   const meta = kindMeta(node.Kind);
   const allowed = meta[2];
-  // No frame and no header of its own: this renders into a modal panel that already carries the node's name.
+  // No frame and no header of its own
   const box = el('div', { class: 'node-editor' });
   const section = (title: string, ...extra: any[]) => {
     const s = el('section', { class: 'ne-section' });
@@ -479,7 +476,7 @@ export function renderNodeEditor(node: any, links: any[], cand: Map<string, any>
   grid.appendChild(field('Counts toward', roleSel, 'Site total it is summed into.'));
 
   const modeSel = el('select');
-  // An untracked slice is asked for on its parent now; the mode stays listed only for a node already set to it.
+  // An untracked slice is asked for on its parent now
   NODE_MODES.filter(([v]) => v !== 'untracked' || node.Mode === 'untracked')
     .forEach(([v, label, desc]) => { const o = el('option', { value: v, text: label }); o.title = desc; modeSel.appendChild(o); });
   modeSel.value = node.Mode || 'auto';
@@ -490,7 +487,7 @@ export function renderNodeEditor(node: any, links: any[], cand: Map<string, any>
   };
   grid.appendChild(field('Mode', modeSel, 'Value with no measurement.'));
 
-  // The fixed value only makes sense for a static leaf — show it only in that mode.
+  // The fixed value only makes sense for a static leaf
   if ((node.Mode || 'auto') === 'static') {
     const valIn = el('input', { type: 'number', step: 'any', value: node.Value ?? '', placeholder: '—' });
     valIn.onchange = () => { const v = +valIn.value; node.Value = (valIn.value !== '' && !isNaN(v)) ? v : undefined; };
@@ -522,7 +519,6 @@ export function renderNodeEditor(node: any, links: any[], cand: Map<string, any>
   const sources: any[] = ensure(node, 'Sources', []);
   const addBind = btn('+ Add binding', 'primary');
   addBind.onclick = () => {
-    // Default to the first metric this kind offers that isn't bound yet, so a click rarely needs a re-pick.
     const used = new Set(sources.map((s: any) => s.Metric || 'realpower'));
     const metric = allowed.find((m: string) => !used.has(m)) || allowed[0];
     sources.push({ Type: 'mqtt', Metric: metric, Topic: '' });
@@ -539,7 +535,7 @@ export function renderNodeEditor(node: any, links: any[], cand: Map<string, any>
     : node.Kind === 'grid' ? { out: 'Import', in: 'Export', split: 'Split: + import / − export' }
     : { out: 'Out', in: 'In', split: 'Split: + out / − in' };
 
-  /// A small labelled control inside a binding card. `name` marks what it is, for the page checks.
+  /// A small labelled control inside a binding card.
   const slot = (label: string, name: string, ...controls: any[]) => {
     const s = el('div', { class: 'ne-slot' });
     s.dataset.field = name;
@@ -549,14 +545,12 @@ export function renderNodeEditor(node: any, links: any[], cand: Map<string, any>
   };
 
   const list = el('div', { class: 'ne-bindings' });
-  // Cells that a live probe fills in, keyed to their source so a refresh can update them in place.
   const liveCells: { src: any, cell: any }[] = [];
   sources.forEach((src: any) => {
     const card = el('div', { class: 'ne-binding' });
     const metric = src.Metric || 'realpower';
     const type = (src.Type || 'mqtt').toLowerCase();
 
-    // Head: what is measured, from what kind of source, and what it reads now.
     const head = el('div', { class: 'ne-bind-head' });
     const metricSel = el('select', { class: 'ne-metric', title: 'Metric' });
     const opts = allowed.includes(metric) ? allowed : [metric, ...allowed];
@@ -579,16 +573,14 @@ export function renderNodeEditor(node: any, links: any[], cand: Map<string, any>
       card.appendChild(el('div', { class: 'desc ne-note', text: 'Per-node only — not summed up the tree.',
         title: `${metricLabel(metric)} describes a condition at a point, so it is never added up the tree.` }));
 
-    // Body: where it reads from, then how the reading is taken.
     const bodyRow = el('div', { class: 'ne-bind-body' });
     if (type === 'derived') {
-      // Nothing to point at: the value comes from this node's other bindings.
+      // Nothing to point at
       const m = metric.toLowerCase();
       const rule = (state.derivations || []).find((d: any) => d.metric === m);
       const bound = (x: string) => sources.some((o: any) => o !== src
         && (o.Type || 'mqtt').toLowerCase() !== 'derived'
         && (o.Metric || 'realpower').toLowerCase() === x);
-      // An operand may itself be worked out, so "have I got it" is asked the same way the backend asks.
       const have = (x: string, seen: Set<string> = new Set()): boolean => {
         if (bound(x)) return true;
         if (seen.has(x)) return false;
@@ -596,7 +588,6 @@ export function renderNodeEditor(node: any, links: any[], cand: Map<string, any>
         const r = (state.derivations || []).find((d: any) => d.metric === x);
         return (r?.from || []).some((f: any) => have(f.a, seen) && have(f.b, seen));
       };
-      // Seeded with the metric being worked out, or it can be "reached" through a relation that needs itself.
       const reach = (x: string) => have(x, new Set([m]));
       const usable = (rule?.from || []).find((f: any) => reach(f.a) && reach(f.b));
       const what = el('div', { class: 'ne-derived' });
@@ -619,7 +610,7 @@ export function renderNodeEditor(node: any, links: any[], cand: Map<string, any>
       bodyRow.appendChild(slot('Calculated', 'source', what));
     }
     else if (type === 'emoncms' || sourceEditorFor(type) || (type !== 'mqtt' && type !== 'modbus')) {
-      // Editors shared with other pages hand back two cells: which feed or setting, and what it reads.
+      // Editors shared with other pages hand back two cells
       const make = type === 'emoncms' ? emonCmsSourceEditor : (sourceEditorFor(type) || genericSourceEditor);
       const [srcCell, detailCell] = make(src, () => refreshDirty());
       bodyRow.append(slot(type === 'emoncms' ? 'Feed' : 'Source', 'source', srcCell), slot('Details', 'details', detailCell));
@@ -644,11 +635,10 @@ export function renderNodeEditor(node: any, links: any[], cand: Map<string, any>
       MODBUS_WORDORDERS.forEach(t => woSel.appendChild(el('option', { value: t, text: t })));
       woSel.value = src.WordOrder || 'big';
       woSel.onchange = () => { src.WordOrder = woSel.value === 'big' ? undefined : woSel.value; };
-      // Word order only matters for 32-bit types; keep it enabled only then.
+      // Word order only matters for 32-bit types
       const is32 = () => ['uint32', 'int32', 'float32'].includes(dtSel.value);
       woSel.disabled = !is32();
       dtSel.onchange = () => { src.DataType = dtSel.value === 'uint16' ? undefined : dtSel.value; woSel.disabled = !is32(); };
-      // Rather than guessing a register from a PDF, read the device and pick the value that looks right.
       const explore = btn('Browse…');
       explore.title = 'Read a block of registers from the device and choose one.';
       explore.onclick = () => openModbusExplorer(src, rerender);
@@ -678,7 +668,7 @@ export function renderNodeEditor(node: any, links: any[], cand: Map<string, any>
     }
     card.appendChild(bodyRow);
 
-    // How the reading is taken: only the settings that mean something for this metric.
+    // How the reading is taken
     const opt = el('div');
     if (bidirectional && DIRECTIONAL_METRICS.includes(metric)) {
       const dirs = SIGNED_METRICS.includes(metric) ? ['out', 'in', 'split'] : ['out', 'in'];
@@ -698,7 +688,7 @@ export function renderNodeEditor(node: any, links: any[], cand: Map<string, any>
       accSel.onchange = () => { src.Accumulation = accSel.value === 'lifetime' ? undefined : accSel.value; refreshDirty(); };
       opt.appendChild(slot('Counter', 'counter', accSel));
     }
-    // Input unit → converted to the metric's canonical unit on ingest. Store only a non-canonical choice.
+    // Input unit → converted to the metric's canonical unit on ingest.
     const [, , canonical, units] = metricMeta(metric);
     if (units.length > 1) {
       const unitSel = el('select');
@@ -708,7 +698,7 @@ export function renderNodeEditor(node: any, links: any[], cand: Map<string, any>
       opt.appendChild(slot('Unit', 'unit', unitSel));
     }
     if (type !== 'derived') {
-      // Scale carries the magnitude; Invert carries the sign.
+      // Scale carries the magnitude
       const scaleIn = el('input', { type: 'number', step: 'any', value: Math.abs(src.Scale ?? 1), class: 'ne-narrow' });
       const setScale = (magnitude: number, invert: boolean) => {
         const v = (invert ? -1 : 1) * (isNaN(magnitude) || magnitude === 0 ? 1 : Math.abs(magnitude));
@@ -716,7 +706,7 @@ export function renderNodeEditor(node: any, links: any[], cand: Map<string, any>
       };
       scaleIn.onchange = () => setScale(+scaleIn.value, (src.Scale ?? 1) < 0);
       opt.appendChild(slot('Scale', 'scale', scaleIn));
-      // Sign only means anything where the value has a direction — power and current, not voltage/energy.
+      // Sign only means anything where the value has a direction
       if (SIGNED_METRICS.includes(metric)) {
         const inv = el('input', { type: 'checkbox' }) as HTMLInputElement;
         inv.checked = (src.Scale ?? 1) < 0;
@@ -726,7 +716,7 @@ export function renderNodeEditor(node: any, links: any[], cand: Map<string, any>
         opt.appendChild(s);
       }
     }
-    // On one line with the source where there is room; a phone wraps it under.
+    // On one line with the source where there is room
     [...opt.children].forEach((c: any) => bodyRow.appendChild(c));
     list.appendChild(card);
   });
@@ -739,9 +729,9 @@ export function renderNodeEditor(node: any, links: any[], cand: Map<string, any>
     const setCell = (cell: any, value: number | null, err?: string, metric?: string) => {
       cell.classList.remove('is-good', 'is-bad');
       if (value == null) { cell.textContent = err ? 'err' : '—'; if (err) cell.classList.add('is-bad'); cell.title = err || ('No live value yet. ' + LIVE_HINT); }
-      else { const cu = metricMeta(metric)[2]; cell.textContent = `${formatNum(value)} ${cu}`.trim(); cell.classList.add('is-good'); cell.title = LIVE_HINT; }
+      else { const cu = metricMeta(metric)[2]; cell.textContent = formatMeasure(value, cu); cell.classList.add('is-good'); cell.title = LIVE_HINT; }
     };
-    // A Modbus device is a shared serial resource — many gateways accept only one client at a time.
+    // A Modbus device is a shared serial resource
     const refresh = async (probe = false) => {
       let probeMsg = '';
       if (probe) {
@@ -792,7 +782,7 @@ export function renderNodeEditor(node: any, links: any[], cand: Map<string, any>
     refreshBtn.onclick = () => refresh(true);
     liveSlot.append(liveStatus, refreshBtn);
     refresh(false);
-    // Self-cleaning: once this editor is replaced/closed its box leaves the DOM and the poll stops.
+    // Self-cleaning
     const timer = setInterval(() => { if (!document.body.contains(box)) { clearInterval(timer); return; } refresh(false); }, 2000);
   }
 
@@ -821,7 +811,6 @@ export function renderNodeEditor(node: any, links: any[], cand: Map<string, any>
       chip.append(nm(other), x); chips.appendChild(chip);
     });
     if (!current.length) chips.appendChild(el('span', { class: 'ne-none', text: 'none' }));
-    // The picker lists every node in the hierarchy, which on a real install is hundreds of outlets.
     const options = [...cand.keys()].filter(id => id !== node.Id && !current.includes(id) && offer(id)).sort((a, b) => nm(a).localeCompare(nm(b)));
     const search = el('input', { type: 'search', placeholder: 'search…', class: 'ne-wire-search' }) as HTMLInputElement;
     const sel = el('select', { class: 'ne-wire-pick' }) as HTMLSelectElement;
@@ -849,9 +838,8 @@ export function renderNodeEditor(node: any, links: any[], cand: Map<string, any>
   wireSec.appendChild(wireRow('Fed by', links.filter(l => l.To === node.Id).map(l => l.From), o => addLink(o, node.Id), o => removeLink(o, node.Id),
     id => !feedsNothing((cand.get(id) || {}).kind)));
   wireSec.appendChild(wireRow('Feeds', links.filter(l => l.From === node.Id).map(l => l.To), o => addLink(node.Id, o), o => removeLink(node.Id, o)));
-  // A residual or untracked node is itself a remainder, with no reading of its own to be beyond.
   if (!feedsNothing(node.Kind) && node.Mode !== 'untracked' && node.Mode !== 'residual') {
-    // Explicit either way once touched: left blank, the bridge turns it on for panels, inverters and the grid.
+    // Explicit either way once touched
     const untrackedBox = el('input', { type: 'checkbox', checked: node.CreateUntracked ?? untrackedByDefault(node.Kind) }) as HTMLInputElement;
     untrackedBox.onchange = () => { node.CreateUntracked = untrackedBox.checked; };
     wireSec.appendChild(field('Create untracked', el('span', { class: 'ne-check' }, untrackedBox,
@@ -884,10 +872,10 @@ export function renderNodeEditor(node: any, links: any[], cand: Map<string, any>
   hiddenBox.onchange = () => { node.Hidden = hiddenBox.checked || undefined; };
   moreGrid.appendChild(field('Hidden', el('span', { class: 'ne-check' }, hiddenBox, el('span', { text: 'hide on the flow diagrams' }))));
 
-  // Where this node's EmonCMS feeds are filed; blank uses the EmonCMS page's tags.
+  // Where this node's EmonCMS feeds are filed
   const emonTag = el('input', { type: 'text', value: node.EmonCmsTag || '', placeholder: 'EmonCMS default' }) as HTMLInputElement;
   emonTag.onchange = () => { node.EmonCmsTag = emonTag.value.trim() || undefined; };
-  // Previewed with this node's own id, label and kind: the tag it will actually get.
+  // Previewed with this node's own id, label and kind
   const nodeVars = { node: node.Id, label: node.Label || node.Id, kind: node.Kind || 'node' };
   const emonTagField = field('EmonCMS tag', emonTag);
   emonTagField.appendChild(templateHelp(emonTag, ['node', 'label', 'kind'], { examples: nodeVars, whenBlank: 'EmonCMS page default' }));
@@ -919,7 +907,6 @@ export function renderNodeEditor(node: any, links: any[], cand: Map<string, any>
   return box;
 }
 
-/// Whether the filing section was left open, so a redraw after an edit inside it does not fold it away.
 let nodeEditorFilingOpen = false;
 /// Likewise for the plugin settings.
 let nodeEditorPluginsOpen = false;

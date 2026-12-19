@@ -1,5 +1,4 @@
-// Node Trends: each node's own series over the chosen window. A day the backend has nothing for is an empty
-// slot, counted and left out of the totals, and the totals say how many days they actually cover.
+// Node Trends
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { makeDom, query, pickRange } from './domstub.mjs';
@@ -9,8 +8,7 @@ const schema = JSON.parse(await readFile(new URL('./schema.fixture.json', import
   .filter(n => n.key !== '_README');
 const fail = (m) => { console.error('node trends check FAILED: ' + m); process.exit(1); };
 
-// Day-end readings of the energy counter: one before the window, then seven days. Nothing read at the end of
-// the third day, which empties the third and fourth, since each day is the rise from the reading before it.
+// Day-end readings of the energy counter
 const series = {
   ok: true, metric: 'energy', units: 'kWh', source: 'prometheus',
   days: ['2026-07-31', '2026-08-01', '2026-08-02', '2026-08-03', '2026-08-04', '2026-08-05', '2026-08-06', '2026-08-07'],
@@ -35,7 +33,7 @@ const power = {
   ],
 };
 
-// A whole day of five-minute samples — 288 of them, which is what "yesterday" returns.
+// A whole day of five-minute samples
 const dayStart = new Date(2026, 7, 19, 0, 0, 0);
 const wholeDay = {
   ok: true, metric: 'realpower', units: 'W', source: 'prometheus', stepSeconds: 300,
@@ -47,7 +45,7 @@ const wholeDay = {
   ],
 };
 
-// Ten outlets of the same kind: each needs its own colour, not the one its kind has.
+// Ten outlets of the same kind
 const outlets = {
   ok: true, metric: 'realpower', units: 'W', source: 'prometheus', stepSeconds: 300, at,
   series: Array.from({ length: 10 }, (_, i) => ({ node: `outlet:pdu:${i}`, label: `Outlet ${i + 1}`, kind: 'outlet', values: [100 * (i + 1), 100 * (i + 1), null, 100 * (i + 1)] })),
@@ -102,10 +100,10 @@ await new Promise(r => setTimeout(r, 300));
 
 const sec = query(getEl('sections'), '.section', true).find(s => s.classList.contains('active'));
 if (!sec) fail('clicking Node Trends activated no section');
-// Charts are found by position, so they are looked for among the charts: the timeline's own svg sits above them.
+// Charts are found by position, so they are looked for among the charts
 const chartsOf = (s) => query(s, '.trend-charts') || s;
 if (!asked.length) fail('the page charted nothing — no series was requested');
-// Thirty days of the energy counter: one more day-end is asked for, so the first day has a reading before it.
+// Thirty days of the energy counter
 if (!/days=31/.test(asked[0]) || !/metric=energy(&|$)/.test(asked[0])) fail(`the default range was not requested as the energy counter: ${asked[0]}`);
 // Across days, auto means one total per day, so no step is sent.
 if (/step=/.test(asked[0])) fail(`a per-day window was sampled instead of totalled: ${asked[0]}`);
@@ -130,7 +128,6 @@ for (const other of ['Grid per day', 'Self-sufficiency per day'])
   if (headings.includes(other)) fail(`"${other}" is drawn on the per-node page`);
 
 // --- Comparing the selected nodes ---------------------------------------------------------------------
-// Solar 159, battery out 32, grid import 27 kWh: 218 between them. Charge and export go back, so they are not ranked.
 const chartNamed = (title) => { const hs = query(sec, 'h3', true).map(h => h.textContent); return query(chartsOf(sec), 'svg', true)[hs.indexOf(title)]; };
 const largest = chartNamed('Total energy by node');
 if (!largest) fail(`no "Total energy by node" chart (got: ${headings.join(', ')})`);
@@ -149,7 +146,7 @@ const totalsRow = (name) => query(sec, 'tbody tr', true).find(r => query(r, 'td'
 const bars = query(byNode, 'rect', true);
 if (!bars.length) fail('no bars were drawn');
 
-// Two days have no reading from anything. They are slots on the axis, marked, not bars of zero.
+// Two days have no reading from anything.
 const gapBars = bars.filter(r => (r.attrs.class || '') === 'trend-gap');
 if (gapBars.length !== 2) fail(`expected 2 empty days, drew ${gapBars.length}`);
 for (const g of gapBars) {
@@ -165,14 +162,14 @@ if (!cardEl || !cardEl.classList.contains('show')) fail('hovering a day showed n
 const cardText = cardEl.textContent;
 for (const want of ['2026-08-05', 'Solar', '28', 'Grid', '9'])
   if (!cardText.includes(want)) fail(`the hover card does not say what is being looked at: "${cardText}"`);
-// Stacked and signed: 28 + 9 + 7 - 9 - 4 = 31.
+// Stacked and signed
 if (!cardText.includes('31')) fail(`the hover card omits or miscounts the day's total: "${cardText}"`);
 
 hits.find(h => h.attrs['data-day'] === '2026-08-03').dispatch('mouseenter', { clientX: 10, clientY: 10 });
 if (!/no reading/.test(query(sandbox.document.body, '.trend-card').textContent))
   fail('hovering an empty day does not say it is empty');
 
-// Tags toggle like kinds: from nothing, one click charts exactly the nodes carrying that tag.
+// Tags toggle like kinds
 query(sec, 'button', true).find(b => b.textContent === 'None').click();
 await new Promise(r => setTimeout(r, 50));
 const tagChip = query(sec, 'button', true).find(b => b.textContent.includes('roof'));
@@ -197,7 +194,7 @@ if (!query(query(chartsOf(sec), 'svg', true)[0], 'rect', true).some(r => r.attrs
 const status = query(sec, 'span', true).map(s => s.textContent).join(' ');
 if (!/2 with no reading/.test(status)) fail(`the missing days are not counted: ${status.slice(0, 200)}`);
 
-// Totals cover the days that reported, today included, and say how many: solar 5 of 7 (159), grid 5 of 7.
+// Totals cover the days that reported, today included, and say how many
 const rows = query(sec, 'tr', true);
 const solarRow = rows.find(r => r.textContent.includes('Solar'));
 if (!solarRow) fail('no totals row for solar');
@@ -225,7 +222,6 @@ await new Promise(r => setTimeout(r, 50));
 if (query(sec, 'rect', true).length >= before) fail('taking a node off the chart changed nothing');
 if (totalsRow('Grid')) fail('a node taken off the chart is still in the totals');
 
-// "Today so far" is asked for as the period, sampled at a step fitted to the chart, and charted as power.
 const rangeSelect = () => query(sec, 'select', true).find(x => (x.children || []).some(o => (o.value || '').includes('minutes=')));
 const rangeSel = rangeSelect();
 if (!rangeSel) fail('no range control');
@@ -236,15 +232,13 @@ if (!/today=1/.test(decodeURIComponent(asked.at(-1)))) fail(`"today" was not ask
 if (!/step=\d+/.test(asked.at(-1))) fail(`"today" was not sampled at any step: ${asked.at(-1)}`);
 if (!query(sec, 'h3', true).map(h => h.textContent).includes('Power by node')) fail('"today so far" is not charted as power');
 
-// Ten outlets selected: the seven largest in their own colours, the smallest three as one Other series,
-// and no two drawn series sharing a colour.
+// Ten outlets selected
 const outletFills = query(query(chartsOf(sec), 'svg', true)[0], 'rect', true).filter(r => !r.attrs.class).map(r => r.attrs.fill);
 const distinct = new Set(outletFills);
 if (distinct.size !== 8) fail(`expected 7 node colours and Other, drew ${distinct.size}: ${[...distinct].join(', ')}`);
 if (!distinct.has('var(--faint)')) fail('the smallest outlets are not drawn together as Other');
 if ([...distinct].some(f => f === '#7f8ea3')) fail('an outlet is still drawn in the colour of its kind');
 if (!sec.textContent.includes('Other (3 nodes)')) fail('the Other series does not say how many nodes it holds');
-// A selected chip reads as selected whether its node has a colour of its own or is drawn in Other.
 const nodeChipsNow = query(sec, 'button', true).filter(b => /^[●○] Outlet \d+$/.test(b.textContent || ''));
 const onChips = nodeChipsNow.filter(b => b.textContent.startsWith('●'));
 if (onChips.length !== 10) fail(`expected ten selected outlet chips, found ${onChips.length}`);
@@ -261,14 +255,13 @@ rangeSel.value = 'minutes=360';
 rangeSel.onchange({});
 await new Promise(r => setTimeout(r, 300));
 const intra = decodeURIComponent(asked.at(-1));
-// Six hours fitted to a 1200px chart at 6px a bar is 189 bars, so the step snaps up to 5 minutes.
 if (!/minutes=360/.test(intra) || !/step=300/.test(intra)) fail(`the intra-day window was not fitted to the chart: ${intra}`);
 
 const intraHeads = query(sec, 'th', true).map(h => h.textContent);
 if (!intraHeads.some(h => /Peak \(W\)/.test(h))) fail(`power samples are being totalled: ${intraHeads.join(', ')}`);
 if (!intraHeads.some(h => /Samples with data/.test(h))) fail(`the intra-day table still counts days: ${intraHeads.join(', ')}`);
 if (!intraHeads.some(h => /Energy \(kWh/.test(h))) fail(`no energy column on the power view: ${intraHeads.join(', ')}`);
-// 4200 + 4400 + 3900 W, each held for 300s: 1.042 kWh.
+// 4200 + 4400 + 3900 W, each held for 300s
 if (!query(sec, 'tr', true).find(r => r.textContent.includes('Solar')).textContent.includes('1.042')) fail('the energy estimate is wrong');
 
 const local = (iso) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -276,7 +269,7 @@ const intraHits = query(sec, 'rect', true).filter(r => (r.attrs.class || '') ===
 const hit = intraHits.find(h => h.attrs['data-day'] === local(at[1]));
 if (!hit) fail(`the axis is not in this browser's clock: expected "${local(at[1])}"`);
 hit.dispatch('mouseenter', { clientX: 5, clientY: 5 });
-if (!query(sandbox.document.body, '.trend-card').textContent.includes('4,400')) fail('the intra-day hover is wrong');
+if (!query(sandbox.document.body, '.trend-card').textContent.includes('4.40 kW')) fail('the intra-day hover is wrong');
 if (!query(sec, 'text', true).map(t => t.textContent).includes(local(at[0]))) fail('the axis is not labelled with the clock');
 
 // Columns sort, with more than one row so the order means something.
@@ -293,7 +286,7 @@ query(sec, 'th', true).find(h => h.textContent.startsWith('Node')).onclick();
 await new Promise(r => setTimeout(r, 50));
 if (order().join() !== [...byName].reverse().join()) fail('clicking the same column again did not reverse it');
 
-// Yesterday, picked in the header, is the period before this one; a whole day fits on screen and opens at its start.
+// Yesterday, picked in the header, is the period before this one
 await pickRange(getEl, { period: 'Yesterday' });
 if (!/back=1/.test(decodeURIComponent(asked.at(-1)))) fail(`yesterday was not asked for as the previous period: ${asked.at(-1)}`);
 const dayChart = query(chartsOf(sec), 'svg', true).find(x => (x.attrs.class || '') === 'trend-chart');
@@ -305,8 +298,7 @@ if (query(sec, 'div', true).some(d => 'scrollLeft' in d)) fail('a finished day w
 const dayStatus = query(sec, 'span', true).map(x => x.textContent).join(' ');
 if (!/Aug 19/.test(dayStatus) || !/→/.test(dayStatus)) fail(`the status line does not say what window is charted: ${dayStatus}`);
 
-// A day of power samples: when each node works, and what it draws at its quietest. Grid holds 400 W all day;
-// solar falls to zero at night and so never counts as always on.
+// A day of power samples
 const dayHeads = query(sec, 'h3', true).map(h => h.textContent);
 for (const want of ['Average power by hour of day', 'Base load by node'])
   if (!dayHeads.includes(want)) fail(`no "${want}" chart for a day of power samples (got: ${dayHeads.join(', ')})`);
@@ -326,7 +318,7 @@ rangeSel.onchange({});
 await new Promise(r => setTimeout(r, 300));
 const metricSel = query(sec, 'select', true).find(x => (x.children || []).some(o => o.value === 'realpower'));
 if (!metricSel) fail('no way to choose what is charted');
-// Power and energy are the choices; energy since the period began is not offered.
+// Power and energy are the choices
 const offered = (metricSel.children || []).map(o => o.value);
 if (offered.join() !== 'realpower,energy') fail(`the metric choices are not power and energy: ${offered.join(', ')}`);
 metricSel.value = 'energy';
@@ -334,14 +326,13 @@ metricSel.onchange({});
 await new Promise(r => setTimeout(r, 300));
 if (!/metric=energy(&|$)/.test(decodeURIComponent(asked.at(-1)))) fail(`the chosen metric was not asked for: ${asked.at(-1)}`);
 
-// A counter's readings are differenced: 2 + 2 + 2 = 6 over three intervals. A counter that fell has been
-// re-based, and what it reads is what has run since, counted rather than dropped — never a negative.
+// A counter's readings are differenced
 const solarCells = query(query(sec, 'tr', true).find(r => r.textContent.includes('Solar')), 'td', true).map(t => t.textContent);
 if (solarCells.includes('52') || solarCells.includes('16')) fail(`the counter itself was charted or summed: ${solarCells.join(' | ')}`);
 if (!solarCells.includes('6') || !solarCells.some(c => /3 of 4/.test(c))) fail(`the intervals do not add up: ${solarCells.join(' | ')}`);
 const gridCells = query(query(sec, 'tr', true).find(r => r.textContent.includes('Grid')), 'td', true).map(t => t.textContent);
 if (gridCells.some(c => /-/.test(c))) fail(`a counter re-base was charted as negative energy: ${gridCells.join(' | ')}`);
-// 8 → 9 is 1, the re-base to 1 counts as 1, and 1 → 3 is 2: 4 over three of the four readings.
+// 8 → 9 is 1, the re-base to 1 counts as 1, and 1 → 3 is 2
 if (!gridCells.includes('4') || !gridCells.some(c => /3 of 4/.test(c))) fail(`the intervals either side of the re-base are wrong: ${gridCells.join(' | ')}`);
 const battCells = query(query(sec, 'tr', true).find(r => r.textContent.includes('Battery')), 'td', true).map(t => t.textContent);
 if (!battCells.includes('2') || battCells.some(c => /^4[12]$/.test(c))) fail(`a stray low reading booked the whole counter: ${battCells.join(' | ')}`);
@@ -363,7 +354,7 @@ const search = query(sec, 'input', true).find(i => i.type === 'search');
 if (!search) fail('no node filter');
 search.value = 'sol';
 search.oninput();
-// Node chips only: the kind chips above them carry a count, "● Grid (1)", and are not what the filter narrows.
+// Node chips only
 const nodeChips = () => query(sec, 'button', true).map(b => b.textContent || '').filter(t => /^[●○] /.test(t) && !/ \(\d+\)$/.test(t));
 if (!nodeChips().some(t => t.includes('Solar'))) fail(`filtering by "sol" hid Solar: ${nodeChips().join(' | ')}`);
 if (nodeChips().some(t => t.includes('Grid'))) fail(`filtering by "sol" still lists Grid: ${nodeChips().join(' | ')}`);
@@ -406,7 +397,7 @@ if (!/days=7/.test(asked.at(-1)) || !/step=3600/.test(asked.at(-1))) fail(`seven
 rangeSel.value = 'days=90';
 rangeSel.onchange({});
 await new Promise(r => setTimeout(r, 300));
-// Ninety days at an hour is 2160 bars; fitted to 189 it snaps up to 12 hours, and the page says so.
+// Ninety days at an hour is 2160 bars
 if (!/days=90/.test(asked.at(-1)) || !/step=43200/.test(asked.at(-1))) fail(`ninety days at an hour was not widened to fit: ${asked.at(-1)}`);
 if (!/widened from 1 hour to 12 hours/.test(query(sec, 'span', true).map(x => x.textContent).join(' ')))
   fail('the page does not say the interval was widened');

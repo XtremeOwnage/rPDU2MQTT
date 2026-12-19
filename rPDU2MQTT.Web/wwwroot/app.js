@@ -22,17 +22,13 @@ function takeFocus() {
 }
 
 // ── helpers.ts ──────────────────────────────────────────────────
-// Generic helpers: fetch wrapper, DOM builders, the toast, tab activation, the SVG
-// zoom helper, and the multi-PDU instance selector.
+// Generic helpers
 
-// `status` is carried so a caller can say *why* a call failed when the response had no message of its
-// own — an empty or non-JSON body reads as a bare "couldn't load it" otherwise, which says nothing.
 const api = (p        , opt      ) => fetch(p, opt).then(async r => ({ ok: r.ok, status: r.status, body: await r.json().catch(() => ({})) }));
 
 function ensure(obj     , key        , fallback     ) { if (obj[key] === undefined || obj[key] === null) obj[key] = fallback; return obj[key]; }
 
 // --- DOM helpers ---------------------------------------------------------------------------------
-// Create an element with optional props and children, to cut createElement/append boilerplate.
 function el(tag        , props      , ...children       )      {
   const e      = document.createElement(tag);
   if (props) for (const [k, v] of Object.entries(props)) {
@@ -47,8 +43,6 @@ function el(tag        , props      , ...children       )      {
 // A small ".small" button (add a class like "danger"/"primary" via cls).
 function btn(label        , cls         )      { return el('button', { class: 'small' + (cls ? ' ' + cls : ''), text: label }); }
 
-/// Runs `work` with the button greyed out and spinning, then shows green or red for a few seconds.
-/// `work` returns false for a failure; anything else counts as success.
 async function busyButton(b                   , work                    )               {
   if (b.classList.contains('is-busy')) return;
   clearTimeout((b       )._resultTimer);
@@ -65,11 +59,12 @@ async function busyButton(b                   , work                    )       
   return out;
 }
 
+/// A number rounded to `places`, or to a whole number from 100 up.
+const formatAmount = (v        , places = 2) => formatNum(Number(v.toFixed(Math.abs(v) >= 100 ? 0 : places)));
+
 function formatNum(v     ) { return (typeof v === 'number' && Number.isFinite(v)) ? v.toLocaleString('en-US', { maximumFractionDigits: 3 }) : String(v); }
 
-// Units that step by a thousand, smallest first. Only the ones where a reading realistically crosses the
-// boundary: a diagram reading "6,744 W" is four digits of precision nobody asked for, while amps and volts
-// stay put because 1,000 A is not a number this measures.
+// Units that step by a thousand, smallest first.
 const UNIT_STEPS             = [
   ['W', 'kW', 'MW', 'GW'],
   ['Wh', 'kWh', 'MWh', 'GWh'],
@@ -77,15 +72,10 @@ const UNIT_STEPS             = [
   ['var', 'kvar', 'Mvar'],
 ];
 
-/// A reading with its unit, stepped up so the number stays readable: 6744 W -> "6.74 kW".
-///
-/// Scaling only ever goes UP from the unit given, and only past 1,000 — a 250 W load stays in watts rather
-/// than becoming "0.25 kW", and a unit with no ladder (A, V, Hz, %) is left exactly as it is. Three
-/// significant figures on a scaled value: the extra digits were never meaningful at kilowatt scale, and
-/// keeping them is what made the labels wide enough to crowd the diagram.
+/// Value with its unit, stepped up past 1,000 (6744 W -> "6.74 kW", 4621.3 kWh -> "4.62 MWh")
 function formatMeasure(value     , units         )         {
   const u = (units || '').trim();
-  // Cost reads as money: the symbol first, to the cent.
+  // Cost reads as money
   if (u && typeof value === 'number' && Number.isFinite(value) && energyPrice() && u === currency())
     return `${value < 0 ? '-' : ''}${u}${Math.abs(value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   if (typeof value !== 'number' || !Number.isFinite(value)) return `${formatNum(value)} ${u}`.trim();
@@ -96,8 +86,7 @@ function formatMeasure(value     , units         )         {
 
   let v = value, i = start;
   while (Math.abs(v) >= 1000 && i < ladder .length - 1) { v /= 1000; i++; }
-  // Unscaled values keep the caller's existing precision; a scaled one gets three significant figures.
-  if (i === start) return `${formatNum(v)} ${u}`.trim();
+  if (i === start) return `${formatNum(Math.abs(v) >= 100 ? Math.round(v) : v)} ${u}`.trim();
   const digits = Math.abs(v) >= 100 ? 0 : Math.abs(v) >= 10 ? 1 : 2;
   return `${v.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })} ${ladder [i]}`;
 }
@@ -110,14 +99,11 @@ function svgEl(tag        , attrs      )      {
   return e;
 }
 
-// Stacked, self-dismissing toasts. The old one was a single <span> in the save bar: a second message
-// silently replaced the first, and anything raised while you were scrolled down was never seen at all.
-// Same signature, so every existing caller keeps working.
+// Stacked, self-dismissing toasts.
 function toast(msg        , good          ) {
   const host      = document.getElementById('toasts');
   if (!host || !msg) return;
   const cls = 'toast ' + (good ? 'good' : 'bad');
-  // Repeating the same message (a per-item loop reporting each result) just refreshes the existing one.
   const last      = host.lastChild;
   if (last && last.dataset && last.dataset.msg === msg) { clearTimeout(last._timer); last.className = cls; last._timer = setTimeout(() => dismissToast(last), toastLife(msg)); return; }
 
@@ -133,7 +119,7 @@ function toast(msg        , good          ) {
   while (host.children.length > 4) host.removeChild(host.children[0]);
   t._timer = setTimeout(() => dismissToast(t), toastLife(msg));
 }
-// Long messages need longer to read; failures stay put longer than confirmations.
+// Long messages need longer to read
 function toastLife(msg        ) { return Math.min(14000, 4000 + msg.length * 45); }
 function dismissToast(t     ) {
   if (!t || t._gone) return;
@@ -142,8 +128,6 @@ function dismissToast(t     ) {
 }
 
 // --- Overlay sheet -------------------------------------------------------------------------------
-// A centered modal panel used by the command palette and the change review. Returns { close }.
-// Only one is open at a time; Esc and a backdrop click both dismiss it.
 function openSheet(opts     ) {
   const overlay      = document.getElementById('overlay');
   if (!overlay) return { close() { } };
@@ -185,9 +169,7 @@ function sheetIsOpen() {
   return !!overlay && !overlay.classList.contains('is-hidden');
 }
 
-// Copy text, and say honestly whether it worked. navigator.clipboard only exists in a secure context, and
-// this GUI is usually reached over plain http on a LAN — so fall back to the old selection trick rather than
-// silently doing nothing while claiming "Copied".
+// Copy text, and say honestly whether it worked.
 async function copyText(text        )                   {
   try {
     if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(text); return true; }
@@ -230,13 +212,10 @@ function slug(text        )         {
   return (text || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 }
 
-// A nav entry: a leading glyph, the label, and room for a badge. The label also lives in `dataset.label`
-// because textContent now includes the glyph — everything that identifies a page (hash slugs, the
-// palette, the tests) reads navLabel(), never the raw text.
+// A nav entry
 function navLink(nav     , label        , icon         ) {
   const a      = el('a');
   a.dataset.label = label;
-  // These are clickable <a>s with no href, so they need the focus + keyboard behaviour spelled out.
   a.tabIndex = 0;
   a.setAttribute('role', 'link');
   a.onkeydown = (e     ) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); a.click(); } };
@@ -245,36 +224,25 @@ function navLink(nav     , label        , icon         ) {
   return a;
 }
 function navLabel(link     ) { return (link?.dataset?.label || link?.textContent || '')          ; }
-/// Whether a nav link is the page a URL hash names: its own slug, or the one it had before a rename, so old links still open it.
+/// Whether a nav link is the page a URL hash names
 function navMatches(link     , wanted        ) { return slug(navLabel(link)) === wanted || (!!wanted && link?.dataset?.was === wanted); }
 
 function activate(link     , sec     ) {
   document.querySelectorAll('nav a').forEach(a => a.classList.remove('active'));
   document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
   link.classList.add('active'); sec.classList.add('active');
-  // Reflect the active tab in the URL hash so a refresh (or a shared link) reopens it. Only write when it
-  // actually changes, to avoid spurious history entries / hashchange loops (see the listener in main.ts).
+  // Reflect the active tab in the URL hash so a refresh (or a shared link) reopens it.
   const s = slug(navLabel(link));
   if (s && decodeURIComponent((location.hash || '').slice(1)) !== s) location.hash = s;
-  // Anything that only runs for the visible page (the live-feed subscriptions) re-evaluates here, so a
-  // section never has to watch the nav itself.
   try { window.dispatchEvent?.(new CustomEvent('rpdu:activate')); } catch { /* no CustomEvent: sections just keep polling */ }
 }
 
-// Mouse-wheel zoom for an SVG inside a scroll container. The SVG must carry a viewBox of its base size;
-// we scale by setting its width/height and keep the point under the cursor fixed. Returns a detach fn.
-// Zoom + (optionally) pan a large SVG inside a scroll container. Plain wheel scrolls the container the way
-// any overflow does; only Ctrl/⌘+wheel zooms. The old version preventDefault-ed *every* wheel to zoom, which
-// left a diagram taller than the viewport with no way to scroll it — it felt frozen. With `pan`, dragging the
-// background moves the view like a map (kept off where the SVG has its own drag interactions, e.g. the editor).
-/// `onScale` replaces the default sizing (width/height attributes) for content that is not an SVG.
-/// `readable` is the smallest zoom the diagram opens or re-fits at by itself, so its text stays legible on a
-/// narrow screen; the reader pans from there. Fit still shows the whole diagram, however small.
+// Mouse-wheel zoom for an SVG inside a scroll container.
 function attachZoom(scroll     , svg     , baseW        , baseH        , pan = false, onScale                      , readable = 0) {
   let z = 1; const min = 0.15, max = 6;
-  // True once the reader has zoomed themselves: after that we never re-fit under them on a resize.
+  // True once the reader has zoomed themselves
   let chosen = false;
-  // True once the reader pressed Fit: from then on the automatic fit shows the whole diagram, below `readable`.
+  // True once the reader pressed Fit
   let whole = false;
   const autoFit = () => whole ? fitZoom() : Math.max(readable, fitZoom());
   const apply = () => { if (onScale) onScale(z); else { svg.setAttribute('width', Math.round(baseW * z)); svg.setAttribute('height', Math.round(baseH * z)); } };
@@ -282,27 +250,23 @@ function attachZoom(scroll     , svg     , baseW        , baseH        , pan = f
 
   const width = () => scroll.clientWidth || scroll.getBoundingClientRect?.().width || 0;
 
-  /// The zoom that fits the diagram to the pane's width. Never above 1: a small diagram is not improved by
-  /// being blown up to fill the pane.
+  /// The zoom that fits the diagram to the pane's width.
   const fitZoom = () => {
     const w = width();
     return !w || !baseW ? z : Math.min(1, Math.max(min, (w - 6) / baseW));
   };
 
-  /// Scale the diagram down until it fits the pane's width, and go back to its top-left corner — what the
-  /// Fit button asks for.
+  /// Scale the diagram down until it fits the pane's width, and go back to its top-left corner
   const fit = (floor = 0) => {
     const next = Math.max(floor, fitZoom());
     if (Math.abs(next - z) < 0.005) return;
     z = next; apply(); movedAt = Date.now(); scroll.scrollLeft = 0; scroll.scrollTop = 0;
   };
 
-  // When the reader last touched the pane: a pointer down, or a scroll (a swipe carries on scrolling after
-  // the finger lifts). A redraw in the middle of either replaces the pane under the gesture and throws the
-  // reader back to where the old one started (#497).
+  // When the reader last touched the pane
   let touchedAt = 0, movedAt = 0;
   const touched = () => { touchedAt = Date.now(); };
-  // A scroll this code made itself — putting the view back after a redraw — is not the reader moving.
+  // A scroll this code made itself
   const onScroll = () => { if (Date.now() - movedAt > 150) touched(); };
 
   /// Zoom about a point given in client coordinates, keeping whatever is under it still.
@@ -319,9 +283,7 @@ function attachZoom(scroll     , svg     , baseW        , baseH        , pan = f
     scroll.scrollTop = cy * k - (clientY - r.top);
   };
 
-  // A phone has no wheel and no Ctrl, so the desktop gesture leaves touch with no zoom at all — and the
-  // diagram is far wider than the screen, which is the state it opened in. Let the browser scroll (that is
-  // the pan, with its own inertia) and take the two-finger gesture for ourselves.
+  // A phone has no wheel and no Ctrl, so the desktop gesture leaves touch with no zoom at all
   try { scroll.style.touchAction = 'pan-x pan-y'; } catch { /* older stub styles */ }
 
   const onWheel = (e     ) => {
@@ -377,9 +339,7 @@ function attachZoom(scroll     , svg     , baseW        , baseH        , pan = f
   });
 
   if (pan) {
-    // `armed` on press, but only actually pan once the pointer passes a small threshold. Without that, a plain
-    // click nudged the scroll by a pixel, moved the target out from under the cursor, and the browser dropped
-    // the click — so clickable nodes (expand a group) never fired.
+    // `armed` on press, but only actually pan once the pointer passes a small threshold.
     let armed = false, panning = false, sx = 0, sy = 0, sl = 0, st = 0;
     scroll.style.cursor = 'grab';
     const onDown = (e     ) => {
@@ -408,13 +368,10 @@ function attachZoom(scroll     , svg     , baseW        , baseH        , pan = f
     });
   }
 
-  // Open fitted when the pane cannot show the diagram at its own size — which on a phone is always. Wide
-  // panes are left alone: shrinking a diagram that already fits only makes it harder to read.
+  // Open fitted when the pane cannot show the diagram at its own size
   if (width() && width() < baseW) fit(readable);
 
-  // Follow a rotation or a pane resize, unless the reader has since set their own zoom. Only a change of
-  // width counts: an observer reports once as soon as it is attached, and re-fitting on that report sent the
-  // reader back to the top-left corner on every live redraw whose labels came out a few pixels wider.
+  // Follow a rotation or a pane resize, unless the reader has since set their own zoom.
   let ro      = null;
   let seenW = width();
   try {
@@ -430,9 +387,7 @@ function attachZoom(scroll     , svg     , baseW        , baseH        , pan = f
 
   const detach = () => cleanups.forEach(f => f());
   (detach       ).fit = () => { chosen = false; whole = true; fit(); };
-  /// The view as it stands, for a redraw to pick up again: the zoom, and where the pane is scrolled to as
-  /// fractions of it, so a diagram that came back a little taller lands in the same place rather than at the
-  /// same pixel. `chosen` carries whether the reader set this zoom themselves.
+  /// The view as it stands, for a redraw to pick up again
   const span = () => ({
     x: Math.max(0, (scroll.scrollWidth || 0) - (scroll.clientWidth || 0)),
     y: Math.max(0, (scroll.scrollHeight || 0) - (scroll.clientHeight || 0)),
@@ -441,7 +396,6 @@ function attachZoom(scroll     , svg     , baseW        , baseH        , pan = f
     const { x, y } = span();
     return { z, chosen, whole, left: x ? scroll.scrollLeft / x : 0, top: y ? scroll.scrollTop / y : 0 };
   };
-  /// Change the zoom and stay over the same part of the diagram, by where the pane is as a share of it.
   const keepPlace = (next        , at                                ) => {
     const before = span();
     const left = at ? at.left : before.x ? scroll.scrollLeft / before.x : 0;
@@ -454,18 +408,16 @@ function attachZoom(scroll     , svg     , baseW        , baseH        , pan = f
     scroll.scrollTop = top * y;
   };
 
-  /// Put a view back after a redraw: the reader is where they left off. A zoom they set is kept as it was;
-  /// one that was only ever the fit is the fit of the new drawing, which may be a few pixels wider.
+  /// Put a view back after a redraw
   (detach       ).setView = (v     ) => {
     if (!v || !(v.z > 0)) return;
     chosen = !!v.chosen;
     whole = !!v.whole;
     keepPlace(chosen ? v.z : autoFit(), { left: v.left || 0, top: v.top || 0 });
   };
-  /// Is the reader in the middle of moving the pane — a finger or button down, or a swipe still coasting?
+  /// Is the reader in the middle of moving the pane
   (detach       ).busy = (quietMs = 800) => pts.size > 0 || Date.now() - touchedAt < quietMs;
-  /// Zoom from a button rather than a gesture: about the middle of the pane, which is what someone looking
-  /// at the pane is looking at.
+  /// Zoom from a button rather than a gesture
   (detach       ).zoomBy = (factor        ) => {
     const r = scroll.getBoundingClientRect?.() || { left: 0, top: 0, width: 0, height: 0 };
     zoomAbout(r.left + r.width / 2, r.top + r.height / 2, factor);
@@ -481,9 +433,7 @@ async function getInstances() {
   _instancesCache = (r.body && r.body.ok) ? (r.body.instances || []) : [];
   return _instancesCache;
 }
-// A per-tab PDU instance picker. Returns { wrap, get } — append `wrap` to a toolbar; `get()` is the
-// selected instance id. Stays hidden when only one instance is configured (single-PDU UX unchanged);
-// then get() === '' so the backend falls back to the primary. `onChange` fires when the user switches.
+// A per-tab PDU instance picker.
 function instanceSelector(onChange                       ) {
   const sel      = el('select');
   const wrap = el('label', { class: 'ld-inst', style: { display: 'none' } }, 'Instance ', sel);
@@ -496,7 +446,6 @@ function instanceSelector(onChange                       ) {
   sel.onchange = () => onChange && onChange(sel.value);
   return { wrap, get: () => sel.value || '' };
 }
-// Append `?instance=<id>` to a path when an instance is selected (empty -> primary, omit the param).
 function withInstance(path        , instSel     ) {
   const v = instSel.get();
   return v ? path + (path.includes('?') ? '&' : '?') + 'instance=' + encodeURIComponent(v) : path;
@@ -1952,13 +1901,13 @@ function historyControl(onChange                             , headless = false)
 // The tag selected on the diagram, kept across redraws: the Sankey repaints on every live push.
 
 // ── charts.ts ───────────────────────────────────────────────────
-// Day-by-day bar charts: axis, empty days, signed values, hover card.
+// Day-by-day bar charts
 
-// Fixed source colours, the same in every view. Grid is import; export has its own.
+// Fixed source colours, the same in every view.
 const SOURCE_HUE = { solar: 46, grid: 2, gridExport: 140, battery: 212 };
 const SOURCE_COLOR = { solar: '#f2c230', grid: '#e5534b', gridExport: '#3fb950', battery: '#4f8cff' };
 
-// The kinds worth a colour of their own; anything else shares the neutral run.
+// The kinds worth a colour of their own
 const KIND_COLOR                         = {
   solar: SOURCE_COLOR.solar,
   battery: SOURCE_COLOR.battery,
@@ -1970,7 +1919,7 @@ const KIND_COLOR                         = {
   breaker: '#d9a55c',
   inverter: '#3fb0a8',
 };
-/// The fixed colour for a solar, grid or battery node; a grid node that feeds nothing is export.
+/// The fixed colour for a solar, grid or battery node
 const sourceColor = (kind                    , sink = false)                =>
   kind === 'solar' ? SOURCE_COLOR.solar : kind === 'battery' ? SOURCE_COLOR.battery
   : kind === 'grid' ? (sink ? SOURCE_COLOR.gridExport : SOURCE_COLOR.grid) : null;
@@ -1980,7 +1929,7 @@ const sourceHue = (kind                    , sink = false)                =>
 const colorFor = (kind        , i        ) =>
   KIND_COLOR[kind] || ['#4f8cff', '#46c46a', '#d08700', '#b06fd0', '#3fb0a8', '#c05c5c'][i % 6];
 
-/// One drawable series: a name, a colour, and one value per day — null where there is no reading.
+/// One drawable series
 
 const SVG = 'http://www.w3.org/2000/svg';
 const svgTag = (tag        , attrs                     ) => {
@@ -1989,7 +1938,7 @@ const svgTag = (tag        , attrs                     ) => {
   return e;
 };
 
-/// The hover card. One card for the page, moved and refilled — a card per chart would leak one per redraw.
+/// The hover card.
 let card      = null;
 function hoverCard()      {
   if (!card) {
@@ -2000,19 +1949,13 @@ function hoverCard()      {
 }
 function hideCard() { if (card) card.classList.remove('show'); }
 
-// A day-by-day bar chart. `stacked` adds the day's series into one bar, otherwise they sit side by side; a
-// day where every series is null is drawn as an empty slot and reported, never as a bar of zero.
-/// The round step, 1, 2, 2.5 or 5 times a power of ten, nearest above `raw`.
+// A day-by-day bar chart.
 function niceStep(raw        ) {
   const mag = Math.pow(10, Math.floor(Math.log10(raw)));
   return ([1, 2, 2.5, 5, 10].find(m => m * mag >= raw - 1e-12) ?? 10) * mag;
 }
 
 function barChart(opts
-
-                                
-
-                                           
 
  )                             {
   const { days, lines, units } = opts;
@@ -2021,7 +1964,7 @@ function barChart(opts
   const has = (d        ) => lines.some(l => l.values[d] != null);
   const dayTotal = (d        ) => lines.reduce((s, l) => s + (l.values[d] ?? 0), 0);
 
-  // Charge and export are negative quantities — energy leaving in the other direction.
+  // Charge and export are negative quantities
   const posOf = (d        ) => lines.reduce((s, l) => s + Math.max(0, l.values[d] ?? 0), 0);
   const negOf = (d        ) => lines.reduce((s, l) => s + Math.min(0, l.values[d] ?? 0), 0);
   const overlay = opts.overlay;
@@ -2034,13 +1977,11 @@ function barChart(opts
     stacked ? Math.min(...days.map((_, d) => (has(d) ? negOf(d) : 0)), 0)
       : Math.min(...lines.flatMap(l => l.values.map(v => v ?? 0)), 0),
     ...overlaid, 0);
-  // The axis runs between round numbers, so a gridline reads as 25 or 50 rather than 27 or 14, and zero is one of them.
   const step = niceStep(((peak - trough) || 1) / 5);
   const top = Math.ceil(peak / step - 1e-9) * step, bottom = Math.floor(trough / step + 1e-9) * step;
   const span = (top - bottom) || step;
 
-  // Fitted charts take the whole pane: at a fixed 26px a bar, thirty days was a 780px chart marooned in a
-  // 2,200px page. Bars stretch to fill it, but only so far — a seven-bar week at full width would be slabs.
+  // Fitted charts take the whole pane
   const W = opts.fitTo && opts.fitTo > 0 ? Math.max(280, opts.fitTo) : Math.max(720, days.length * 26);
   const H = opts.height && opts.height > 0 ? opts.height : 240;
   const padL = 56, padB = 40, padT = 12, padR = 8;
@@ -2050,7 +1991,7 @@ function barChart(opts
   const barW = Math.min(Math.max(3, slot * 0.72), 48);
   const y = (v        ) => padT + plotH - ((v - bottom) / span) * plotH;
   const zeroY = y(0);
-  // A day key is charted without its year; a clock label (an intra-day moment) is already what to show.
+  // A day key is charted without its year
   const tickText = (day        ) => /^\d{4}-\d{2}-\d{2}$/.test(day) ? day.slice(5) : day;
   // As many axis labels as fit the width, at most 12.
   const labelPx = Math.max(1, ...days.map(dd => tickText(dd).length)) * 6.5 + 12;
@@ -2080,7 +2021,7 @@ function barChart(opts
       g.appendChild(title);
       svg.appendChild(g);
     } else if (kind === 'bar') {
-      // The period still in progress is drawn faded: it is a real reading of an unfinished day.
+      // The period still in progress is drawn faded
       const partial = day === opts.partial;
       const paint = (attrs                     ) => {
         const r = svgTag('rect', partial ? { ...attrs, opacity: 0.55 } : attrs);
@@ -2125,13 +2066,12 @@ function barChart(opts
     }
   });
 
-  // Lines and areas are drawn as runs of consecutive readings, so a gap breaks them instead of bridging it.
   if (kind !== 'bar') {
     const up = days.map(() => 0), down = days.map(() => 0);
     const cx = (d        ) => (x(d) + slot / 2).toFixed(1);
     lines.forEach(l => {
       const base           = [], top           = [];
-      // A series with no positive reading stacks below the line, zeros included; -0 >= 0 would put them on top.
+      // A series with no positive reading stacks below the line, zeros included
       const below = !l.values.some(v => v != null && v > 0) && l.values.some(v => v != null && v < 0);
       days.forEach((_, d) => {
         const v = l.values[d];
@@ -2158,7 +2098,6 @@ function barChart(opts
     });
   }
 
-  // The overlay is drawn as runs of consecutive readings, so a gap breaks the line instead of bridging it.
   if (overlay) {
     let run           = [];
     const flush = () => {
@@ -2203,12 +2142,12 @@ function barChart(opts
             el('span', { class: 'nh-name' },
               el('span', { class: 'trend-swatch', style: { background: l.color } }),
               l.label),
-            el('span', { class: 'nh-num', text: v == null ? '—' : `${formatNum(Number(v.toFixed(2)))}${opts.pct ? '%' : ' ' + units}` })));
+            el('span', { class: 'nh-num', text: v == null ? '—' : opts.pct ? `${formatNum(Number(v.toFixed(2)))}%` : formatMeasure(Number(v.toFixed(2)), units) })));
         });
         if (stacked && lines.length > 1)
           c.appendChild(el('div', { class: 'nh-row nh-total' },
             el('span', { class: 'nh-name', text: 'Total' }),
-            el('span', { class: 'nh-num', text: `${formatNum(Number(dayTotal(d).toFixed(2)))} ${units}` })));
+            el('span', { class: 'nh-num', text: formatMeasure(Number(dayTotal(d).toFixed(2)), units) })));
       }
       if (overlay) {
         const v = overlay.values[d];
@@ -2216,7 +2155,7 @@ function barChart(opts
           el('span', { class: 'nh-name' },
             el('span', { class: 'trend-swatch', style: { background: overlay.color } }),
             `${overlay.label} (overlay)`),
-          el('span', { class: 'nh-num', text: v == null ? '—' : `${formatNum(Number(v.toFixed(2)))} ${units}` })));
+          el('span', { class: 'nh-num', text: v == null ? '—' : formatMeasure(Number(v.toFixed(2)), units) })));
       }
       c.classList.add('show');
       const px = (ev && ev.clientX) || 0, py = (ev && ev.clientY) || 0;
@@ -2232,19 +2171,10 @@ function barChart(opts
   return { svg, gaps };
 }
 
-// Gradient ids have to be unique in a document: two sparklines sharing one would paint the second in the
-// first's colour.
+// Gradient ids have to be unique in a document
 let sparkSeq = 0;
 
-/// A tile's trend: one series, no axes, no legend — the tile's own label names it.
-///
-/// It answers "and what has it been doing?", which a single instantaneous figure cannot. Deliberately not a
-/// chart in the full sense: axes and a legend on a 44px-tall plot cost more room than the shape is worth,
-/// and the number it sits under is the headline.
-///
-/// Gaps stay gaps. A reading the backend does not have is a break in the line, never a drop to zero joined
-/// up to its neighbours — the same rule the rest of the flow follows, and the reason the line is drawn as
-/// runs of consecutive points rather than one path.
+/// A tile's trend
 function sparkline(opts
 
  )      {
@@ -2256,7 +2186,7 @@ function sparkline(opts
 
   const known = values.filter((v)              => v != null && Number.isFinite(v));
   if (known.length < 2) {
-    // One point is not a trend, and none is not a zero. Say so rather than draw a flat line through nothing.
+    // One point is not a trend, and none is not a zero.
     const empty = el('div', { class: 'spark spark-empty', text: known.length ? '—' : '' });
     empty.title = known.length ? 'Only one reading in this window' : 'No readings stored for this window';
     return empty;
@@ -2274,14 +2204,14 @@ function sparkline(opts
     'aria-label': `Trend: ${formatNum(known[0])} to ${formatNum(known[known.length - 1])} ${units}`,
   });
 
-  // A light grid, drawn first so it sits behind the line: the scale down the side, the time along the bottom.
+  // A light grid, drawn first so it sits behind the line
   if (opts.grid) {
     const ticks = 4;
     for (let i = 0; i <= ticks; i++) {
       const v = lo + (span / ticks) * i, yy = y(v);
       svg.appendChild(svgTag('line', { x1: padL, y1: yy, x2: w - pad, y2: yy, class: 'spark-grid' }));
       const label = svgTag('text', { x: padL - 6, y: yy + 3, 'text-anchor': 'end', class: 'spark-axis' });
-      // Units on the top line only: repeating them down the side says nothing five times.
+      // Units on the top line only
       label.textContent = formatNum(Number(v.toFixed(hi < 10 ? 2 : 0))) + (i === ticks && units ? ' ' + units : '');
       svg.appendChild(label);
     }
@@ -2295,8 +2225,7 @@ function sparkline(opts
     }
   }
 
-  // The area fades from the line down to nothing. A flat wash reads as a solid block of colour and buries
-  // the shape it is meant to sit under; a fade keeps the line the thing you look at.
+  // The area fades from the line down to nothing.
   const fillId = 'sparkfill-' + (++sparkSeq);
   const defs = svgTag('defs', {});
   const grad = svgTag('linearGradient', { id: fillId, x1: '0', y1: '0', x2: '0', y2: '1' });
@@ -2322,8 +2251,7 @@ function sparkline(opts
 
   for (const r of runs) {
     if (r.length === 1) {
-      // A lone reading between gaps is a dot: a segment needs two points, and inventing the second one
-      // would be drawing a trend nobody measured.
+      // A lone reading between gaps is a dot
       svg.appendChild(svgTag('circle', { cx: x(r[0].i), cy: y(r[0].v), r: 1.6, fill: color, class: 'spark-dot' }));
       continue;
     }
@@ -2339,29 +2267,24 @@ function sparkline(opts
     }));
   }
 
-  // The latest reading, marked: it is the one the tile's big number is showing.
+  // The latest reading, marked
   const last = known[known.length - 1];
   const lastAt = values.length - 1 - [...values].reverse().findIndex(v => v != null && Number.isFinite(v          ));
   svg.appendChild(svgTag('circle', {
     cx: x(lastAt), cy: y(last), r: 2.4, fill: color, stroke: 'var(--panel2)', 'stroke-width': '1.5',
   }));
 
-  // Where the pointer is, drawn on the chart: a line down through it and a dot on the reading it names, so
-  // the card's figure is tied to a place rather than left to be found.
+  // Where the pointer is, drawn on the chart
   const cross = svgTag('line', { class: 'spark-cross', x1: 0, x2: 0, y1: pad, y2: h - padB, visibility: 'hidden' });
   const cursor = svgTag('circle', { class: 'spark-cursor', cx: 0, cy: 0, r: 3, fill: color, visibility: 'hidden' });
   svg.appendChild(cross);
   svg.appendChild(cursor);
 
-  // The hover layer. The plot is 40px tall, so the target is the whole strip and the nearest point wins —
-  // asking someone to hit a 2px line with a mouse is asking them not to bother.
+  // The hover layer.
   const hit = svgTag('rect', { x: 0, y: 0, width: w, height: h, fill: 'transparent', class: 'spark-hit' });
   svg.appendChild(hit);
   hit.addEventListener('mousemove', (ev     ) => {
     const box = svg.getBoundingClientRect?.() ?? { left: 0, width: w };
-    // The pointer, in the chart's own coordinates, then measured across the plot rather than the whole box:
-    // with a grid the plot starts past the scale down the side, and ignoring that slid every position right,
-    // by the width of that gutter at the left and by nothing at all at the right.
     const scale = box.width ? box.width / w : 1;
     const px = (ev.clientX - box.left) / scale;
     const frac = (px - padL) / Math.max(1, w - padL - pad);
@@ -2370,7 +2293,7 @@ function sparkline(opts
     const c = hoverCard();
     c.innerHTML = '';
     c.appendChild(el('div', { class: 'nc-title', text: opts.at ? opts.at(i) : `Point ${i + 1}` }));
-    c.appendChild(el('div', { text: v == null ? 'no reading' : `${formatNum(v)} ${units}` }));
+    c.appendChild(el('div', { text: v == null ? 'no reading' : formatMeasure(v, units) }));
     c.classList.add('show');
     c.style.left = `${ev.clientX + 12}px`;
     c.style.top = `${ev.clientY + 12}px`;
@@ -2379,7 +2302,7 @@ function sparkline(opts
     cross.setAttribute('x1', String(at));
     cross.setAttribute('x2', String(at));
     cross.setAttribute('visibility', 'visible');
-    // A moment with no reading has nowhere to put the dot; the line still says where you are.
+    // A moment with no reading has nowhere to put the dot
     if (v == null) cursor.setAttribute('visibility', 'hidden');
     else {
       cursor.setAttribute('cx', String(at));
@@ -2396,7 +2319,7 @@ function sparkline(opts
   return svg;
 }
 
-/// A ranking: one horizontal bar per item, largest first, labelled with its value and an optional note.
+/// A ranking
 function rankChart(opts
 
  )                             {
@@ -2411,7 +2334,7 @@ function rankChart(opts
   const W = opts.fitTo && opts.fitTo > 0 ? Math.max(280, opts.fitTo) : 720;
   const rowH = 22, padT = 8;
   const ring = opts.share && total > 0 ? 180 : 0;
-  // Too narrow for the ring beside the bars: it goes above them.
+  // Too narrow for the ring beside the bars
   const narrow = W < 560;
   const rowsTop = narrow ? ring : 0;
   const H = narrow ? ring + padT * 2 + items.length * rowH : Math.max(ring, padT * 2 + items.length * rowH);
@@ -2424,7 +2347,7 @@ function rankChart(opts
     return node;
   };
   const describe = (it                      ) =>
-    `${it.label}: ${formatNum(Number(it.value.toFixed(2)))} ${opts.units}${opts.share ? ` · ${pct(it.value)}` : ''}${it.note ? ` · ${it.note}` : ''}`;
+    `${it.label}: ${formatMeasure(Number(it.value.toFixed(2)), opts.units)}${opts.share ? ` · ${pct(it.value)}` : ''}${it.note ? ` · ${it.note}` : ''}`;
 
   if (ring) {
     const cx = narrow ? W / 2 : ring / 2, cy = narrow ? ring / 2 : H / 2, r = 70, inner = 42;
@@ -2446,7 +2369,7 @@ function rankChart(opts
   }
 
   const valueText = (it                      ) =>
-    `${formatNum(Number(it.value.toFixed(2)))} ${opts.units}${opts.share ? ` · ${pct(it.value)}` : ''}${it.note ? ` · ${it.note}` : ''}`;
+    `${formatMeasure(Number(it.value.toFixed(2)), opts.units)}${opts.share ? ` · ${pct(it.value)}` : ''}${it.note ? ` · ${it.note}` : ''}`;
   const nameW = narrow ? Math.round(W * 0.3) : 160;
   const maxChars = narrow ? Math.max(6, Math.floor((nameW - 8) / 6.5)) : 24;
   const x0 = (narrow ? 0 : ring) + nameW;
@@ -2545,7 +2468,7 @@ const rememberedWindow = () => {
   catch { return HISTORY_DEFAULT; }
 };
 
-/// The header's time as a window, while it shows the past: the days it covers, up to the end of its last one. '' for live.
+/// The header's time as a window, while it shows the past
 function headerWindow()         {
   const span = rangeSpan(currentRange());
   if (!span) return '';
@@ -2613,7 +2536,7 @@ function openHistorySheet(o                ) {
     const peakAt = peak == null ? '' : when(values.findIndex(v => v === peak));
     const last = [...values].reverse().find(v => v != null);
     note.textContent = known.length
-      ? `${known.length} of ${values.length} readings · peak ${Math.round(peak ).toLocaleString('en-US')} ${units}`
+      ? `${known.length} of ${values.length} readings · peak ${formatMeasure(Math.round(peak ), units)}`
         + `${peakAt ? ` at ${peakAt}` : ''} · average ${Math.round(known.reduce((a, v) => a + v, 0) / known.length).toLocaleString('en-US')} ${units}`
         + `${last == null ? '' : ` · latest ${Math.round(last).toLocaleString('en-US')} ${units}`} · from ${nodes.join(' + ')}`
       : `No readings stored for ${nodes.join(', ')} in this window.`;
@@ -7106,17 +7029,17 @@ function addFlowSection(nav     , sections     ) {
 }
 
 // ── sections/node-editor.ts ─────────────────────────────────────
-// Editing one node — name, kind, how it is valued, its live sources.
+// Editing one node
 
 // --- Browsing what's out there: MQTT topics, and a Modbus device's registers ----------------------
 
 let pickerSeq = 0;
 
-/// A modal panel over the page. Returns the body to fill; closes on the button, the backdrop, or Escape.
+/// A modal panel over the page.
 function overlay(title        , onClose             , opts                                                     = {})                                   {
   const back = el('div', { class: 'sheet-backdrop' });
   const panel = el('div', { class: 'sheet-panel' + (opts.className ? ' ' + opts.className : '') });
-  // Header and footer stay put while the body scrolls under them: Close and Save are always in reach.
+  // Header and footer stay put while the body scrolls under them
   const head = el('div', { class: 'sheet-head' });
   const titles = el('div', { class: 'sheet-titles' }, el('h4', { text: title }));
   if (opts.sub) titles.appendChild(el('code', { class: 'sheet-sub', text: opts.sub }));
@@ -7153,7 +7076,7 @@ async function fetchTopicDetail(topic        )                      {
   return (r.body && r.body.ok) ? r.body : null;
 }
 
-/// Inline autocomplete for a topic input: a datalist kept in step with what you've typed.
+/// Inline autocomplete for a topic input
 function topicSuggester(input     , onExactPick            ) {
   const list = el('datalist', { id: 'topics-' + (++pickerSeq) });
   input.setAttribute('list', list.id);
@@ -7184,13 +7107,13 @@ function jsonFieldSuggester(input     , topicOf              ) {
   return list;
 }
 
-/// Fill in what the payload tells us about a freshly chosen topic — without overwriting deliberate choices.
+/// Fill in what the payload tells us about a freshly chosen topic
 async function applyTopicHint(src     , topic        , fieldIn     , rerender            ) {
   const detail = await fetchTopicDetail(topic);
   if (!detail) return;
 
   const notes           = [];
-  // Only infer where the user hasn't already decided: an untouched binding still reads 'realpower'.
+  // Only infer where the user hasn't already decided
   if (detail.metric && (!src.Metric || src.Metric === 'realpower') && detail.metric !== src.Metric) {
     src.Metric = detail.metric; src.Unit = undefined; notes.push(metricLabel(detail.metric));
   }
@@ -7208,7 +7131,7 @@ async function applyTopicHint(src     , topic        , fieldIn     , rerender   
   if (notes.length) rerender();
 }
 
-/// The topic browser: search what's on the broker, see each topic's last value, click to bind it.
+/// The topic browser
 function openTopicPicker(current        , onPick                         ) {
   const { body, close } = overlay('Browse broker topics');
   body.appendChild(el('div', { class: 'desc', text: 'Live topics seen on the broker while this window is open. Nothing is indexed in the background — the subscription starts when you browse and stops when you stop.' }));
@@ -7239,7 +7162,7 @@ function openTopicPicker(current        , onPick                         ) {
     const b = await fetchTopics(search.value.trim(), 100, filterIn.value.trim() || '#');
     tbody.innerHTML = '';
     if (b.granted === false) {
-      // The broker refused the subscription — say so plainly instead of a mysterious empty list.
+      // The broker refused the subscription
       status.style.color = 'var(--bad)';
       status.textContent = `The broker denied the subscription to “${b.filter || filterIn.value.trim()}”. Your MQTT account lacks read permission on it — grant it, or narrow the filter above to a prefix you can read (e.g. solar_assistant/#).`;
       return;
@@ -7269,7 +7192,6 @@ function openTopicPicker(current        , onPick                         ) {
   const poll = setInterval(() => { if (!document.body.contains(tbl)) { clearInterval(poll); return; } load(); }, 5000);
 }
 
-/// Every feed on the EmonCMS server, fetched once per page and shared by every binding's picker.
 let emonFeeds                        = null;
 function emonCmsFeeds(force = false)                 {
   if (force || !emonFeeds) {
@@ -7330,7 +7252,7 @@ function openEmonCmsPicker(current        , onPick                     ) {
   search.oninput = () => emonCmsFeeds().then(draw);
 }
 
-/// The Source and Details cells for an EmonCMS binding: which feed, and what it currently reads.
+/// The Source and Details cells for an EmonCMS binding
 function emonCmsSourceEditor(src     , onChange            )             {
   const feedIn = el('input', { type: 'text', value: src.Feed || '', placeholder: 'feed name or id', style: { width: '220px' } })                    ;
   feedIn.title = 'The feed to read: its name (e.g. 1_power), tag/name when the name is not unique, or its numeric id.';
@@ -7339,7 +7261,6 @@ function emonCmsSourceEditor(src     , onChange            )             {
   const browse = btn('Browse…');
   browse.title = 'List the feeds on the EmonCMS server and pick one.';
   browse.onclick = () => openEmonCmsPicker(feedIn.value.trim(), f => {
-    // Stored by name where the name identifies it, so the binding survives a re-provision that renumbers the feed.
     emonCmsFeeds().then(all => {
       const dupes = all.filter(o => o.name === f.name).length > 1;
       feedIn.value = dupes ? String(f.id) : f.name;
@@ -7349,7 +7270,6 @@ function emonCmsSourceEditor(src     , onChange            )             {
     });
   });
 
-  // What the named feed reads right now, so a wrong name is obvious here instead of as a blank node later.
   const detail = el('div', { class: 'desc', style: { margin: '0' }, text: '' });
   const redraw = () => {
     const wanted = (src.Feed || '').trim();
@@ -7379,7 +7299,7 @@ function emonCmsSourceEditor(src     , onChange            )             {
   return [el('td', {}, feedIn, ' ', browse), el('td', {}, detail)];
 }
 
-/// The Modbus explorer: read a block of registers off the device and pick the one that looks right.
+/// The Modbus explorer
 function openModbusExplorer(src     , onPick            ) {
   const conns        = (state.data?.Modbus?.Connections) || [];
   const conn = conns.find(c => c.Id === src.Connection);
@@ -7535,11 +7455,11 @@ function field(labelText        , control             , hint         ) {
   return f;
 }
 
-// Per-node editor (#129): what the node is, where its readings come from, and how it is wired.
+// Per-node editor (#129)
 function renderNodeEditor(node     , links       , cand                  , rerender                           ) {
   const meta = kindMeta(node.Kind);
   const allowed = meta[2];
-  // No frame and no header of its own: this renders into a modal panel that already carries the node's name.
+  // No frame and no header of its own
   const box = el('div', { class: 'node-editor' });
   const section = (title        , ...extra       ) => {
     const s = el('section', { class: 'ne-section' });
@@ -7572,7 +7492,7 @@ function renderNodeEditor(node     , links       , cand                  , reren
   grid.appendChild(field('Counts toward', roleSel, 'Site total it is summed into.'));
 
   const modeSel = el('select');
-  // An untracked slice is asked for on its parent now; the mode stays listed only for a node already set to it.
+  // An untracked slice is asked for on its parent now
   NODE_MODES.filter(([v]) => v !== 'untracked' || node.Mode === 'untracked')
     .forEach(([v, label, desc]) => { const o = el('option', { value: v, text: label }); o.title = desc; modeSel.appendChild(o); });
   modeSel.value = node.Mode || 'auto';
@@ -7583,7 +7503,7 @@ function renderNodeEditor(node     , links       , cand                  , reren
   };
   grid.appendChild(field('Mode', modeSel, 'Value with no measurement.'));
 
-  // The fixed value only makes sense for a static leaf — show it only in that mode.
+  // The fixed value only makes sense for a static leaf
   if ((node.Mode || 'auto') === 'static') {
     const valIn = el('input', { type: 'number', step: 'any', value: node.Value ?? '', placeholder: '—' });
     valIn.onchange = () => { const v = +valIn.value; node.Value = (valIn.value !== '' && !isNaN(v)) ? v : undefined; };
@@ -7615,7 +7535,6 @@ function renderNodeEditor(node     , links       , cand                  , reren
   const sources        = ensure(node, 'Sources', []);
   const addBind = btn('+ Add binding', 'primary');
   addBind.onclick = () => {
-    // Default to the first metric this kind offers that isn't bound yet, so a click rarely needs a re-pick.
     const used = new Set(sources.map((s     ) => s.Metric || 'realpower'));
     const metric = allowed.find((m        ) => !used.has(m)) || allowed[0];
     sources.push({ Type: 'mqtt', Metric: metric, Topic: '' });
@@ -7632,7 +7551,7 @@ function renderNodeEditor(node     , links       , cand                  , reren
     : node.Kind === 'grid' ? { out: 'Import', in: 'Export', split: 'Split: + import / − export' }
     : { out: 'Out', in: 'In', split: 'Split: + out / − in' };
 
-  /// A small labelled control inside a binding card. `name` marks what it is, for the page checks.
+  /// A small labelled control inside a binding card.
   const slot = (label        , name        , ...controls       ) => {
     const s = el('div', { class: 'ne-slot' });
     s.dataset.field = name;
@@ -7642,14 +7561,12 @@ function renderNodeEditor(node     , links       , cand                  , reren
   };
 
   const list = el('div', { class: 'ne-bindings' });
-  // Cells that a live probe fills in, keyed to their source so a refresh can update them in place.
   const liveCells                            = [];
   sources.forEach((src     ) => {
     const card = el('div', { class: 'ne-binding' });
     const metric = src.Metric || 'realpower';
     const type = (src.Type || 'mqtt').toLowerCase();
 
-    // Head: what is measured, from what kind of source, and what it reads now.
     const head = el('div', { class: 'ne-bind-head' });
     const metricSel = el('select', { class: 'ne-metric', title: 'Metric' });
     const opts = allowed.includes(metric) ? allowed : [metric, ...allowed];
@@ -7672,16 +7589,14 @@ function renderNodeEditor(node     , links       , cand                  , reren
       card.appendChild(el('div', { class: 'desc ne-note', text: 'Per-node only — not summed up the tree.',
         title: `${metricLabel(metric)} describes a condition at a point, so it is never added up the tree.` }));
 
-    // Body: where it reads from, then how the reading is taken.
     const bodyRow = el('div', { class: 'ne-bind-body' });
     if (type === 'derived') {
-      // Nothing to point at: the value comes from this node's other bindings.
+      // Nothing to point at
       const m = metric.toLowerCase();
       const rule = (state.derivations || []).find((d     ) => d.metric === m);
       const bound = (x        ) => sources.some((o     ) => o !== src
         && (o.Type || 'mqtt').toLowerCase() !== 'derived'
         && (o.Metric || 'realpower').toLowerCase() === x);
-      // An operand may itself be worked out, so "have I got it" is asked the same way the backend asks.
       const have = (x        , seen              = new Set())          => {
         if (bound(x)) return true;
         if (seen.has(x)) return false;
@@ -7689,7 +7604,6 @@ function renderNodeEditor(node     , links       , cand                  , reren
         const r = (state.derivations || []).find((d     ) => d.metric === x);
         return (r?.from || []).some((f     ) => have(f.a, seen) && have(f.b, seen));
       };
-      // Seeded with the metric being worked out, or it can be "reached" through a relation that needs itself.
       const reach = (x        ) => have(x, new Set([m]));
       const usable = (rule?.from || []).find((f     ) => reach(f.a) && reach(f.b));
       const what = el('div', { class: 'ne-derived' });
@@ -7712,7 +7626,7 @@ function renderNodeEditor(node     , links       , cand                  , reren
       bodyRow.appendChild(slot('Calculated', 'source', what));
     }
     else if (type === 'emoncms' || sourceEditorFor(type) || (type !== 'mqtt' && type !== 'modbus')) {
-      // Editors shared with other pages hand back two cells: which feed or setting, and what it reads.
+      // Editors shared with other pages hand back two cells
       const make = type === 'emoncms' ? emonCmsSourceEditor : (sourceEditorFor(type) || genericSourceEditor);
       const [srcCell, detailCell] = make(src, () => refreshDirty());
       bodyRow.append(slot(type === 'emoncms' ? 'Feed' : 'Source', 'source', srcCell), slot('Details', 'details', detailCell));
@@ -7737,11 +7651,10 @@ function renderNodeEditor(node     , links       , cand                  , reren
       MODBUS_WORDORDERS.forEach(t => woSel.appendChild(el('option', { value: t, text: t })));
       woSel.value = src.WordOrder || 'big';
       woSel.onchange = () => { src.WordOrder = woSel.value === 'big' ? undefined : woSel.value; };
-      // Word order only matters for 32-bit types; keep it enabled only then.
+      // Word order only matters for 32-bit types
       const is32 = () => ['uint32', 'int32', 'float32'].includes(dtSel.value);
       woSel.disabled = !is32();
       dtSel.onchange = () => { src.DataType = dtSel.value === 'uint16' ? undefined : dtSel.value; woSel.disabled = !is32(); };
-      // Rather than guessing a register from a PDF, read the device and pick the value that looks right.
       const explore = btn('Browse…');
       explore.title = 'Read a block of registers from the device and choose one.';
       explore.onclick = () => openModbusExplorer(src, rerender);
@@ -7771,7 +7684,7 @@ function renderNodeEditor(node     , links       , cand                  , reren
     }
     card.appendChild(bodyRow);
 
-    // How the reading is taken: only the settings that mean something for this metric.
+    // How the reading is taken
     const opt = el('div');
     if (bidirectional && DIRECTIONAL_METRICS.includes(metric)) {
       const dirs = SIGNED_METRICS.includes(metric) ? ['out', 'in', 'split'] : ['out', 'in'];
@@ -7791,7 +7704,7 @@ function renderNodeEditor(node     , links       , cand                  , reren
       accSel.onchange = () => { src.Accumulation = accSel.value === 'lifetime' ? undefined : accSel.value; refreshDirty(); };
       opt.appendChild(slot('Counter', 'counter', accSel));
     }
-    // Input unit → converted to the metric's canonical unit on ingest. Store only a non-canonical choice.
+    // Input unit → converted to the metric's canonical unit on ingest.
     const [, , canonical, units] = metricMeta(metric);
     if (units.length > 1) {
       const unitSel = el('select');
@@ -7801,7 +7714,7 @@ function renderNodeEditor(node     , links       , cand                  , reren
       opt.appendChild(slot('Unit', 'unit', unitSel));
     }
     if (type !== 'derived') {
-      // Scale carries the magnitude; Invert carries the sign.
+      // Scale carries the magnitude
       const scaleIn = el('input', { type: 'number', step: 'any', value: Math.abs(src.Scale ?? 1), class: 'ne-narrow' });
       const setScale = (magnitude        , invert         ) => {
         const v = (invert ? -1 : 1) * (isNaN(magnitude) || magnitude === 0 ? 1 : Math.abs(magnitude));
@@ -7809,7 +7722,7 @@ function renderNodeEditor(node     , links       , cand                  , reren
       };
       scaleIn.onchange = () => setScale(+scaleIn.value, (src.Scale ?? 1) < 0);
       opt.appendChild(slot('Scale', 'scale', scaleIn));
-      // Sign only means anything where the value has a direction — power and current, not voltage/energy.
+      // Sign only means anything where the value has a direction
       if (SIGNED_METRICS.includes(metric)) {
         const inv = el('input', { type: 'checkbox' })                    ;
         inv.checked = (src.Scale ?? 1) < 0;
@@ -7819,7 +7732,7 @@ function renderNodeEditor(node     , links       , cand                  , reren
         opt.appendChild(s);
       }
     }
-    // On one line with the source where there is room; a phone wraps it under.
+    // On one line with the source where there is room
     [...opt.children].forEach((c     ) => bodyRow.appendChild(c));
     list.appendChild(card);
   });
@@ -7832,9 +7745,9 @@ function renderNodeEditor(node     , links       , cand                  , reren
     const setCell = (cell     , value               , err         , metric         ) => {
       cell.classList.remove('is-good', 'is-bad');
       if (value == null) { cell.textContent = err ? 'err' : '—'; if (err) cell.classList.add('is-bad'); cell.title = err || ('No live value yet. ' + LIVE_HINT); }
-      else { const cu = metricMeta(metric)[2]; cell.textContent = `${formatNum(value)} ${cu}`.trim(); cell.classList.add('is-good'); cell.title = LIVE_HINT; }
+      else { const cu = metricMeta(metric)[2]; cell.textContent = formatMeasure(value, cu); cell.classList.add('is-good'); cell.title = LIVE_HINT; }
     };
-    // A Modbus device is a shared serial resource — many gateways accept only one client at a time.
+    // A Modbus device is a shared serial resource
     const refresh = async (probe = false) => {
       let probeMsg = '';
       if (probe) {
@@ -7885,7 +7798,7 @@ function renderNodeEditor(node     , links       , cand                  , reren
     refreshBtn.onclick = () => refresh(true);
     liveSlot.append(liveStatus, refreshBtn);
     refresh(false);
-    // Self-cleaning: once this editor is replaced/closed its box leaves the DOM and the poll stops.
+    // Self-cleaning
     const timer = setInterval(() => { if (!document.body.contains(box)) { clearInterval(timer); return; } refresh(false); }, 2000);
   }
 
@@ -7914,7 +7827,6 @@ function renderNodeEditor(node     , links       , cand                  , reren
       chip.append(nm(other), x); chips.appendChild(chip);
     });
     if (!current.length) chips.appendChild(el('span', { class: 'ne-none', text: 'none' }));
-    // The picker lists every node in the hierarchy, which on a real install is hundreds of outlets.
     const options = [...cand.keys()].filter(id => id !== node.Id && !current.includes(id) && offer(id)).sort((a, b) => nm(a).localeCompare(nm(b)));
     const search = el('input', { type: 'search', placeholder: 'search…', class: 'ne-wire-search' })                    ;
     const sel = el('select', { class: 'ne-wire-pick' })                     ;
@@ -7942,9 +7854,8 @@ function renderNodeEditor(node     , links       , cand                  , reren
   wireSec.appendChild(wireRow('Fed by', links.filter(l => l.To === node.Id).map(l => l.From), o => addLink(o, node.Id), o => removeLink(o, node.Id),
     id => !feedsNothing((cand.get(id) || {}).kind)));
   wireSec.appendChild(wireRow('Feeds', links.filter(l => l.From === node.Id).map(l => l.To), o => addLink(node.Id, o), o => removeLink(node.Id, o)));
-  // A residual or untracked node is itself a remainder, with no reading of its own to be beyond.
   if (!feedsNothing(node.Kind) && node.Mode !== 'untracked' && node.Mode !== 'residual') {
-    // Explicit either way once touched: left blank, the bridge turns it on for panels, inverters and the grid.
+    // Explicit either way once touched
     const untrackedBox = el('input', { type: 'checkbox', checked: node.CreateUntracked ?? untrackedByDefault(node.Kind) })                    ;
     untrackedBox.onchange = () => { node.CreateUntracked = untrackedBox.checked; };
     wireSec.appendChild(field('Create untracked', el('span', { class: 'ne-check' }, untrackedBox,
@@ -7977,10 +7888,10 @@ function renderNodeEditor(node     , links       , cand                  , reren
   hiddenBox.onchange = () => { node.Hidden = hiddenBox.checked || undefined; };
   moreGrid.appendChild(field('Hidden', el('span', { class: 'ne-check' }, hiddenBox, el('span', { text: 'hide on the flow diagrams' }))));
 
-  // Where this node's EmonCMS feeds are filed; blank uses the EmonCMS page's tags.
+  // Where this node's EmonCMS feeds are filed
   const emonTag = el('input', { type: 'text', value: node.EmonCmsTag || '', placeholder: 'EmonCMS default' })                    ;
   emonTag.onchange = () => { node.EmonCmsTag = emonTag.value.trim() || undefined; };
-  // Previewed with this node's own id, label and kind: the tag it will actually get.
+  // Previewed with this node's own id, label and kind
   const nodeVars = { node: node.Id, label: node.Label || node.Id, kind: node.Kind || 'node' };
   const emonTagField = field('EmonCMS tag', emonTag);
   emonTagField.appendChild(templateHelp(emonTag, ['node', 'label', 'kind'], { examples: nodeVars, whenBlank: 'EmonCMS page default' }));
@@ -8012,7 +7923,6 @@ function renderNodeEditor(node     , links       , cand                  , reren
   return box;
 }
 
-/// Whether the filing section was left open, so a redraw after an edit inside it does not fold it away.
 let nodeEditorFilingOpen = false;
 /// Likewise for the plugin settings.
 let nodeEditorPluginsOpen = false;
@@ -9424,18 +9334,18 @@ function addEnergyOverviewSection(nav     , sections     ) {
   const status = el('span', { class: 'ld-count' });
   bar.append(showSel, instSel.wrap, refresh, status);
   head.appendChild(bar);
-  // The moment shown is the header's; this row only says which it is.
+  // The moment shown is the header's
   const hist = historyControl(() => load(), true);
   const histRow = el('div', { class: 'energy-history' }, hist.row);
   histRow.hidden = true;
   sec.appendChild(histRow);
   followRange(sec, r => {
     const span = rangeSpan(r);
-    // Only on the way out of live: a metric chosen while in the past stays chosen.
+    // Only on the way out of live
     const leftLive = !hist.day();
     hist.set(span ? span.day : '', span ? span.days : 1, span ? span.time : '');
     histRow.hidden = !span;
-    // A whole day, or a run of them, is a question about energy: power at the end of one says almost nothing.
+    // A whole day, or a run of them, is a question about energy
     if (span && ((leftLive && !span.time) || span.days > 1)) showSel.value = 'energy_d';
     load();
   });
@@ -9447,8 +9357,8 @@ function addEnergyOverviewSection(nav     , sections     ) {
   const summaryEl = el('div', { class: 'energy-summary' }); board.appendChild(summaryEl);
 
   const fmtPower = (w               ) => w == null ? '—'
-    : Math.abs(w) >= 1000 ? `${formatNum(w / 1000)} kW` : `${formatNum(Math.round(w))} W`;
-  const fmtEnergy = (v               , units        ) => v == null ? '—' : `${formatNum(Math.round(v * 10) / 10)} ${units || 'kWh'}`;
+    : Math.abs(w) >= 1000 ? `${formatNum(Math.round(w / 100) / 10)} kW` : `${formatNum(Math.round(w))} W`;
+  const fmtEnergy = (v               , units        ) => v == null ? '—' : formatMeasure(Math.round(v * 10) / 10, units || 'kWh');
 
   const gaugeArc = (fraction        , over         ) => {
     const R = 26, CX = 30, CY = 30;
@@ -9857,13 +9767,12 @@ function addOverviewSection(nav     , sections     ) {
   const stamp = el('span', { class: 'ld-count' });
   bar.append(showSel, refresh, stamp); sec.appendChild(bar);
 
-  // The period shown: live, or one the reader picked here or anywhere else.
-  // The moment shown is the header's.
+  // The period shown
   let range              = currentRange();
   const isLive = () => range.kind === 'live';
   followRange(sec, r => { range = r; load(); });
   const markRange = () => {
-    // A past period is a question about energy; power is only known for now.
+    // A past period is a question about energy
     showSel.disabled = !isLive();
     if (!isLive()) showSel.value = 'energy_d';
   };
@@ -9897,7 +9806,7 @@ function addOverviewSection(nav     , sections     ) {
 
   const fmtW = (w               ) => w == null ? '—'
     : Math.abs(w) >= 1000 ? `${formatNum(Math.round(w / 100) / 10)} kW` : `${formatNum(Math.round(w))} W`;
-  const fmtKwh = (v               ) => v == null ? '—' : `${formatNum(Math.round(v * 10) / 10)} kWh`;
+  const fmtKwh = (v               ) => v == null ? '—' : formatMeasure(Math.round(v * 10) / 10, 'kWh');
 
   const idsOfRole = (nodes       , role        ) => nodes.filter(n => n.balance === role && !n.id.includes('#')).map(n => n.id);
   const sumOfRole = (nodes       , role        ) => {
@@ -9946,8 +9855,7 @@ function addOverviewSection(nav     , sections     ) {
   };
 
   let withheld        = [];
-  /// Which alerts the reader has opened onto their withheld bindings. The alerts are rebuilt on every refresh,
-  /// so without this the list folded shut each time, usually mid-read.
+  /// Which alerts the reader has opened onto their withheld bindings.
   const opened = new Set        ();
 
   const alertCard = (level        , title        , state        , detail        , id         , onDismiss             ) => {
@@ -10097,7 +10005,7 @@ function addOverviewSection(nav     , sections     ) {
       const values = kind === 'home' ? homeValues() : sumSeries(ofRole(kind));
       if (!values.length || !values.some(v => v != null)) return;
       const known = values.filter((v)              => typeof v === 'number');
-      // Now for the last 24 hours; over a past period the average says more than its last reading.
+      // Now for the last 24 hours
       const nowV = isLive()
         ? [...values].reverse().find((v)              => typeof v === 'number') ?? null
         : known.length ? known.reduce((a, b) => a + b, 0) / known.length : null;
@@ -10251,7 +10159,7 @@ function addOverviewSection(nav     , sections     ) {
         const w = rangeWindow();
         past = `&at=${encodeURIComponent(w.to.toISOString())}${w.days > 1 ? '&span=' + w.days : ''}`;
       }
-      // Power is only asked for now; a past period still needs the graph's roles, so it reads the energy graph for both.
+      // Power is only asked for now
       const [p, e] = await Promise.all([api('/api/flow?metric=' + (past ? 'energy_d' : 'realpower') + past), api('/api/flow?metric=energy_d' + past)]);
       try { origin = (await api('/api/time')).body?.period ?? null; } catch { origin = null; }
       power = p.body; energy = e.body;
@@ -10652,19 +10560,9 @@ function addMqttImportSection(nav     , sections     ) {
 }
 
 // ── sections/nodedata.ts ────────────────────────────────────────
-// Node Data: every reading the energy flow is collecting, in one table.
-//
-// The chart shows one metric at a time and only what flows, so everything else the bridge ingests — a
-// battery's state of charge, a temperature, an inverter's frequency — had nowhere to be seen. This lists
-// each node against every metric bound to it.
-//
-// The column that matters is Updated. A dead publisher and a topic that was never right both show an
-// empty chart, and they need completely different fixes; the API reports a reading even after it has
-// expired (flagged, not hidden) precisely so the two can be told apart here.
-//
-// With history on, the same table can show a past moment instead, picked on a timeline (#514).
+// Node Data
 
-// Mirrors FlowUnits.cs — the canonical unit each metric is stored in, and its display name.
+// Mirrors FlowUnits.cs
 const UNITS                                   = {
   realpower: ['Power', 'W'], apparentpower: ['Apparent power', 'VA'], energy: ['Energy', 'kWh'],
   current: ['Current', 'A'], voltage: ['Voltage', 'V'], frequency: ['Frequency', 'Hz'],
@@ -10711,7 +10609,7 @@ function addNodeDataSection(nav     , sections     ) {
   sec.appendChild(strip.el);
   const wrap = el('div'); sec.appendChild(wrap);
 
-  // The moment shown, in epoch ms, or null for now. The header's time sets it; the timeline moves it within that range.
+  // The moment shown, in epoch ms, or null for now.
   let at                = null;
   let range                                                      = null;
   const historyOn = () => !!(state.data?.History || {}).Enabled;
@@ -10721,8 +10619,7 @@ function addNodeDataSection(nav     , sections     ) {
     problemsLab.classList[past() ? 'add' : 'remove']('is-hidden');
   };
 
-  // One row per (node, bound metric), from the configured hierarchy — so a binding that has never
-  // delivered still appears, which is exactly the case worth seeing.
+  // One row per (node, bound metric), from the configured hierarchy
   const rows = () => {
     const out        = [];
     (state.data?.EnergyFlow?.Nodes || []).forEach((n     ) => {
@@ -10781,7 +10678,7 @@ function addNodeDataSection(nav     , sections     ) {
   let live                      = {};
   const keyOf = (r     ) => `${r.node.Id}|${r.metric}`;
 
-  // Column index and direction; -1 keeps the configured order.
+  // Column index and direction
   const sort = { col: -1, desc: false };
   const shownOf = (r     ) => {
     if (r.fixed != null) return r.fixed;
@@ -10804,7 +10701,7 @@ function addNodeDataSection(nav     , sections     ) {
     list = list.filter(r => !f || `${r.node.Label || ''} ${r.node.Id} ${metricName(r.metric)} ${describe(r.src)}`.toLowerCase().includes(f));
     if (onlyProblems.checked && !past()) list = list.filter(r => {
       const v = live[keyOf(r)];
-      // A reading with no timestamp is not a problem — it is in use. Only nothing at all, or something stale.
+      // A reading with no timestamp is not a problem
       return r.fixed == null && (!v || (v.reported == null && v.value == null) || v.fresh === false);
     });
 
@@ -10826,7 +10723,7 @@ function addNodeDataSection(nav     , sections     ) {
 
     const t = el('table', { class: 'ld' });
     const head = el('tr');
-    // A past moment has no age to show: the reading is whatever history held then.
+    // A past moment has no age to show
     (past() ? ['Node', 'Metric', 'Value'] : ['Node', 'Metric', 'Value', 'Updated'])
       .forEach((h, i) => {
         const th = el('th', { class: i === 2 ? 'num sortable' : 'sortable',
@@ -10846,21 +10743,17 @@ function addNodeDataSection(nav     , sections     ) {
       // Where the reading comes from, on hover rather than a column of its own.
       tr.appendChild(el('td', { text: metricName(r.metric), title: describe(r.src) }));
 
-      // `reported` is the reading including one that has expired, and it only exists where the ingest can
-      // date its readings. `value` is the live figure the roll-up is using. Reading the first alone meant a
-      // source that cannot report ages showed "—" here while the diagram beside it drew that very number.
       const shown = r.fixed != null ? null : shownOf(r);
       const val = el('td', { class: 'num' });
-      if (r.fixed != null) val.append(el('span', { text: `${formatNum(shownAs(r.metric, r.fixed))} ${metricUnit(r.metric)}`.trim() }));
-      else if (shown != null) val.append(el('span', { text: `${formatNum(shownAs(r.metric, shown))} ${metricUnit(r.metric)}`.trim() }));
+      if (r.fixed != null) val.append(el('span', { text: formatMeasure(shownAs(r.metric, r.fixed), metricUnit(r.metric)) }));
+      else if (shown != null) val.append(el('span', { text: formatMeasure(shownAs(r.metric, shown), metricUnit(r.metric)) }));
       else { val.append(el('span', { style: { color: 'var(--muted)' }, text: '—' })); missing++; }
       tr.appendChild(val);
       if (past()) { tb.appendChild(tr); return; }
 
       const upd = el('td');
       if (r.fixed != null) upd.append(el('span', { class: 'desc', text: 'fixed' }));
-      // A value with no timestamp is not a source that never reported — it is one whose ingest does not
-      // date its readings. Calling it "never" while showing its number contradicts the row itself.
+      // A value with no timestamp is not a source that never reported
       else if (v && v.atUtc == null && shown != null)
         upd.append(el('span', { class: 'desc', title: 'This value is in use, but the source it came from does not record when it arrived, so it cannot be aged.', text: 'no timestamp' }));
       else if (!v || v.atUtc == null) upd.append(el('span', { style: { color: 'var(--muted)' }, text: 'never' }));
@@ -10907,7 +10800,7 @@ function addNodeDataSection(nav     , sections     ) {
     draw();
   };
 
-  /// The timeline: the busiest few nodes' power over the window, so the moment can be picked by its shape.
+  /// The timeline
   const loadStrip = async () => {
     const asked = range;
     if (!asked) return;
@@ -10933,7 +10826,7 @@ function addNodeDataSection(nav     , sections     ) {
       .map((s     , i        ) => ({ label: s.label || s.node, color: STRIP_COLOURS[i], values: s.values }));
     strip.el.hidden = false;
     strip.draw({ lines, points, bounds: { from: points[0], to: points[points.length - 1] }, width: 1200 });
-    // Opens on the newest reading; a moment still inside the window is kept.
+    // Opens on the newest reading
     if (at == null || at < points[0] || at > points[points.length - 1]) at = points[points.length - 1];
     strip.set({ from: at, to: at });
     load();
@@ -10944,10 +10837,10 @@ function addNodeDataSection(nav     , sections     ) {
   filter.oninput = draw;
   onlyProblems.onchange = draw;
   tagSel.onchange = () => { tag = tagSel.value; remember(TAG_KEY, tag); draw(); };
-  // Ages tick even when nothing new arrives — a row going stale is itself the event worth seeing.
+  // Ages tick even when nothing new arrives
   liveWhileActive(sec, () => 'flow:realpower', () => { if (!past()) load(); });
   setInterval(() => { if (sec.classList.contains('active') && !past() && !realtimeLive()) load(); }, 10000);
-  // The header's time: its moment on a timeline reaching back as far as the range does.
+  // The header's time
   followRange(sec, r => {
     range = rangeMoment(r);
     at = range ? range.at : null;
@@ -12080,7 +11973,7 @@ function addTrendsSection(nav     , sections     ) {
 // ── sections/node-trends.ts ─────────────────────────────────────
 // Node Trends.
 
-/// Nodes drawn in their own colour; the rest are one series.
+/// Nodes drawn in their own colour
 const OWN_COLOURS = 7;
 /// The categorical order, defined in styles.css for each theme.
 const SERIES = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)', 'var(--series-4)',
@@ -12326,23 +12219,23 @@ function addNodeTrendsSection(nav     , sections     ) {
     const cols                                                                                                                                            = [
       { head: 'Node', num: false, text: r => r.label, sort: r => r.label.toLowerCase() },
       { head: p.summable() ? `Total (${units})` : `Peak (${units})`, num: true,
-        text: r => r.headline == null ? '—' : formatNum(Number(r.headline.toFixed(2))),
+        text: r => r.headline == null ? '—' : formatAmount(r.headline),
         sort: r => r.headline ?? -Infinity,
         title: !p.summable() ? 'The highest reading in the window. These are not added up: a sum of them would be a quantity of nothing.'
           : 'Summed over the days that reported' + (partial ? `, including ${partial} as far as it has got.` : '.') },
       ...(p.rate() && units === 'W' ? [{ head: 'Energy (kWh, est.)', num: true,
-        text: (r     ) => r.kwh == null ? '—' : formatNum(Number(r.kwh.toFixed(3))),
+        text: (r     ) => r.kwh == null ? '—' : formatAmount(r.kwh, 3),
         sort: (r     ) => r.kwh ?? -Infinity,
         title: `Each sample held for its ${step}s step and added up. An estimate covering only the samples that exist.` }] : []),
       { head: `Mean per ${perDay ? 'day' : 'sample'} (${units})`, num: true,
-        text: r => r.mean == null ? '—' : formatNum(Number(r.mean.toFixed(2))), sort: r => r.mean ?? -Infinity,
+        text: r => r.mean == null ? '—' : formatAmount(r.mean), sort: r => r.mean ?? -Infinity,
         title: !perDay || !partial ? undefined
           : `Over the days that reported. ${partial} is one of them and is only part-way through, so the mean reads low until it ends.` },
       { head: `${perDay ? 'Days' : 'Samples'} with data`, num: true,
         text: r => `${r.covered} of ${days.length}`, sort: r => r.covered,
         cls: rows.every((r     ) => r.covered === days.length) ? 'col-full' : '' },
       p.summable() ? { head: `Peak (${units})`, num: true,
-        text: r => r.peakValue == null ? '—' : formatNum(Number(r.peakValue.toFixed(2))),
+        text: r => r.peakValue == null ? '—' : formatAmount(r.peakValue),
         sub: r => r.peakAt ? r.peakAt + (r.peakAt === partial ? ' · so far' : '') : '',
         sort: r => r.peakValue ?? -Infinity,
         title: perDay ? 'The highest day in the window, and which day it was.' : 'The highest reading in the window, and when it was.' }
@@ -15630,7 +15523,7 @@ async function showEmonCmsPlan() {
 }
 
 // ── kiosk.ts ────────────────────────────────────────────────────
-// Full-screen, read-only wall display at /kiosk. ?theme=dark|light picks the palette.
+// Full-screen, read-only wall display at /kiosk.
 
 const isKiosk = () => /^\/kiosk\/?$/i.test(location.pathname || '');
 
@@ -15657,7 +15550,7 @@ function kkNice(v        )         {
 
 const kkW = (w               ) => w == null ? '—'
   : Math.abs(w) >= 1000 ? `${formatNum(Math.round(Math.abs(w) / 100) / 10)} kW` : `${formatNum(Math.round(Math.abs(w)))} W`;
-const kkKwh = (v               ) => v == null ? '—' : `${formatNum(Math.round(v * 10) / 10)} kWh`;
+const kkKwh = (v               ) => v == null ? '—' : formatMeasure(Math.round(v * 10) / 10, 'kWh');
 const kkTop = (n     ) => !String(n.id).includes('#');
 const kkIds = (nodes       , role        ) => nodes.filter(n => n.balance === role && kkTop(n)).map(n => n.id);
 const kkSum = (nodes       , role        ) => {
@@ -15670,10 +15563,10 @@ const KK_EXPORT = SOURCE_COLOR.gridExport;
 const KK_HOME = 'var(--accent)';
 const KK_IDLE = 'var(--faint)';
 
-/// Battery colour by charge: good at 50% and up, warn from 20%, bad below.
+/// Battery colour by charge
 const kkSocLevel = (pct               ) => pct == null ? 'none' : pct >= 50 ? 'good' : pct >= 20 ? 'warn' : 'bad';
 
-/// Who feeds whom right now. Grid is + importing, battery is + discharging; solar serves the home first.
+/// Who feeds whom right now.
 function kkSplit(p                                                                                            ) {
   const pos = (v               ) => Math.max(0, v || 0);
   let solar = pos(p.solar), home = pos(p.home);
@@ -15709,7 +15602,7 @@ const kkStop = (o        , c        , a = 1) => {
   return s;
 };
 
-/// The battery glyph: fill to the charge, coloured by level, with a sweep while charging or discharging.
+/// The battery glyph
 function kkBattery(pct               , W        , H        , mode                               ) {
   const svg = svgEl('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, class: 'kk-batt kk-soc-' + kkSocLevel(pct) });
   const id = kkId(), r = H * .16, ir = H * .1, fh = H - 16;
@@ -15752,7 +15645,7 @@ function kkBattery(pct               , W        , H        , mode               
   return svg;
 }
 
-/// Solar on top, grid and battery either side, home below; arrows run the way power moves, as wide as it is.
+/// Solar on top, grid and battery either side, home below
 function kkFlow(s       , W        , H        ) {
   const VW = Math.max(W, 1600), VH = H * VW / W;
   const svg = svgEl('svg', { width: W, height: H, viewBox: `0 0 ${VW} ${VH}`, class: 'kk-flow-svg kk-soc-' + kkSocLevel(s.soc) });
@@ -15810,7 +15703,7 @@ function kkFlow(s       , W        , H        ) {
     const grad = svgEl('linearGradient', { id: gid, gradientUnits: 'userSpaceOnUse', x1: x0, y1: y0, x2: x1, y2: y1 });
     grad.append(kkStop(0, c0), kkStop(1, c1));
     defs.appendChild(grad);
-    // The head points the way the line arrives: down for 'v', sideways for the rest.
+    // The head points the way the line arrives
     const [ux, uy] = k === 'v' ? [0, 1] : [Math.sign(x1 - x0), 0];
     const len = Math.max(24, sw * .9), half = sw / 2 + Math.max(9, sw * .3);
     const bx = x1 - ux * len, by = y1 - uy * len;
@@ -16086,7 +15979,7 @@ function startKiosk() {
         el('div', { class: 'kk-load-bar' }, fill));
     });
     loads.replaceChildren(...rows);
-    // Only whole rows: drop what doesn't fit.
+    // Only whole rows
     while (loads.childElementCount > 1 && loads.clientHeight > 0 && loads.scrollHeight > loads.clientHeight + 1) loads.lastChild.remove();
     drawDay(false);
   };

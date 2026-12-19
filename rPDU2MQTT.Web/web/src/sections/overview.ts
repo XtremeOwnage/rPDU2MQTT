@@ -1,4 +1,4 @@
-import { api, el, activate, navLink, formatNum, btn } from '../helpers.js';
+import { api, el, activate, navLink, formatNum, formatMeasure, btn } from '../helpers.js';
 import { liveWhileActive, realtimeLive } from '../realtime.js';
 import { drawEnergyFlow, type FlowArm } from '../energy-diagram.js';
 import { sparkline, KIND_COLOR } from '../charts.js';
@@ -36,13 +36,12 @@ export function addOverviewSection(nav: any, sections: any) {
   const stamp = el('span', { class: 'ld-count' });
   bar.append(showSel, refresh, stamp); sec.appendChild(bar);
 
-  // The period shown: live, or one the reader picked here or anywhere else.
-  // The moment shown is the header's.
+  // The period shown
   let range: SharedRange = currentRange();
   const isLive = () => range.kind === 'live';
   followRange(sec, r => { range = r; load(); });
   const markRange = () => {
-    // A past period is a question about energy; power is only known for now.
+    // A past period is a question about energy
     showSel.disabled = !isLive();
     if (!isLive()) showSel.value = 'energy_d';
   };
@@ -76,7 +75,7 @@ export function addOverviewSection(nav: any, sections: any) {
 
   const fmtW = (w: number | null) => w == null ? '—'
     : Math.abs(w) >= 1000 ? `${formatNum(Math.round(w / 100) / 10)} kW` : `${formatNum(Math.round(w))} W`;
-  const fmtKwh = (v: number | null) => v == null ? '—' : `${formatNum(Math.round(v * 10) / 10)} kWh`;
+  const fmtKwh = (v: number | null) => v == null ? '—' : formatMeasure(Math.round(v * 10) / 10, 'kWh');
 
   const idsOfRole = (nodes: any[], role: string) => nodes.filter(n => n.balance === role && !n.id.includes('#')).map(n => n.id);
   const sumOfRole = (nodes: any[], role: string) => {
@@ -125,8 +124,7 @@ export function addOverviewSection(nav: any, sections: any) {
   };
 
   let withheld: any[] = [];
-  /// Which alerts the reader has opened onto their withheld bindings. The alerts are rebuilt on every refresh,
-  /// so without this the list folded shut each time, usually mid-read.
+  /// Which alerts the reader has opened onto their withheld bindings.
   const opened = new Set<string>();
 
   const alertCard = (level: string, title: string, state: string, detail: string, id?: string, onDismiss?: () => void) => {
@@ -276,7 +274,7 @@ export function addOverviewSection(nav: any, sections: any) {
       const values = kind === 'home' ? homeValues() : sumSeries(ofRole(kind));
       if (!values.length || !values.some(v => v != null)) return;
       const known = values.filter((v): v is number => typeof v === 'number');
-      // Now for the last 24 hours; over a past period the average says more than its last reading.
+      // Now for the last 24 hours
       const nowV = isLive()
         ? [...values].reverse().find((v): v is number => typeof v === 'number') ?? null
         : known.length ? known.reduce((a, b) => a + b, 0) / known.length : null;
@@ -430,7 +428,7 @@ export function addOverviewSection(nav: any, sections: any) {
         const w = rangeWindow();
         past = `&at=${encodeURIComponent(w.to.toISOString())}${w.days > 1 ? '&span=' + w.days : ''}`;
       }
-      // Power is only asked for now; a past period still needs the graph's roles, so it reads the energy graph for both.
+      // Power is only asked for now
       const [p, e] = await Promise.all([api('/api/flow?metric=' + (past ? 'energy_d' : 'realpower') + past), api('/api/flow?metric=energy_d' + past)]);
       try { origin = (await api('/api/time')).body?.period ?? null; } catch { origin = null; }
       power = p.body; energy = e.body;
