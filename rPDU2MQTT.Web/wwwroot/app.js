@@ -47,6 +47,24 @@ function el(tag        , props      , ...children       )      {
 // A small ".small" button (add a class like "danger"/"primary" via cls).
 function btn(label        , cls         )      { return el('button', { class: 'small' + (cls ? ' ' + cls : ''), text: label }); }
 
+/// Runs `work` with the button greyed out and spinning, then shows green or red for a few seconds.
+/// `work` returns false for a failure; anything else counts as success.
+async function busyButton(b                   , work                    )               {
+  if (b.classList.contains('is-busy')) return;
+  clearTimeout((b       )._resultTimer);
+  b.classList.remove('btn-ok', 'btn-bad');
+  b.classList.add('is-busy'); b.disabled = true;
+  let ok                 = true, out     ;
+  try { out = await work(); ok = out === null ? null : out !== false && out?.ok !== false; }
+  catch (e) { ok = false; throw e; }
+  finally {
+    b.classList.remove('is-busy'); b.disabled = false;
+    if (ok !== null) b.classList.add(ok ? 'btn-ok' : 'btn-bad');
+    (b       )._resultTimer = setTimeout(() => b.classList.remove('btn-ok', 'btn-bad'), 4000);
+  }
+  return out;
+}
+
 function formatNum(v     ) { return (typeof v === 'number' && Number.isFinite(v)) ? v.toLocaleString('en-US', { maximumFractionDigits: 3 }) : String(v); }
 
 // Units that step by a thousand, smallest first. Only the ones where a reading realistically crosses the
@@ -4971,12 +4989,15 @@ function addControlSection(nav     , sections     ) {
       const tdDev = document.createElement('td'); tdDev.textContent = o.device; tr.appendChild(tdDev);
       const tdName = document.createElement('td');
       tdName.appendChild(document.createTextNode('#' + o.number + ' — ' + (o.name || '')));
-      // Current write-action config, so changes made via HA are visible here.
-      const cfg = document.createElement('div'); cfg.className = 'ld-count';
-      cfg.textContent = 'delays: on ' + o.onDelay + 's / off ' + o.offDelay + 's / reboot ' + o.rebootDelay + 's · power-on: ' + (o.poaAction || '?');
-      tdName.appendChild(cfg); tr.appendChild(tdName);
-      // Editable PDU label.
+      if (!o.plugin) {
+        const cfg = document.createElement('div'); cfg.className = 'ld-count';
+        cfg.textContent = 'delays: on ' + o.onDelay + 's / off ' + o.offDelay + 's / reboot ' + o.rebootDelay + 's · power-on: ' + (o.poaAction || '?');
+        tdName.appendChild(cfg);
+      }
+      tr.appendChild(tdName);
       const tdLabel = document.createElement('td');
+      if (o.plugin) { tdLabel.textContent = '—'; tdLabel.style.color = 'var(--muted)'; tr.appendChild(tdLabel); }
+      else {
       const lin = document.createElement('input'); lin.type = 'text'; lin.value = o.label || ''; lin.style.width = '150px'; lin.disabled = !enabled;
       const setBtn = btn('Set'); setBtn.disabled = !enabled; setBtn.style.marginLeft = '6px';
       setBtn.onclick = () => setLabel(o, lin.value);
@@ -4988,13 +5009,17 @@ function addControlSection(nav     , sections     ) {
         tdLabel.appendChild(resetBtn);
       }
       tr.appendChild(tdLabel);
+      }
       const tdState = document.createElement('td');
       const dot = document.createElement('span'); dot.className = 'dot ' + (o.state === 'on' ? 'good' : 'bad'); tdState.appendChild(dot);
       tdState.appendChild(document.createTextNode(o.state || '?')); tr.appendChild(tdState);
       const tdAct = document.createElement('td');
-      [['On', 'on'], ['Off', 'off'], ['Reboot', 'reboot'], ['Reset Stats', 'resetstats']].forEach(([lab, a]) => {
-        const b = btn(lab, a === 'off' ? 'danger' : ''); b.disabled = !enabled; b.style.marginRight = '6px'; b.onclick = () => act(o, a); tdAct.appendChild(b);
+      const allowed           = o.actions || (enabled ? ['on', 'off', 'reboot', 'resetstats'] : []);
+      const offered = o.plugin ? [['On', 'on'], ['Off', 'off'], ['Reboot', 'reboot']].filter(([, a]) => allowed.includes(a)) : [['On', 'on'], ['Off', 'off'], ['Reboot', 'reboot'], ['Reset Stats', 'resetstats']];
+      offered.forEach(([lab, a]) => {
+        const b = btn(lab, a === 'off' ? 'danger' : ''); b.disabled = !allowed.includes(a); b.style.marginRight = '6px'; b.onclick = () => act(o, a); tdAct.appendChild(b);
       });
+      if (o.plugin && !offered.length) { tdAct.textContent = 'Monitor only'; tdAct.style.color = 'var(--muted)'; }
       tr.appendChild(tdAct); tb.appendChild(tr);
     });
     t.appendChild(tb); tableWrap.innerHTML = ''; tableWrap.appendChild(t);
@@ -5003,7 +5028,7 @@ function addControlSection(nav     , sections     ) {
     const r = await api(withInstance('/api/control/outlets', instSel));
     if (!r.body.ok) { tableWrap.innerHTML = '<div class="desc" style="color:var(--bad)">' + (r.body.message || 'Could not load outlets.') + '</div>'; return; }
     rows = r.body.outlets || []; groups = r.body.groups || []; devices = r.body.devices || []; enabled = !!r.body.actionsEnabled;
-    warn.style.display = enabled ? 'none' : 'block'; drawGroups(); drawDevices(); draw();
+    warn.style.display = enabled || !rows.some(o => !o.plugin) ? 'none' : 'block'; drawGroups(); drawDevices(); draw();
   };
   refresh.onclick = load; filter.oninput = draw;
   link.onclick = () => { activate(link, sec); load(); };
@@ -14114,10 +14139,14 @@ function addPluginsSection(nav     , sections     ) {
   sec.appendChild(el('h2', { text: 'Plugins' }));
   const list = el('div'); sec.appendChild(list);
 
-  const isOff = (key        ) => (state.data.DisabledPlugins || []).some((k        ) => k.toLowerCase() === key.toLowerCase());
-  const setOff = (key        , off         ) => {
-    const keep = (state.data.DisabledPlugins || []).filter((k        ) => k.toLowerCase() !== key.toLowerCase());
-    state.data.DisabledPlugins = off ? [...keep, key] : keep;
+  // Off-by-default plugins load only when listed in EnabledPlugins.
+  const listOf = (p     ) => p.defaultOff ? 'EnabledPlugins' : 'DisabledPlugins';
+  const listed = (p     ) => (state.data[listOf(p)] || []).some((k        ) => k.toLowerCase() === p.key.toLowerCase());
+  const isOff = (p     ) => p.defaultOff ? !listed(p) : listed(p);
+  const setOff = (p     , off         ) => {
+    const name = listOf(p);
+    const keep = (state.data[name] || []).filter((k        ) => k.toLowerCase() !== p.key.toLowerCase());
+    state.data[name] = off !== !!p.defaultOff ? [...keep, p.key] : keep;
     refreshDirty();
   };
 
@@ -14126,9 +14155,9 @@ function addPluginsSection(nav     , sections     ) {
     if (!plugins.length) { list.appendChild(el('div', { class: 'desc', text: 'No plugins found.' })); return; }
     for (const p of plugins) {
       const input      = el('input', { type: 'checkbox', class: 'switch' });
-      input.checked = !isOff(p.key);
+      input.checked = !isOff(p);
       const label = el('span', { class: 'switch-state', text: input.checked ? 'On' : 'Off' });
-      input.onchange = () => { setOff(p.key, !input.checked); label.textContent = input.checked ? 'On' : 'Off'; };
+      input.onchange = () => { setOff(p, !input.checked); label.textContent = input.checked ? 'On' : 'Off'; };
       const meta = [p.version, p.bundled ? 'Bundled' : 'External', p.disabled ? 'Not loaded' : p.error ? 'Failed: ' + p.error : 'Loaded']
         .filter(Boolean).join(' · ');
       const f = el('div', { class: 'field' }, el('label', { text: p.name }));
@@ -14136,7 +14165,7 @@ function addPluginsSection(nav     , sections     ) {
       const provides = capabilityText(p.capabilities);
       if (provides) f.appendChild(el('div', { class: 'desc', text: 'Provides: ' + provides }));
       f.append(el('div', { class: 'desc', text: meta }), el('label', { class: 'switch-wrap' }, input, label));
-      f.dataset.path = 'DisabledPlugins.' + p.key;
+      f.dataset.path = listOf(p) + '.' + p.key;
       list.appendChild(f);
     }
   };
@@ -14202,7 +14231,10 @@ function ruleTags(match        ) {
 /// The tags panel for the PDU page, and the load that reads the discovered PDUs and outlets into it.
 function renderPduTags()                                                 {
   const box = el('div', { class: 'pdu-tags', style: { margin: '18px 0' } });
-  let graph      = null;
+  let devices               = null;
+
+  const row = (name        , id        , indent = false) => el('tr', {},
+    el('td', { text: name, style: indent ? { paddingLeft: '22px' } : {} }), el('td', { class: 'desc', text: id }), el('td', {}, ruleTags(id)));
 
   const draw = () => {
     box.innerHTML = '';
@@ -14220,10 +14252,7 @@ function renderPduTags()                                                 {
     defaults.appendChild(dbody);
     box.appendChild(defaults);
 
-    const derived = (graph?.nodes || [])
-      .filter((n     ) => /^(pdu|outlet):/.test(String(n.id || '')))
-      .sort((a     , b     ) => String(a.id).localeCompare(String(b.id), undefined, { numeric: true }));
-    if (!derived.length) {
+    if (!devices?.length) {
       box.appendChild(el('div', { class: 'desc', style: { marginTop: '8px' },
         text: 'No PDU or outlet has been reported yet, so there is nothing to tag individually.' }));
       return;
@@ -14231,14 +14260,19 @@ function renderPduTags()                                                 {
     const items = el('table', { class: 'ld', style: { marginTop: '10px' } });
     items.appendChild(el('thead', {}, el('tr', {}, el('th', { text: 'PDU or outlet' }), el('th', { text: 'Id' }), el('th', { text: 'Its own tags' }))));
     const ibody = el('tbody');
-    derived.forEach((n     ) => ibody.appendChild(el('tr', {},
-      el('td', { text: n.label || n.id }), el('td', { class: 'desc', text: n.id }), el('td', {}, ruleTags(n.id)))));
+    devices.forEach((d     ) => {
+      ibody.appendChild(row(d.label || d.id, d.id));
+      (d.outlets || []).forEach((o     ) => ibody.appendChild(row(o.label || o.id, o.id, true)));
+    });
     items.appendChild(ibody);
     box.appendChild(items);
   };
 
   const load = async () => {
-    try { const r      = await api('/api/flow'); graph = r?.body?.ok ? r.body : null; } catch { graph = null; }
+    try {
+      const r      = await api('/api/tag-nodes');
+      devices = r?.body?.ok ? r.body.devices : null;
+    } catch { devices = null; }
     draw();
   };
 
@@ -14264,7 +14298,7 @@ async function loadPluginPages() {
 }
 
 const pluginPageHost = () => ({ api, btn, el, ensure, toast, state, refreshDirty, saveConfig, openHistorySheet, busyInSection, timelineStrip, stepToFit,
-  openSheet, closeSheet, svgEl, formatMeasure, sparkline, analyse, circuitSession, searchSelect, makeMenu, saveFile,
+  openSheet, closeSheet, svgEl, formatMeasure, sparkline, analyse, circuitSession, searchSelect, makeMenu, saveFile, tagInput, busyButton,
   pdf: { document: pdfDocument, page: pdfPage, textWidth: pdfTextWidth, wrap: pdfWrap },
   followRange, rangeMoment, goLive: () => setRange(LIVE),
   temp: { unit: tempUnit, to: toTemp, from: fromTemp, fmt: fmtTemp } });
@@ -14314,6 +14348,26 @@ async function fetchChoices(path        )                              {
   } catch { return []; }
 }
 
+/// A searchable picker whose choices load later.
+function choicePicker(current              , set                     )      {
+  const wrap      = el('div', { class: 'choice-pick' });
+  let disabled = false;
+  const draw = (choices                    ) => {
+    const cur = current();
+    const list = [{ value: '', label: '(none)' }, ...choices.map(([value, label]) => ({ value, label }))];
+    if (cur && !choices.some(([v]) => v === cur)) list.push({ value: cur, label: cur + ' — not recognised' });
+    const pick = searchSelect(list, cur, set);
+    pick.querySelector('.ss-btn').disabled = disabled;
+    wrap.innerHTML = '';
+    wrap.appendChild(pick);
+  };
+  wrap.addEventListener('change', (e       ) => { if (e.target !== wrap) e.stopPropagation(); });
+  wrap.fill = draw;
+  Object.defineProperty(wrap, 'disabled', { get: () => disabled, set: (d         ) => { disabled = d; const b = wrap.querySelector('.ss-btn'); if (b) b.disabled = d; } });
+  draw([]);
+  return wrap;
+}
+
 function scalarInput(node     , obj     )      {
   const touched = () => refreshDirty();
   let el     ;
@@ -14321,20 +14375,9 @@ function scalarInput(node     , obj     )      {
     el = document.createElement('input'); el.type = 'checkbox'; el.className = 'switch'; el.checked = !!(obj[node.key] ?? node.default);
     el.onchange = () => { obj[node.key] = el.checked; touched(); };
   } else if (node.choicesFrom) {
-    el = document.createElement('select');
-    const current = obj[node.key] == null ? '' : String(obj[node.key]);
-    const fill = (choices                    ) => {
-      el.innerHTML = '';
-      const list = choices.slice();
-      if (current && !list.some(([v]) => v === current)) list.push([current, current + ' — not recognised']);
-      [['', '(none)']                    , ...list].forEach(([v, label]) => {
-        const o = document.createElement('option'); o.value = v; o.textContent = label; el.appendChild(o);
-      });
-      el.value = current;
-    };
-    fill([]);
-    fetchChoices(node.choicesFrom).then(fill);
-    el.onchange = () => { obj[node.key] = el.value === '' ? undefined : el.value; touched(); };
+    el = choicePicker(() => obj[node.key] == null ? '' : String(obj[node.key]),
+      v => { obj[node.key] = v === '' ? undefined : v; touched(); });
+    fetchChoices(node.choicesFrom).then(el.fill);
   } else if (node.type === 'enum') {
     el = document.createElement('select');
     // A blank choice means unset; leave the field out.
@@ -14354,7 +14397,14 @@ function scalarInput(node     , obj     )      {
     el = document.createElement('input'); el.type = 'number'; if (node.type === 'double') el.step = 'any';
     if (node.min != null) el.min = node.min; if (node.max != null) el.max = node.max;
     if (obj[node.key] != null) el.value = obj[node.key];
-    el.onchange = () => { obj[node.key] = el.value === '' ? null : Number(el.value); touched(); };
+    else if (node.default != null) el.value = node.default;
+    el.onchange = () => {
+      const n = Number(el.value);
+      const bad = el.value !== '' && (!Number.isFinite(n) || (node.min != null && n < node.min) || (node.max != null && n > node.max));
+      el.setCustomValidity(bad ? `Between ${node.min ?? '…'} and ${node.max ?? '…'}.` : '');
+      if (bad) { el.reportValidity(); return; }
+      obj[node.key] = el.value === '' ? null : n; touched();
+    };
   } else {
     el = document.createElement('input'); el.type = node.type === 'password' ? 'password' : 'text';
     if (obj[node.key] != null) el.value = obj[node.key];
@@ -14623,10 +14673,17 @@ function renderList(node     , arr       , path          ) {
 
   if (node.choicesFrom) {
     if (node.description) { const d = document.createElement('div'); d.className = 'desc'; d.textContent = node.description; fs.appendChild(d); }
+    const search = el('input', { type: 'search', placeholder: 'Search…', class: 'choice-search' })                    ;
+    fs.appendChild(search);
     const boxes = el('div', { class: 'choice-boxes' });
+    let loaded                     = [];
+    search.oninput = () => draw(loaded);
+    search.addEventListener('change', e => e.stopPropagation());
     const draw = (choices                    ) => {
+      loaded = choices;
       boxes.innerHTML = '';
-      const list = choices.slice();
+      const q = search.value.trim().toLowerCase();
+      const list = choices.filter(([v, l]) => !q || arr.includes(v) || (v + ' ' + l).toLowerCase().includes(q));
       arr.filter(v => !list.some(([c]) => c === v)).forEach(v => list.push([v, v + ' — not recognised']));
       list.forEach(([v, label]) => {
         const cb = el('input', { type: 'checkbox' })                    ;
@@ -14669,6 +14726,18 @@ function renderList(node     , arr       , path          ) {
       const del = btn('Remove', 'danger');
       del.onclick = () => { arr.splice(idx, 1); rebuild(); refreshDirty(); };
       wrap.appendChild(del);
+      // A plugin list entry (e.g. Plugins.kasa.Devices[n]) can be tested alone, unsaved.
+      if (path[0] === 'Plugins' && path.length === 3) {
+        const [, pid, listKey] = path;
+        const test = btn('Test');
+        test.style.display = 'none';
+        test.onclick = () => {
+          const item = arr[idx] || {};
+          busyButton(test, () => testPluginSettings(pid, { ...(state.data.Plugins?.[pid] || {}), [listKey]: [item] }, item.Name || item.Id || item.Host || 'entry'));
+        };
+        testsUnsaved(pid).then(yes => { if (yes) test.style.display = ''; });
+        wrap.appendChild(test);
+      }
     }
     renderValue(fixedKey ? withoutKey(node.valueSchema, fixedKey) : node.valueSchema, arr, idx, wrap, [...path, String(idx)]);
     entries.appendChild(wrap);
@@ -14981,7 +15050,7 @@ function build() {
 
   const byKey = new Map(state.schema.map((n     ) => [n.key, n]));
   // Sections with no page of their own.
-  const HIDDEN = new Set(['EnergyFlow', 'Plugins', 'Health', 'Debug', 'PlanStorage', 'Api', 'Cache', 'DisabledPlugins']);
+  const HIDDEN = new Set(['EnergyFlow', 'Plugins', 'Health', 'Debug', 'PlanStorage', 'Api', 'Cache', 'DisabledPlugins', 'EnabledPlugins']);
   // The PDU pages need the Vertiv plugin.
   const noPdu = !integrationIds.has('vertiv');
   if (noPdu) PDU_BLOCK.forEach(k => HIDDEN.add(k));
@@ -15005,7 +15074,12 @@ function build() {
     placed.add(p);
     return [{ tool: pluginPageTool(p) }];
   }));
-  pluginPages.filter(p => !placed.has(p)).forEach(p => (navItems[NAV_GROUPS.findIndex(g => g.title === (NAV_GROUP_ALIASES[p.group] ?? p.group))] ?? navItems[navItems.length - 1]).push({ tool: pluginPageTool(p) }));
+  // A plugin page in the group of its plugin's settings follows them.
+  pluginPages.filter(p => !placed.has(p)).forEach(p => {
+    const gi = NAV_GROUPS.findIndex(g => g.title === (NAV_GROUP_ALIASES[p.group] ?? p.group));
+    const own = gi >= 0 && navGroups[gi].items.some(x => 'schema' in x && x.schema === p.integration);
+    (navItems[gi] ?? navItems[navItems.length - 1]).push(own ? { tool: pluginPageTool(p), child: true, after: p.integration } : { tool: pluginPageTool(p) });
+  });
   navItems.forEach((list, i) => list.forEach(it => {
     // Place a tool after its first present anchor, behind tools already there; otherwise at the end.
     const items = navGroups[i].items;
@@ -15299,9 +15373,7 @@ function sectionActions(node     ) {
 
   const add = (label        , fn     , cls         ) => {
     const b = btn(label, cls);
-    b.onclick = async () => {
-      const was = b.textContent;
-      b.disabled = true; b.textContent = 'Working…';
+    b.onclick = () => busyButton(b, async () => {
       result.textContent = '';
       result.className = 'desc test-result';
       try {
@@ -15310,12 +15382,13 @@ function sectionActions(node     ) {
           result.textContent = (out.ok ? '✓ ' : '✗ ') + out.message;
           result.classList.add(out.ok ? 'test-ok' : 'test-bad');
         }
+        return out ?? null;
       } catch (e     ) {
-        // A throwing action must not leave the button stuck on "Working…".
         result.textContent = '✗ ' + (e?.message || e);
         result.classList.add('test-bad');
-      } finally { b.disabled = false; b.textContent = was; }
-    };
+        return false;
+      }
+    });
     bar.appendChild(b);
   };
 
@@ -15461,10 +15534,41 @@ async function clearHa() {
 // replaces; they stay until every built-in is converted.
 
 /// Run one action and report what came back.
+let integrationsCache                        = null;
+function integrationList()                 {
+  integrationsCache ??= api('/api/integrations').then(r => (r.body?.ok ? r.body.integrations || [] : [])).catch(() => []);
+  return integrationsCache;
+}
+
+/// Whether this plugin's Test runs on the unsaved form.
+async function testsUnsaved(id        )                   {
+  return (await integrationList()).some((i     ) => i.id === id && (i.capabilities || []).includes('tests-unsaved'));
+}
+
+/// Test a plugin against the given (unsaved) settings section.
+async function testPluginSettings(id        , settings     , what        ) {
+  toast(`Testing ${what}…`, true);
+  let out            ;
+  try {
+    const r = await api(`/api/integrations/${encodeURIComponent(id)}/probe`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ settings }),
+    });
+    const o = testOutcome(r.body);
+    out = { ok: o.ok && !!r.body?.ok, message: o.message || `${what}: no answer.` };
+  } catch (e     ) {
+    out = { ok: false, message: `${what}: could not reach the bridge (${e?.message || e}).` };
+  }
+  toast(out.message, out.ok);
+  return out;
+}
+
 async function runIntegrationAction(id        , action     ) {
   // Anything that removes something at the far end is confirmed, and named, before it happens.
   if (action.effect === 'destructive'
-    && !confirm(`${action.title}\n\n${action.description}\n\nThis cannot be undone. Continue?`)) return;
+    && !confirm(`${action.title}\n\n${action.description}\n\nThis cannot be undone. Continue?`)) return null;
+
+  if (action.name === 'probe' && await testsUnsaved(id))
+    return testPluginSettings(id, state.data?.Plugins?.[id] || {}, action.title);
 
   toast(`${action.title}…`, true);
   const r = await api(`/api/integrations/${encodeURIComponent(id)}/${encodeURIComponent(action.name)}`, { method: 'POST' });
@@ -15473,8 +15577,9 @@ async function runIntegrationAction(id        , action     ) {
   const result = body.result ?? {};
   const message = body.message ?? result.message ?? result.detail
     ?? (body.ok ? `${action.title} finished.` : `${action.title} failed.`);
-  toast(message, body.ok !== false && result.ok !== false);
-  return body;
+  const ok = body.ok !== false && result.ok !== false;
+  toast(message, ok);
+  return { ok, message, body };
 }
 
 /// The buttons for one integration, or null when it has none to offer.
@@ -15488,7 +15593,7 @@ async function integrationActionBar(id        )               {
   found.actions.forEach((a     ) => {
     const b = btn(a.title, a.effect === 'destructive' ? 'danger' : a.effect === 'write' ? 'primary' : undefined);
     b.title = a.description;
-    b.onclick = () => runIntegrationAction(id, a);
+    b.onclick = () => busyButton(b, () => runIntegrationAction(id, a));
     bar.appendChild(b);
   });
   return bar;

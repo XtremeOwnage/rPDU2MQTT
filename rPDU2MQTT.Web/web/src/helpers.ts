@@ -24,6 +24,24 @@ export function el(tag: string, props?: any, ...children: any[]): any {
 // A small ".small" button (add a class like "danger"/"primary" via cls).
 export function btn(label: string, cls?: string): any { return el('button', { class: 'small' + (cls ? ' ' + cls : ''), text: label }); }
 
+/// Runs `work` with the button greyed out and spinning, then shows green or red for a few seconds.
+/// `work` returns false for a failure; anything else counts as success.
+export async function busyButton(b: HTMLButtonElement, work: () => Promise<any>): Promise<any> {
+  if (b.classList.contains('is-busy')) return;
+  clearTimeout((b as any)._resultTimer);
+  b.classList.remove('btn-ok', 'btn-bad');
+  b.classList.add('is-busy'); b.disabled = true;
+  let ok: boolean | null = true, out: any;
+  try { out = await work(); ok = out === null ? null : out !== false && out?.ok !== false; }
+  catch (e) { ok = false; throw e; }
+  finally {
+    b.classList.remove('is-busy'); b.disabled = false;
+    if (ok !== null) b.classList.add(ok ? 'btn-ok' : 'btn-bad');
+    (b as any)._resultTimer = setTimeout(() => b.classList.remove('btn-ok', 'btn-bad'), 4000);
+  }
+  return out;
+}
+
 export function formatNum(v: any) { return (typeof v === 'number' && Number.isFinite(v)) ? v.toLocaleString('en-US', { maximumFractionDigits: 3 }) : String(v); }
 
 // Units that step by a thousand, smallest first. Only the ones where a reading realistically crosses the

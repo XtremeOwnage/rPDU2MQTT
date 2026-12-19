@@ -1,12 +1,12 @@
 // Schema-driven config form, nav, and build().
-import { ensure, el, btn, activate, slug, api, toast, navLink, navLabel, navMatches } from './helpers.js';
+import { ensure, el, btn, busyButton, activate, slug, api, toast, navLink, navLabel, navMatches } from './helpers.js';
 import { templateHelp } from './template-field.js';
 import { state } from './state.js';
 import { expectRestart } from './realtime.js';
 import { registerField, clearFieldRegistry, refreshDirty, onDirty, changeCountFor } from './dirty.js';
 import { renderOverrides, previewOverridePaths } from './overrides.js';
 import { tagInput } from './tags.js';
-import { testMqtt, testPdu, testEmonCms, provisionEmonCmsFeeds, deleteEmonCmsFeeds, cleanupEmonCmsInputs, cleanupEmonCmsFeeds, showEmonCmsPlan, rediscoverHa, clearHa, testModbus, testHistory, integrationActionBar } from './actions.js';
+import { testMqtt, testPdu, testEmonCms, provisionEmonCmsFeeds, deleteEmonCmsFeeds, cleanupEmonCmsInputs, cleanupEmonCmsFeeds, showEmonCmsPlan, rediscoverHa, clearHa, testModbus, testHistory, integrationActionBar, testsUnsaved, testPluginSettings } from './actions.js';
 import { addPathsSection } from './sections/paths.js';
 import { addDiagnosticsSection } from './sections/diagnostics.js';
 import { addControlSection } from './sections/control.js';
@@ -15,6 +15,7 @@ import { addFlowSection, addNodesSection, addEnergyOverviewSection, addMqttImpor
 import { addNodeDataSection } from './sections/nodedata.js';
 import { addTrendsSection } from './sections/trends.js';
 import { renderPduTags } from './sections/pdu-tags.js';
+import { searchSelect } from './search-select.js';
 import { addMqttExplorerSection, openMqttExplorer, openRegisterExplorer } from './sections/explorer.js';
 import { addNodeTrendsSection } from './sections/node-trends.js';
 import { addGroupsSection } from './sections/groups.js';
@@ -40,6 +41,26 @@ async function fetchChoices(path: string): Promise<[string, string][]> {
   } catch { return []; }
 }
 
+/// A searchable picker whose choices load later.
+function choicePicker(current: () => string, set: (v: string) => void): any {
+  const wrap: any = el('div', { class: 'choice-pick' });
+  let disabled = false;
+  const draw = (choices: [string, string][]) => {
+    const cur = current();
+    const list = [{ value: '', label: '(none)' }, ...choices.map(([value, label]) => ({ value, label }))];
+    if (cur && !choices.some(([v]) => v === cur)) list.push({ value: cur, label: cur + ' — not recognised' });
+    const pick = searchSelect(list, cur, set);
+    pick.querySelector('.ss-btn').disabled = disabled;
+    wrap.innerHTML = '';
+    wrap.appendChild(pick);
+  };
+  wrap.addEventListener('change', (e: Event) => { if (e.target !== wrap) e.stopPropagation(); });
+  wrap.fill = draw;
+  Object.defineProperty(wrap, 'disabled', { get: () => disabled, set: (d: boolean) => { disabled = d; const b = wrap.querySelector('.ss-btn'); if (b) b.disabled = d; } });
+  draw([]);
+  return wrap;
+}
+
 function scalarInput(node: any, obj: any): any {
   const touched = () => refreshDirty();
   let el: any;
@@ -47,20 +68,9 @@ function scalarInput(node: any, obj: any): any {
     el = document.createElement('input'); el.type = 'checkbox'; el.className = 'switch'; el.checked = !!(obj[node.key] ?? node.default);
     el.onchange = () => { obj[node.key] = el.checked; touched(); };
   } else if (node.choicesFrom) {
-    el = document.createElement('select');
-    const current = obj[node.key] == null ? '' : String(obj[node.key]);
-    const fill = (choices: [string, string][]) => {
-      el.innerHTML = '';
-      const list = choices.slice();
-      if (current && !list.some(([v]) => v === current)) list.push([current, current + ' — not recognised']);
-      [['', '(none)'] as [string, string], ...list].forEach(([v, label]) => {
-        const o = document.createElement('option'); o.value = v; o.textContent = label; el.appendChild(o);
-      });
-      el.value = current;
-    };
-    fill([]);
-    fetchChoices(node.choicesFrom).then(fill);
-    el.onchange = () => { obj[node.key] = el.value === '' ? undefined : el.value; touched(); };
+    el = choicePicker(() => obj[node.key] == null ? '' : String(obj[node.key]),
+      v => { obj[node.key] = v === '' ? undefined : v; touched(); });
+    fetchChoices(node.choicesFrom).then(el.fill);
   } else if (node.type === 'enum') {
     el = document.createElement('select');
     // A blank choice means unset; leave the field out.
@@ -80,7 +90,14 @@ function scalarInput(node: any, obj: any): any {
     el = document.createElement('input'); el.type = 'number'; if (node.type === 'double') el.step = 'any';
     if (node.min != null) el.min = node.min; if (node.max != null) el.max = node.max;
     if (obj[node.key] != null) el.value = obj[node.key];
-    el.onchange = () => { obj[node.key] = el.value === '' ? null : Number(el.value); touched(); };
+    else if (node.default != null) el.value = node.default;
+    el.onchange = () => {
+      const n = Number(el.value);
+      const bad = el.value !== '' && (!Number.isFinite(n) || (node.min != null && n < node.min) || (node.max != null && n > node.max));
+      el.setCustomValidity(bad ? `Between ${node.min ?? '…'} and ${node.max ?? '…'}.` : '');
+      if (bad) { el.reportValidity(); return; }
+      obj[node.key] = el.value === '' ? null : n; touched();
+    };
   } else {
     el = document.createElement('input'); el.type = node.type === 'password' ? 'password' : 'text';
     if (obj[node.key] != null) el.value = obj[node.key];
@@ -349,10 +366,17 @@ function renderList(node: any, arr: any[], path: string[]) {
 
   if (node.choicesFrom) {
     if (node.description) { const d = document.createElement('div'); d.className = 'desc'; d.textContent = node.description; fs.appendChild(d); }
+    const search = el('input', { type: 'search', placeholder: 'Search…', class: 'choice-search' }) as HTMLInputElement;
+    fs.appendChild(search);
     const boxes = el('div', { class: 'choice-boxes' });
+    let loaded: [string, string][] = [];
+    search.oninput = () => draw(loaded);
+    search.addEventListener('change', e => e.stopPropagation());
     const draw = (choices: [string, string][]) => {
+      loaded = choices;
       boxes.innerHTML = '';
-      const list = choices.slice();
+      const q = search.value.trim().toLowerCase();
+      const list = choices.filter(([v, l]) => !q || arr.includes(v) || (v + ' ' + l).toLowerCase().includes(q));
       arr.filter(v => !list.some(([c]) => c === v)).forEach(v => list.push([v, v + ' — not recognised']));
       list.forEach(([v, label]) => {
         const cb = el('input', { type: 'checkbox' }) as HTMLInputElement;
@@ -395,6 +419,18 @@ function renderList(node: any, arr: any[], path: string[]) {
       const del = btn('Remove', 'danger');
       del.onclick = () => { arr.splice(idx, 1); rebuild(); refreshDirty(); };
       wrap.appendChild(del);
+      // A plugin list entry (e.g. Plugins.kasa.Devices[n]) can be tested alone, unsaved.
+      if (path[0] === 'Plugins' && path.length === 3) {
+        const [, pid, listKey] = path;
+        const test = btn('Test');
+        test.style.display = 'none';
+        test.onclick = () => {
+          const item = arr[idx] || {};
+          busyButton(test, () => testPluginSettings(pid, { ...(state.data.Plugins?.[pid] || {}), [listKey]: [item] }, item.Name || item.Id || item.Host || 'entry'));
+        };
+        testsUnsaved(pid).then(yes => { if (yes) test.style.display = ''; });
+        wrap.appendChild(test);
+      }
     }
     renderValue(fixedKey ? withoutKey(node.valueSchema, fixedKey) : node.valueSchema, arr, idx, wrap, [...path, String(idx)]);
     entries.appendChild(wrap);
@@ -709,7 +745,7 @@ export function build() {
 
   const byKey = new Map(state.schema.map((n: any) => [n.key, n]));
   // Sections with no page of their own.
-  const HIDDEN = new Set(['EnergyFlow', 'Plugins', 'Health', 'Debug', 'PlanStorage', 'Api', 'Cache', 'DisabledPlugins']);
+  const HIDDEN = new Set(['EnergyFlow', 'Plugins', 'Health', 'Debug', 'PlanStorage', 'Api', 'Cache', 'DisabledPlugins', 'EnabledPlugins']);
   // The PDU pages need the Vertiv plugin.
   const noPdu = !integrationIds.has('vertiv');
   if (noPdu) PDU_BLOCK.forEach(k => HIDDEN.add(k));
@@ -733,7 +769,12 @@ export function build() {
     placed.add(p);
     return [{ tool: pluginPageTool(p) }];
   }));
-  pluginPages.filter(p => !placed.has(p)).forEach(p => (navItems[NAV_GROUPS.findIndex(g => g.title === (NAV_GROUP_ALIASES[p.group] ?? p.group))] ?? navItems[navItems.length - 1]).push({ tool: pluginPageTool(p) }));
+  // A plugin page in the group of its plugin's settings follows them.
+  pluginPages.filter(p => !placed.has(p)).forEach(p => {
+    const gi = NAV_GROUPS.findIndex(g => g.title === (NAV_GROUP_ALIASES[p.group] ?? p.group));
+    const own = gi >= 0 && navGroups[gi].items.some(x => 'schema' in x && x.schema === p.integration);
+    (navItems[gi] ?? navItems[navItems.length - 1]).push(own ? { tool: pluginPageTool(p), child: true, after: p.integration } : { tool: pluginPageTool(p) });
+  });
   navItems.forEach((list, i) => list.forEach(it => {
     // Place a tool after its first present anchor, behind tools already there; otherwise at the end.
     const items = navGroups[i].items;
@@ -1027,9 +1068,7 @@ function sectionActions(node: any) {
 
   const add = (label: string, fn: any, cls?: string) => {
     const b = btn(label, cls);
-    b.onclick = async () => {
-      const was = b.textContent;
-      b.disabled = true; b.textContent = 'Working…';
+    b.onclick = () => busyButton(b, async () => {
       result.textContent = '';
       result.className = 'desc test-result';
       try {
@@ -1038,12 +1077,13 @@ function sectionActions(node: any) {
           result.textContent = (out.ok ? '✓ ' : '✗ ') + out.message;
           result.classList.add(out.ok ? 'test-ok' : 'test-bad');
         }
+        return out ?? null;
       } catch (e: any) {
-        // A throwing action must not leave the button stuck on "Working…".
         result.textContent = '✗ ' + (e?.message || e);
         result.classList.add('test-bad');
-      } finally { b.disabled = false; b.textContent = was; }
-    };
+        return false;
+      }
+    });
     bar.appendChild(b);
   };
 

@@ -25,11 +25,15 @@ public class HomeAssistantDiscoveryService : baseDiscoveryService
     private Dictionary<string, string> deviceAreas = new();
 
     private readonly Core.Integrations.ExportContributions contributions;
+    private readonly Core.Integrations.IntegrationRegistry? integrations;
+    /// <summary>Set while discovering a plugin's devices: whether that plugin switches outlets.</summary>
+    private bool? pluginSwitches;
 
     public HomeAssistantDiscoveryService(MQTTServiceDependencies deps, DiscoveryCoordinator coordinator,
-        Core.Integrations.ExportContributions? contributions = null) : base(deps)
+        Core.Integrations.ExportContributions? contributions = null, Core.Integrations.IntegrationRegistry? integrations = null) : base(deps)
     {
         this.contributions = contributions ?? Core.Integrations.ExportContributions.None;
+        this.integrations = integrations;
         // Allow the "Rediscover" diagnostic button to trigger an on-demand republish.
         coordinator.PublishedDevices = () => (HasPublished, PublishedDeviceIds);
         coordinator.RediscoverRequested += Execute;
@@ -83,21 +87,26 @@ public class HomeAssistantDiscoveryService : baseDiscoveryService
             try { data = pdu is null ? null : await pdu.ReadAsync(cancellationToken); }
             catch (Exception ex) { Log.Warning($"Discovery could not read the PDU ({ex.Message}); publishing what else it has."); }
 
+            var pluginSnapshots = FreshSnapshotsWithId().Where(s => s.Data.PDUs.Length == 0 && s.Data.Devices.Count > 0).ToList();
+
+            // The room each PDU and outlet is in, by its discovery identifier (#467).
+            var placed = new PduData();
+            if (data is not null) placed.Devices.AddRange(data.Devices);
+            foreach (var s in pluginSnapshots) placed.Devices.AddRange(s.Data.Devices);
+            var rooms = contributions.Areas(cfg, Core.Flow.FlowTopology.For(placed, cfg.EnergyFlow));
+            deviceAreas = placed.Devices
+                .SelectMany(d => d.Outlets.Select(o => (o.Entity_Identifier, Node: Core.Flow.FlowNodeId.ForOutlet(d.Entity_Name, o.Key)))
+                    .Prepend((d.Entity_Identifier, Node: Core.Flow.FlowNodeId.ForPdu(d.Entity_Name))))
+                .Where(x => !string.IsNullOrEmpty(x.Entity_Identifier) && rooms.ContainsKey(x.Node))
+                .GroupBy(x => x.Entity_Identifier!)
+                .ToDictionary(g => g.Key, g => rooms[g.First().Node]);
+
             if (data is not null)
             {
                 // Lookup (deviceKey/index -> outlet) so group devices can mirror their member switches.
                 memberOutletLookup = data.Devices
                     .SelectMany(d => d.Outlets.Select(o => (key: $"{d.Key}/{o.Key}", value: (Outlet: o, Device: d))))
                     .ToDictionary(x => x.key, x => x.value);
-
-                // The room each PDU and outlet is in, by its discovery identifier (#467).
-                var rooms = contributions.Areas(cfg, Core.Flow.FlowTopology.For(data, cfg.EnergyFlow));
-                deviceAreas = data.Devices
-                    .SelectMany(d => d.Outlets.Select(o => (o.Entity_Identifier, Node: Core.Flow.FlowNodeId.ForOutlet(d.Entity_Name, o.Key)))
-                        .Prepend((d.Entity_Identifier, Node: Core.Flow.FlowNodeId.ForPdu(d.Entity_Name))))
-                    .Where(x => !string.IsNullOrEmpty(x.Entity_Identifier) && rooms.ContainsKey(x.Node))
-                    .GroupBy(x => x.Entity_Identifier!)
-                    .ToDictionary(g => g.Key, g => rooms[g.First().Node]);
 
                 // Discover PDUs, Outlets, etc...
                 foreach (rPDU nestedPDU in data.PDUs)
@@ -116,8 +125,17 @@ public class HomeAssistantDiscoveryService : baseDiscoveryService
             // entity builders, the same identifiers — because nothing downstream should be able to tell
             // which kind of hardware reported a reading. They have no rPDU document (that is the Vertiv
             // model), so the parent device is built from the instance that reported them.
-            foreach (var snapshot in FreshSnapshotsWithId().Where(s => s.Data.PDUs.Length == 0 && s.Data.Devices.Count > 0))
-                collectDiscovery(snapshot.Data.Devices, PluginDiscoveryDevice(snapshot), components);
+            foreach (var snapshot in pluginSnapshots)
+            {
+                var switches = PluginSwitches(snapshot.InstanceId);
+                var parent = PluginDiscoveryDevice(snapshot);
+                foreach (var device in snapshot.Data.Devices)
+                {
+                    pluginSwitches = switches && device.Controllable;
+                    try { collectDiscovery(device, parent, components); }
+                    finally { pluginSwitches = null; }
+                }
+            }
 
             // Bridge device with diagnostic action buttons.
             components.AddRange(BuildDiagnosticButtons());
@@ -148,6 +166,10 @@ public class HomeAssistantDiscoveryService : baseDiscoveryService
             Model = first.Entity_Model ?? snapshot.InstanceId,
         };
     }
+
+    private bool PluginSwitches(string instanceId)
+        => integrations?.All.Any(i => i is Core.Integrations.IDeviceSourcePlugin d && i is Core.Integrations.IDeviceControlPlugin c
+            && string.Equals(d.InstanceId, instanceId, StringComparison.OrdinalIgnoreCase) && c.Supports("on") && c.Supports("off")) == true;
 
     /// <summary>Buttons for the bridge device: rediscover and restart (see DiagnosticService).</summary>
     private IEnumerable<baseEntity> BuildDiagnosticButtons()
@@ -260,7 +282,11 @@ public class HomeAssistantDiscoveryService : baseDiscoveryService
 
             // When write-actions are enabled, expose the controllable switch plus the outlet
             // operations: reboot, configurable delays, power-on action, and a reset-stats button.
-            if (cfg.Primary.ActionsEnabled)
+            if (pluginSwitches is { } switches)
+            {
+                if (switches) components.Add(BuildSwitch(outlet, newParent));
+            }
+            else if (cfg.Primary.ActionsEnabled)
                 collectOutletOperations(outlet, newParent, components);
 
             // Discover measurements

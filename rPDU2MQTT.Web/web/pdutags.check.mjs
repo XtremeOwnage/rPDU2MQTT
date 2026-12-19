@@ -24,6 +24,12 @@ const { sandbox, getEl } = makeDom({
     : url.includes('/api/instances') ? { ok: true, instances: [] }
     : url.includes('/api/integrations') ? { ok: true, integrations: [{ id: 'vertiv' }] }
     : url.includes('/api/config') ? config
+    : url.includes('/api/tag-nodes') ? { ok: true, devices: [
+        { id: 'pdu:rack_pdu_1', label: 'Rack PDU 1', outlets: [
+          { id: 'outlet:rack_pdu_1:0', label: 'Outlet 1' },
+          { id: 'outlet:rack_pdu_1:1', label: 'Outlet 2' },
+        ] },
+      ] }
     : url.includes('/api/flow/live') ? { ok: true, values: [] }
     : url.includes('/api/flow/withheld') ? { ok: true, sources: [] }
     : url.includes('/api/flow') ? { ok: true, links: [], metric: 'realpower', units: 'W', nodes: [

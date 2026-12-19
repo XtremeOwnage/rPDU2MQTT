@@ -80,6 +80,33 @@ public class VertivPluginTests
         finally { try { Directory.Delete(copy, true); } catch { } }
     }
 
+    [Fact]
+    public void ADefaultOffPlugin_LoadsOnlyWhenEnabled()
+    {
+        var bundled = Path.GetDirectoryName(Path.GetDirectoryName(BuiltPlugin()))!;
+        Assert.True(File.Exists(Path.Combine(bundled, "kasa", Plugins.PluginLoader.DefaultOffMarker)));
+        Assert.False(File.Exists(Path.Combine(bundled, "vertiv", Plugins.PluginLoader.DefaultOffMarker)));
+
+        var copy = Path.Combine(Path.GetTempPath(), "rpdu-plugins-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(copy, "kasa"));
+        foreach (var f in Directory.EnumerateFiles(Path.Combine(bundled, "kasa")))
+            File.Copy(f, Path.Combine(copy, "kasa", Path.GetFileName(f)));
+        try
+        {
+            var off = Assert.Single(Plugins.PluginLoader.LoadAll(Path.Combine(copy, "none"), copy, [], null));
+            Assert.True(off is { Disabled: true, DefaultOff: true });
+            Assert.Empty(off.Integrations);
+            Assert.True(Assert.Single(new Plugins.PluginCatalog([off]).Plugins).DefaultOff);
+
+            var on = Assert.Single(Plugins.PluginLoader.LoadAll(Path.Combine(copy, "none"), copy, [], null, ["Kasa"]), p => p.Integrations.Count > 0);
+            Assert.False(on.Disabled);
+            Assert.Contains(on.Integrations, i => i.Id == "kasa");
+
+            Assert.True(Assert.Single(Plugins.PluginLoader.LoadAll(Path.Combine(copy, "none"), copy, ["kasa"], null, ["kasa"])).Disabled);
+        }
+        finally { try { Directory.Delete(copy, true); } catch { } }
+    }
+
     private static string BuiltPlugin()
     {
         var bridge = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "rPDU2MQTT", "bin"));

@@ -13,12 +13,16 @@ public sealed class FlowTopology
     private readonly Dictionary<string, List<string>> children = new(Ids);
     private readonly Dictionary<string, List<string>> feeders = new(Ids);
     private readonly HashSet<string> nodes = new(Ids);
+    private readonly Dictionary<string, string> locations = new(Ids);
 
     public IReadOnlyCollection<string> Nodes => nodes;
 
     public IReadOnlyList<string> Children(string id) => children.TryGetValue(id, out var c) ? c : [];
 
     public IReadOnlyList<string> Feeders(string id) => feeders.TryGetValue(id, out var f) ? f : [];
+
+    /// <summary>The location the reporting plugin set for a device node, if any.</summary>
+    public string? Location(string id) => locations.TryGetValue(id, out var l) ? l : null;
 
     public static FlowTopology For(PduData? data, EnergyFlowConfig? flow)
     {
@@ -43,6 +47,16 @@ public sealed class FlowTopology
             if (!string.IsNullOrWhiteSpace(l.From) && !string.IsNullOrWhiteSpace(l.To)) t.Link(l.From, l.To);
         foreach (var (child, parent) in flow.Parents)
             if (!string.IsNullOrWhiteSpace(child) && !string.IsNullOrWhiteSpace(parent)) t.Link(parent, child);
+        foreach (var device in data?.Devices ?? new())
+        {
+            var pdu = FlowNodeId.ForPdu(device.Entity_Name);
+            if (!string.IsNullOrWhiteSpace(device.Location)) t.locations[pdu] = device.Location.Trim();
+            foreach (var outlet in device.Outlets)
+                if (!string.IsNullOrWhiteSpace(outlet.Location)) t.locations[FlowNodeId.ForOutlet(device.Entity_Name, outlet.Key)] = outlet.Location.Trim();
+            if (!string.IsNullOrWhiteSpace(device.Upstream) && !explicitlyFed.Contains(pdu)
+                && !string.Equals(device.Upstream.Trim(), pdu, StringComparison.OrdinalIgnoreCase))
+                t.Link(device.Upstream.Trim(), pdu);
+        }
 
         // A mapped breaker sits between its panel and its channels, as the graph builder places it.
         foreach (var b in PanelNodes.For(flow, new HashSet<string>(t.nodes, Ids)))

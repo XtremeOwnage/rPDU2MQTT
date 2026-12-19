@@ -211,6 +211,24 @@ public class LocationModelTests
         Assert.Equal("garage", placed["freezer"]);
     }
 
+    [Fact]
+    public void ADevicesOwnLocation_PlacesItAndItsOutlets()
+    {
+        var (places, flow) = House();
+        var data = new rPDU2MQTT.Models.PDU.PduData();
+        var strip = new rPDU2MQTT.Models.PDU.Device { Key = "strip", Entity_Name = "strip", Location = "garage" };
+        strip.Outlets.Add(new rPDU2MQTT.Models.PDU.Outlet { Key = 0, Entity_Name = "outlet_1" });
+        data.Devices.Add(strip);
+        var index = LocationIndex.For(places, flow);
+        var topology = FlowTopology.For(data, flow);
+
+        var placed = LocationRollup.Placed(index, topology);
+
+        Assert.Equal("garage", placed["pdu:strip"]);
+        Assert.Equal("garage", placed["outlet:strip:0"]);
+        Assert.Equal("device", index.Reason("pdu:strip", topology).Via);
+    }
+
     private static (LocationSettings Places, EnergyFlowConfig Flow) Circuit()
     {
         var (places, flow) = House();

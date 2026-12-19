@@ -111,7 +111,7 @@ public static class ServiceConfiguration
             services.AddHostedService<Services.ModbusPollService>();
 
         // Externally loaded plugins; one that fails to load is reported and skipped.
-        var plugins = Plugins.PluginLoader.LoadAll(cfg.DisabledPlugins, m => Log.Information(m));
+        var plugins = Plugins.PluginLoader.LoadAll(cfg.DisabledPlugins, m => Log.Information(m), cfg.EnabledPlugins);
         services.AddSingleton(new Plugins.PluginCatalog(plugins));
         var pluginIntegrations = plugins.SelectMany(p => p.Integrations).ToList();
         var pluginHost = new Plugins.PluginHost(cfg);
@@ -302,6 +302,8 @@ public static class ServiceConfiguration
                 Log.Information("Outlet control is ENABLED (ActionsEnabled).");
                 services.AddHostedService<OutletCommandService>();
             }
+            else if (devicePlugins.OfType<Core.Integrations.IDeviceControlPlugin>().Any())
+                services.AddHostedService<OutletCommandService>();
         }
 
         if (cfg.Health.Enabled)

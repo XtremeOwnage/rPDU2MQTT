@@ -68,6 +68,18 @@ public static class ConfigApply
         return ChangedPaths(before, after).Where(p => !AppliesLive(p, live)).ToList();
     }
 
+    /// <summary>A copy of <paramref name="running"/> with the <paramref name="ids"/> sections taken from <paramref name="saved"/>.</summary>
+    public static Dictionary<string, object?> WithPluginSections(IDictionary<string, object?> running, IDictionary<string, object?> saved, IEnumerable<string> ids)
+    {
+        var next = running is Dictionary<string, object?> d ? new Dictionary<string, object?>(d, d.Comparer) : new Dictionary<string, object?>(running);
+        foreach (var id in ids)
+        {
+            if (saved.TryGetValue(id, out var section)) next[id] = section;
+            else next.Remove(id);
+        }
+        return next;
+    }
+
     /// <summary>Copies the given keys under <c>Plugins.{id}</c> from the saved document into the running one.</summary>
     public static void CopyPluginKeys(Config running, Config saved, string id, IEnumerable<string> keys)
     {

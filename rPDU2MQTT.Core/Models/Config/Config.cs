@@ -104,6 +104,10 @@ public class Config
     [YamlMember(Alias = "DisabledPlugins", DefaultValuesHandling = DefaultValuesHandling.OmitEmptyCollections, Description = "Plugins not to load, by folder or DLL name. Restart to apply.")]
     public List<string> DisabledPlugins { get; set; } = new();
 
+    /// <summary>Off-by-default plugins to load, by folder name.</summary>
+    [YamlMember(Alias = "EnabledPlugins", DefaultValuesHandling = DefaultValuesHandling.OmitEmptyCollections, Description = "Off-by-default plugins to load, by folder name. Restart to apply.")]
+    public List<string> EnabledPlugins { get; set; } = new();
+
     /// <summary>Shared Redis/Valkey cache — durable state that survives restarts and is shared by replicas.</summary>
     public CacheConfig Cache { get; set; } = new CacheConfig();
 
@@ -131,6 +135,7 @@ public class Config
         EnergyFlow = other.EnergyFlow;
         Plugins = other.Plugins;
         DisabledPlugins = other.DisabledPlugins;
+        EnabledPlugins = other.EnabledPlugins;
         Modbus = other.Modbus;
         Operator = other.Operator;
         PlanStorage = other.PlanStorage;

@@ -140,10 +140,10 @@ public static class FlowGraphBuilder
                 label[outletId] = outlet.Entity_DisplayName; kind[outletId] = "outlet"; leaf[outletId] = value;
                 label[pduId] = device.Entity_DisplayName; kind[pduId] = "pdu";
                 // Derived nodes have no config entry to carry tags, so theirs come from the rules (#342).
-                var outletTags = AutoTags.For(flow.AutoTags, outletId);
-                if (outletTags.Count > 0) tags[outletId] = outletTags.ToList();
-                var pduTags = AutoTags.For(flow.AutoTags, pduId);
-                if (pduTags.Count > 0) tags[pduId] = pduTags.ToList();
+                var outletTags = device.OutletTags.Concat(AutoTags.For(flow.AutoTags, outletId)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                if (outletTags.Count > 0) tags[outletId] = outletTags;
+                var pduTags = device.Tags.Concat(AutoTags.For(flow.AutoTags, pduId)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                if (pduTags.Count > 0) tags[pduId] = pduTags;
                 // Skip the auto PDU link when the user has wired an explicit feeder for this outlet.
                 if (!explicitlyFed.Contains(outletId))
                     AddEdge(pduId, outletId);
@@ -209,6 +209,13 @@ public static class FlowGraphBuilder
         foreach (var (child, parent) in flow.Parents)
             if (!string.IsNullOrEmpty(child) && !string.IsNullOrEmpty(parent) && label.ContainsKey(child) && label.ContainsKey(parent))
                 if (AddEdgeSafe(parent, child)) wiredEdges.Add(EdgeKey(parent, child));
+        foreach (var device in data.Devices)
+        {
+            var pduId = FlowNodeId.ForPdu(device.Entity_Name);
+            var up = device.Upstream?.Trim();
+            if (!string.IsNullOrEmpty(up) && !explicitlyFed.Contains(pduId) && label.ContainsKey(up) && label.ContainsKey(pduId))
+                if (AddEdgeSafe(up, pduId)) wiredEdges.Add(EdgeKey(up, pduId));
+        }
         bool Wired(string from, string to) => wiredEdges.Contains(EdgeKey(from, to));
 
         // Each mapped breaker is a tier between its panel and its channels (#458).

@@ -84,17 +84,18 @@ public sealed class LocationIndex
         all.Where(e => e.Kind == LocationKind.Room && Within(e.Id, id));
 
     /// <summary>
-    /// Where a node is: its own Location, then an exact-id rule, then a placement metering it, then a pattern
+    /// Where a node is: its own Location, then the device's own setting, then an exact-id rule, then a placement metering it, then a pattern
     /// rule, then the rooms its circuit serves. Null when nothing places it, or it names a place that does not exist.
     /// </summary>
-    public string? LocationOf(string nodeId) => Reason(nodeId).Location;
+    public string? LocationOf(string nodeId, FlowTopology? topology = null) => Reason(nodeId, topology).Location;
 
-    /// <summary>Where a node is, and what put it there: own, rule, placement or circuit.</summary>
-    public (string? Location, string? Via) Reason(string nodeId)
+    /// <summary>Where a node is, and what put it there: own, device, rule, placement or circuit.</summary>
+    public (string? Location, string? Via) Reason(string nodeId, FlowTopology? topology = null)
     {
         if (string.IsNullOrWhiteSpace(nodeId)) return (null, null);
 
         if (nodeLocation.TryGetValue(nodeId, out var own) && Contains(own)) return (this[own]!.Id, "own");
+        if (topology?.Location(nodeId) is { } device && Contains(device)) return (this[device]!.Id, "device");
 
         var rules = settings.AutoLocations ?? new();
         var exact = rules.FirstOrDefault(r => !r.Match.Contains('*') && Ids.Equals(r.Match.Trim(), nodeId) && Contains(r.Location));

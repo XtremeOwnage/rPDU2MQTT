@@ -126,12 +126,15 @@ export function addControlSection(nav: any, sections: any) {
       const tdDev = document.createElement('td'); tdDev.textContent = o.device; tr.appendChild(tdDev);
       const tdName = document.createElement('td');
       tdName.appendChild(document.createTextNode('#' + o.number + ' — ' + (o.name || '')));
-      // Current write-action config, so changes made via HA are visible here.
-      const cfg = document.createElement('div'); cfg.className = 'ld-count';
-      cfg.textContent = 'delays: on ' + o.onDelay + 's / off ' + o.offDelay + 's / reboot ' + o.rebootDelay + 's · power-on: ' + (o.poaAction || '?');
-      tdName.appendChild(cfg); tr.appendChild(tdName);
-      // Editable PDU label.
+      if (!o.plugin) {
+        const cfg = document.createElement('div'); cfg.className = 'ld-count';
+        cfg.textContent = 'delays: on ' + o.onDelay + 's / off ' + o.offDelay + 's / reboot ' + o.rebootDelay + 's · power-on: ' + (o.poaAction || '?');
+        tdName.appendChild(cfg);
+      }
+      tr.appendChild(tdName);
       const tdLabel = document.createElement('td');
+      if (o.plugin) { tdLabel.textContent = '—'; tdLabel.style.color = 'var(--muted)'; tr.appendChild(tdLabel); }
+      else {
       const lin = document.createElement('input'); lin.type = 'text'; lin.value = o.label || ''; lin.style.width = '150px'; lin.disabled = !enabled;
       const setBtn = btn('Set'); setBtn.disabled = !enabled; setBtn.style.marginLeft = '6px';
       setBtn.onclick = () => setLabel(o, lin.value);
@@ -143,13 +146,17 @@ export function addControlSection(nav: any, sections: any) {
         tdLabel.appendChild(resetBtn);
       }
       tr.appendChild(tdLabel);
+      }
       const tdState = document.createElement('td');
       const dot = document.createElement('span'); dot.className = 'dot ' + (o.state === 'on' ? 'good' : 'bad'); tdState.appendChild(dot);
       tdState.appendChild(document.createTextNode(o.state || '?')); tr.appendChild(tdState);
       const tdAct = document.createElement('td');
-      [['On', 'on'], ['Off', 'off'], ['Reboot', 'reboot'], ['Reset Stats', 'resetstats']].forEach(([lab, a]) => {
-        const b = btn(lab, a === 'off' ? 'danger' : ''); b.disabled = !enabled; b.style.marginRight = '6px'; b.onclick = () => act(o, a); tdAct.appendChild(b);
+      const allowed: string[] = o.actions || (enabled ? ['on', 'off', 'reboot', 'resetstats'] : []);
+      const offered = o.plugin ? [['On', 'on'], ['Off', 'off'], ['Reboot', 'reboot']].filter(([, a]) => allowed.includes(a)) : [['On', 'on'], ['Off', 'off'], ['Reboot', 'reboot'], ['Reset Stats', 'resetstats']];
+      offered.forEach(([lab, a]) => {
+        const b = btn(lab, a === 'off' ? 'danger' : ''); b.disabled = !allowed.includes(a); b.style.marginRight = '6px'; b.onclick = () => act(o, a); tdAct.appendChild(b);
       });
+      if (o.plugin && !offered.length) { tdAct.textContent = 'Monitor only'; tdAct.style.color = 'var(--muted)'; }
       tr.appendChild(tdAct); tb.appendChild(tr);
     });
     t.appendChild(tb); tableWrap.innerHTML = ''; tableWrap.appendChild(t);
@@ -158,7 +165,7 @@ export function addControlSection(nav: any, sections: any) {
     const r = await api(withInstance('/api/control/outlets', instSel));
     if (!r.body.ok) { tableWrap.innerHTML = '<div class="desc" style="color:var(--bad)">' + (r.body.message || 'Could not load outlets.') + '</div>'; return; }
     rows = r.body.outlets || []; groups = r.body.groups || []; devices = r.body.devices || []; enabled = !!r.body.actionsEnabled;
-    warn.style.display = enabled ? 'none' : 'block'; drawGroups(); drawDevices(); draw();
+    warn.style.display = enabled || !rows.some(o => !o.plugin) ? 'none' : 'block'; drawGroups(); drawDevices(); draw();
   };
   refresh.onclick = load; filter.oninput = draw;
   link.onclick = () => { activate(link, sec); load(); };

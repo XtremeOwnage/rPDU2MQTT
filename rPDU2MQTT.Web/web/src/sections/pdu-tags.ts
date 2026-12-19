@@ -25,7 +25,10 @@ function ruleTags(match: string) {
 /// The tags panel for the PDU page, and the load that reads the discovered PDUs and outlets into it.
 export function renderPduTags(): { el: HTMLElement; load: () => Promise<void> } {
   const box = el('div', { class: 'pdu-tags', style: { margin: '18px 0' } });
-  let graph: any = null;
+  let devices: any[] | null = null;
+
+  const row = (name: string, id: string, indent = false) => el('tr', {},
+    el('td', { text: name, style: indent ? { paddingLeft: '22px' } : {} }), el('td', { class: 'desc', text: id }), el('td', {}, ruleTags(id)));
 
   const draw = () => {
     box.innerHTML = '';
@@ -43,10 +46,7 @@ export function renderPduTags(): { el: HTMLElement; load: () => Promise<void> } 
     defaults.appendChild(dbody);
     box.appendChild(defaults);
 
-    const derived = (graph?.nodes || [])
-      .filter((n: any) => /^(pdu|outlet):/.test(String(n.id || '')))
-      .sort((a: any, b: any) => String(a.id).localeCompare(String(b.id), undefined, { numeric: true }));
-    if (!derived.length) {
+    if (!devices?.length) {
       box.appendChild(el('div', { class: 'desc', style: { marginTop: '8px' },
         text: 'No PDU or outlet has been reported yet, so there is nothing to tag individually.' }));
       return;
@@ -54,14 +54,19 @@ export function renderPduTags(): { el: HTMLElement; load: () => Promise<void> } 
     const items = el('table', { class: 'ld', style: { marginTop: '10px' } });
     items.appendChild(el('thead', {}, el('tr', {}, el('th', { text: 'PDU or outlet' }), el('th', { text: 'Id' }), el('th', { text: 'Its own tags' }))));
     const ibody = el('tbody');
-    derived.forEach((n: any) => ibody.appendChild(el('tr', {},
-      el('td', { text: n.label || n.id }), el('td', { class: 'desc', text: n.id }), el('td', {}, ruleTags(n.id)))));
+    devices.forEach((d: any) => {
+      ibody.appendChild(row(d.label || d.id, d.id));
+      (d.outlets || []).forEach((o: any) => ibody.appendChild(row(o.label || o.id, o.id, true)));
+    });
     items.appendChild(ibody);
     box.appendChild(items);
   };
 
   const load = async () => {
-    try { const r: any = await api('/api/flow'); graph = r?.body?.ok ? r.body : null; } catch { graph = null; }
+    try {
+      const r: any = await api('/api/tag-nodes');
+      devices = r?.body?.ok ? r.body.devices : null;
+    } catch { devices = null; }
     draw();
   };
 
