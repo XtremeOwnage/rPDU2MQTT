@@ -28,6 +28,10 @@ public static class KasaWire
     public static string SetRelay(string childId, bool on)
         => Child(childId, "system", "set_relay_state", new JsonObject { ["state"] = on ? 1 : 0 });
 
+    /// <summary>Renames the plug, or one outlet of a strip when <paramref name="childId"/> is set.</summary>
+    public static string SetAlias(string childId, string alias)
+        => Child(childId, "system", "set_dev_alias", new JsonObject { ["alias"] = alias });
+
     private static string Child(string childId, string module, string method, JsonObject args)
     {
         var request = new JsonObject();

@@ -24,3 +24,10 @@ public partial class Device
     [JsonIgnore]
     public bool Controllable { get; set; } = true;
 }
+
+public partial class Outlet
+{
+    /// <summary>Location id this outlet is in when it differs from its device's.</summary>
+    [JsonIgnore]
+    public string? Location { get; set; }
+}

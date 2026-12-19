@@ -18,4 +18,16 @@
     <InternalsVisibleTo Include="rPDU2MQTT.Tests" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="wwwroot\*.js;wwwroot\*.css" />
+    <PageSource Include="web\*" />
+  </ItemGroup>
+
+  <Target Name="BuildGuiPages" BeforeTargets="BeforeBuild" Inputs="@(PageSource)" Outputs="wwwroot\kasa-devices.js">
+    <Exec Command="node --version" ContinueOnError="true" StandardOutputImportance="low" StandardErrorImportance="low">
+      <Output TaskParameter="ExitCode" PropertyName="_NodeExitCode" />
+    </Exec>
+    <Exec Condition="'$(_NodeExitCode)' == '0'" Command="node web/build.mjs" WorkingDirectory="$(MSBuildProjectDirectory)" />
+  </Target>
+
 </Project>

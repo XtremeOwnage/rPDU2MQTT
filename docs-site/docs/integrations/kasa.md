@@ -42,6 +42,20 @@ The plugin is off by default and does not load until enabled.
 - **Upstream** links the device under that node in the energy flow; its outlets follow it.
 - **Location** puts the device and its outlets in that place, and sets their Home Assistant area for a room.
 
+## Kasa Devices page
+
+**Sources → TP-Link Kasa → Kasa Devices** lists each device with its outlets and live readings.
+
+![Kasa Devices page](../assets/screenshots/kasa-devices.webp)
+
+- **Name**: the device's or outlet's name, stored on the device itself. Enter or leaving the box saves it.
+- **State**: On or Off; a button when **Actions Enabled** is on.
+- **Upstream**, **Location**, **Tags**: for the device.
+- **Location** per outlet: overrides the device's location for that outlet.
+- **Tags** per outlet.
+
+Upstream, location and tags are settings: press **Save**.
+
 ## Tags
 
 The **Tags** table under the devices sets tags for each device, all of its outlets, and each outlet.
@@ -64,7 +78,7 @@ Outlets are numbered from 0 in topics (`rPDU2MQTT/<id>/outlets/0/...`). A single
 
 Needs **Actions Enabled** on the device.
 
-- **PDU Control** lists each outlet with On and Off.
+- **Kasa Devices** and **PDU Control** list each outlet with On and Off.
 - Home Assistant gets an on/off switch per outlet.
 - MQTT: publish `on` or `off` to `rPDU2MQTT/<id>/outlets/<n>/set`.
 - Reboot, delays and power-on action are not supported.
@@ -79,6 +93,10 @@ Plugins:
     Enabled: true
     Devices:
       - { Id: rack-strip, Host: 10.0.0.50, ActionsEnabled: true, Upstream: "outlet:rack_pdu_1:3", Location: office }
+      - Id: desk-strip
+        Host: 10.0.0.53
+        Outlets:
+          - { Outlet: 3, Location: garage }
       - { Id: freezer, Host: 10.0.0.51 }
       - { Id: office-strip, Host: 10.0.0.52, Protocol: Klap, Username: me@example.com, Password: secret }
 ```

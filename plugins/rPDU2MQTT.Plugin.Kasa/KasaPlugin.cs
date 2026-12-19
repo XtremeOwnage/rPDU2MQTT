@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Net.Sockets;
 using System.Text.Json;
 using rPDU2MQTT.Classes;
+using rPDU2MQTT.Core.Flow;
 using rPDU2MQTT.Core.Integrations;
 using rPDU2MQTT.Helpers;
 using rPDU2MQTT.Models.PDU;
@@ -10,7 +11,8 @@ using rPDU2MQTT.Models.PDU;
 namespace rPDU2MQTT.Plugin.Kasa;
 
 /// <summary>TP-Link Kasa plugs and power strips as devices with switchable outlets, metered where the hardware has a meter.</summary>
-public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginSettings, IProbesUnsavedSettings, IDeviceSourcePlugin, IDeviceControlPlugin, IStatusProvider
+public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginSettings, IProbesUnsavedSettings, IDeviceSourcePlugin, IDeviceControlPlugin, IStatusProvider,
+    IIntegrationApi, IGuiPageProvider
 {
     private KasaSettings settings = new();
     private readonly Func<KasaDevice, string, IKasaTransport> connect;
@@ -21,6 +23,7 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
         public string Signature = "";
         public IKasaTransport? Transport;
         public KasaStrip? Strip;
+        public IReadOnlyList<KasaMeter> Meters = [];
         public DateTime LastReadUtc = DateTime.MinValue;
         public string? Error;
     }
@@ -114,6 +117,7 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
             }, timeout.Token);
 
             state.Strip = strip;
+            state.Meters = meters;
             state.LastReadUtc = DateTime.UtcNow;
             state.Error = null;
             var device = ToDevice(d, strip, meters);
@@ -143,11 +147,12 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
         foreach (var o in strip.Outlets)
         {
             var outletName = $"outlet_{o.Index + 1}";
+            var own = d.Outlets.LastOrDefault(x => x.Outlet == o.Index + 1);
             var label = o.Alias.Length > 0 ? o.Alias : $"Outlet {o.Index + 1}";
             var outlet = new Outlet
             {
                 Key = o.Index, Name = label, Label = label, State = o.On ? "on" : "off",
-                Entity_Name = outletName, Entity_DisplayName = label,
+                Entity_Name = outletName, Entity_DisplayName = label, Location = Blank(own?.Location),
             };
             var m = meters[o.Index];
             Add(outlet, name, "realPower", m.Watts, "W");
@@ -280,9 +285,7 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
     public async Task<string> ControlOutletAsync(Config cfg, string deviceId, int outletIndex, string action, CancellationToken ct)
     {
         var s = Current(cfg);
-        var d = Active(s).FirstOrDefault(x => string.Equals(Key(x), deviceId, StringComparison.OrdinalIgnoreCase)
-                                             || string.Equals(EntityName(Key(x)), deviceId, StringComparison.OrdinalIgnoreCase))
-                ?? throw new KasaException($"No enabled Kasa device has the id '{deviceId}'.");
+        var d = Find(s, deviceId);
         if (!d.ActionsEnabled) throw new KasaException($"Actions are off for '{Key(d)}'.");
         if (action is not ("on" or "off")) throw new KasaException($"Kasa outlets support on and off, not '{action}'.");
 
@@ -303,6 +306,85 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
         Log.Information($"Kasa '{Key(d)}' outlet {outletIndex + 1}: {confirmed}.");
         return confirmed;
     }
+
+    // --- Page -----------------------------------------------------------------------------------------
+
+    public IReadOnlyList<GuiPage> Pages { get; } = [new("kasa-devices", "Kasa Devices", "Sources", "⏻", "Plugins.kasa.Devices,EnergyFlow.AutoTags")];
+
+    public string? PageAsset(string file) => GuiPageAssets.Read(typeof(KasaPlugin).Assembly, file);
+
+    public IReadOnlyList<IntegrationAction> Actions =>
+    [
+        new("devices", "Devices", "Every configured device with its outlets and latest readings.", ActionEffect.Read,
+            (ctx, ct) => Task.FromResult<object?>(Devices(ctx.Config)), Listed: false),
+        new("rename", "Rename", "Sets the name stored on a plug or outlet.", ActionEffect.Write,
+            async (ctx, ct) => await RenameAsync(ctx.Config, ctx.Arg("device") ?? "", string.IsNullOrEmpty(ctx.Arg("outlet")) ? null : ctx.Int("outlet", -1), ctx.Arg("alias") ?? "", ct), Listed: false),
+        new("switch", "Switch", "Turns an outlet on or off.", ActionEffect.Write,
+            async (ctx, ct) => await ControlOutletAsync(ctx.Config, ctx.Arg("device") ?? "", ctx.Int("outlet", -1), ctx.Arg("action") ?? "", ct), Listed: false),
+    ];
+
+    internal object Devices(Config cfg)
+    {
+        var s = Current(cfg);
+        return s.Devices.Where(d => !string.IsNullOrWhiteSpace(d.Host)).Select(d =>
+        {
+            var st = State(d);
+            var strip = st.Strip;
+            var entity = EntityName(Key(d));
+            return new
+            {
+                id = Key(d), name = Blank(d.Name), alias = strip?.Alias, host = d.Host.Trim(), enabled = d.Enabled,
+                model = strip?.Model, firmware = strip?.Firmware, hardware = strip?.Hardware, transport = st.Transport?.Name,
+                error = st.Error, readAt = st.LastReadUtc == DateTime.MinValue ? (DateTime?)null : st.LastReadUtc,
+                actions = d.ActionsEnabled, upstream = Blank(d.Upstream), location = Blank(d.Location),
+                metered = strip?.HasMeter ?? false, node = FlowNodeId.ForPdu(entity),
+                outlets = (strip?.Outlets ?? []).Select(o =>
+                {
+                    var m = o.Index < st.Meters.Count ? st.Meters[o.Index] : default;
+                    return new
+                    {
+                        index = o.Index, alias = o.Alias, on = o.On, watts = m.Watts, amps = m.Amps, volts = m.Volts, kwh = m.KWh,
+                        location = Blank(d.Outlets.LastOrDefault(x => x.Outlet == o.Index + 1)?.Location),
+                        node = FlowNodeId.ForOutlet(entity, o.Index),
+                    };
+                }).ToList(),
+            };
+        }).ToList();
+    }
+
+    /// <summary>Writes <paramref name="alias"/> to the plug, or to outlet <paramref name="outlet"/> (from 0) of a strip.</summary>
+    internal async Task<string> RenameAsync(Config cfg, string deviceId, int? outlet, string alias, CancellationToken ct)
+    {
+        alias = alias.Trim();
+        if (alias.Length == 0) throw new KasaException("The name is blank.");
+        var s = Current(cfg);
+        var d = Find(s, deviceId);
+        var state = State(d);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(s.TimeoutSeconds, 1, 60) * 2));
+        var named = await WithTransportAsync(d, state, async t =>
+        {
+            var before = KasaWire.ParseSysInfo(await t.SendAsync(KasaWire.SysInfo, timeout.Token));
+            var child = "";
+            if (outlet is { } i)
+            {
+                var o = before.Outlets.FirstOrDefault(x => x.Index == i) ?? throw new KasaException($"'{Key(d)}' has no outlet {i + 1}.");
+                child = o.ChildId;
+            }
+            KasaWire.EnsureOk(await t.SendAsync(KasaWire.SetAlias(child, alias), timeout.Token), "system", "set_dev_alias");
+            var after = KasaWire.ParseSysInfo(await t.SendAsync(KasaWire.SysInfo, timeout.Token));
+            state.Strip = after;
+            return outlet is { } j ? after.Outlets.First(x => x.Index == j).Alias : after.Alias;
+        }, timeout.Token);
+
+        Log.Information($"Kasa '{Key(d)}'{(outlet is { } n ? $" outlet {n + 1}" : "")} renamed to '{named}'.");
+        return named;
+    }
+
+    private static KasaDevice Find(KasaSettings s, string deviceId)
+        => Active(s).FirstOrDefault(x => string.Equals(Key(x), deviceId, StringComparison.OrdinalIgnoreCase)
+                                       || string.Equals(EntityName(Key(x)), deviceId, StringComparison.OrdinalIgnoreCase))
+           ?? throw new KasaException($"No enabled Kasa device has the id '{deviceId}'.");
 
     // --- Status ---------------------------------------------------------------------------------------
 

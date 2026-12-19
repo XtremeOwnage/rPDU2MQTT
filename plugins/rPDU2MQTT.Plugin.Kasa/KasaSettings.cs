@@ -72,4 +72,18 @@ public sealed class KasaDevice
     [ChoicesFrom("/api/integrations/locations/places")]
     [Description("The room, area, floor or site this device is in.")]
     public string? Location { get; set; }
+
+    [Description("Settings for single outlets.")]
+    public List<KasaOutletSettings> Outlets { get; set; } = [];
+}
+
+public sealed class KasaOutletSettings
+{
+    [Range(1, 64)]
+    [Description("Outlet number, from 1.")]
+    public int Outlet { get; set; } = 1;
+
+    [ChoicesFrom("/api/integrations/locations/places")]
+    [Description("The room, area, floor or site this outlet is in. Blank uses the device's.")]
+    public string? Location { get; set; }
 }

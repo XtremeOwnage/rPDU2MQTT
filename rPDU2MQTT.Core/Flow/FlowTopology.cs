@@ -51,6 +51,8 @@ public sealed class FlowTopology
         {
             var pdu = FlowNodeId.ForPdu(device.Entity_Name);
             if (!string.IsNullOrWhiteSpace(device.Location)) t.locations[pdu] = device.Location.Trim();
+            foreach (var outlet in device.Outlets)
+                if (!string.IsNullOrWhiteSpace(outlet.Location)) t.locations[FlowNodeId.ForOutlet(device.Entity_Name, outlet.Key)] = outlet.Location.Trim();
             if (!string.IsNullOrWhiteSpace(device.Upstream) && !explicitlyFed.Contains(pdu)
                 && !string.Equals(device.Upstream.Trim(), pdu, StringComparison.OrdinalIgnoreCase))
                 t.Link(device.Upstream.Trim(), pdu);

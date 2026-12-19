@@ -22,6 +22,8 @@ public class KasaPluginTests
     private sealed class FakeStrip(bool refuse = false) : IKasaTransport
     {
         public readonly bool[] Relays = [true, false, true];
+        public readonly string[] Aliases = ["NAS", "Switch", ""];
+        public string Alias = "Rack";
         public readonly List<string> Sent = [];
         public string Name => "legacy";
 
@@ -36,10 +38,16 @@ public class KasaPluginTests
                 Relays[child![^1] - '0'] = set["state"]!.GetValue<int>() == 1;
                 return Task.FromResult("""{"system":{"set_relay_state":{"err_code":0}}}""");
             }
+            if (req["system"]?["set_dev_alias"] is { } name)
+            {
+                if (child is null) Alias = name["alias"]!.GetValue<string>(); else Aliases[child[^1] - '0'] = name["alias"]!.GetValue<string>();
+                return Task.FromResult("""{"system":{"set_dev_alias":{"err_code":0}}}""");
+            }
             if (req["emeter"] is not null) return Task.FromResult(Realtime(child!));
             var info = JsonNode.Parse(SysInfo)!;
+            info["system"]!["get_sysinfo"]!["alias"] = Alias;
             var kids = info["system"]!["get_sysinfo"]!["children"]!.AsArray();
-            for (var i = 0; i < kids.Count; i++) kids[i]!["state"] = Relays[i] ? 1 : 0;
+            for (var i = 0; i < kids.Count; i++) { kids[i]!["state"] = Relays[i] ? 1 : 0; kids[i]!["alias"] = Aliases[i]; }
             return Task.FromResult(info.ToJsonString());
         }
 
@@ -195,6 +203,51 @@ public class KasaPluginTests
         Assert.Contains("Actions are off", ex.Message);
         Assert.False(strip.Relays[1]);
         Assert.False((await plugin.PollAsync(Cfg(actions: false), CancellationToken.None))!.Devices[0].Controllable);
+    }
+
+    [Fact]
+    public async Task RenameWritesTheNameToTheOutletOrTheStrip()
+    {
+        var strip = new FakeStrip();
+        var plugin = new KasaPlugin((_, _) => strip);
+
+        Assert.Equal("Printer", await plugin.RenameAsync(Cfg(actions: false), "rack-strip", 2, " Printer ", CancellationToken.None));
+        Assert.Contains(strip.Sent, s => s.Contains("set_dev_alias") && s.Contains("0000002") && s.Contains("\"Printer\""));
+        Assert.Equal("Office rack", await plugin.RenameAsync(Cfg(), "rack-strip", null, "Office rack", CancellationToken.None));
+        Assert.Contains("""{"system":{"set_dev_alias":{"alias":"Office rack"}}}""", strip.Sent);
+        await Assert.ThrowsAsync<KasaException>(() => plugin.RenameAsync(Cfg(), "rack-strip", 0, " ", CancellationToken.None));
+
+        var device = Assert.Single((await plugin.PollAsync(Cfg(), CancellationToken.None))!.Devices);
+        Assert.Equal("Printer", device.Outlets[2].Label);
+        Assert.Equal("Office rack", device.Label);
+    }
+
+    [Fact]
+    public async Task DevicesListsEachOutletWithItsReading()
+    {
+        var plugin = new KasaPlugin((_, _) => new FakeStrip());
+        await plugin.PollAsync(Cfg(), CancellationToken.None);
+        var json = System.Text.Json.JsonSerializer.Serialize(plugin.Devices(Cfg()));
+        var d = Assert.Single(JsonNode.Parse(json)!.AsArray())!;
+        Assert.Equal("rack-strip", d["id"]!.GetValue<string>());
+        Assert.Equal("pdu:rack_strip", d["node"]!.GetValue<string>());
+        var outlets = d["outlets"]!.AsArray();
+        Assert.Equal(3, outlets.Count);
+        Assert.Equal("outlet:rack_strip:1", outlets[1]!["node"]!.GetValue<string>());
+        Assert.Equal(62.43, outlets[0]!["watts"]!.GetValue<double>(), 3);
+    }
+
+    [Fact]
+    public void AnOutletsOwnLocationOverridesItsStrips()
+    {
+        var device = new KasaDevice { Id = "rack-strip", Host = "10.0.0.5", Location = "office", Outlets = [new() { Outlet = 2, Location = "garage" }] };
+        var data = new Models.PDU.PduData();
+        data.Devices.Add(KasaPlugin.ToDevice(device, KasaWire.ParseSysInfo(SysInfo), [new(10, 0.1, 120, 1), new(5, 0.05, 120, 1), new(1, 0.01, 120, 1)]));
+
+        var topology = Core.Flow.FlowTopology.For(data, new Models.Config.EnergyFlowConfig());
+        Assert.Equal("garage", topology.Location("outlet:rack_strip:1"));
+        Assert.Null(topology.Location("outlet:rack_strip:0"));
+        Assert.Equal("office", topology.Location("pdu:rack_strip"));
     }
 
     [Fact]

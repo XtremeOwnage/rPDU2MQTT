@@ -777,7 +777,12 @@ export function build() {
     placed.add(p);
     return [{ tool: pluginPageTool(p) }];
   }));
-  pluginPages.filter(p => !placed.has(p)).forEach(p => (navItems[NAV_GROUPS.findIndex(g => g.title === (NAV_GROUP_ALIASES[p.group] ?? p.group))] ?? navItems[navItems.length - 1]).push({ tool: pluginPageTool(p) }));
+  // A plugin page in the group of its plugin's settings follows them.
+  pluginPages.filter(p => !placed.has(p)).forEach(p => {
+    const gi = NAV_GROUPS.findIndex(g => g.title === (NAV_GROUP_ALIASES[p.group] ?? p.group));
+    const own = gi >= 0 && navGroups[gi].items.some(x => 'schema' in x && x.schema === p.integration);
+    (navItems[gi] ?? navItems[navItems.length - 1]).push(own ? { tool: pluginPageTool(p), child: true, after: p.integration } : { tool: pluginPageTool(p) });
+  });
   navItems.forEach((list, i) => list.forEach(it => {
     // Place a tool after its first present anchor, behind tools already there; otherwise at the end.
     const items = navGroups[i].items;
