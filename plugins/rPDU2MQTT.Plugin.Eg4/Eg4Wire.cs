@@ -135,7 +135,7 @@ public static class Eg4Wire
         return length is < 22 or > 1024 ? -1 : length;
     }
 
-    /// <summary>The registers of a reply to this read, or null for any other frame (heartbeat, another read, another device).</summary>
+    /// <summary>The registers of a reply to this read, or null for any other frame (heartbeat, another client's read, another device).</summary>
     public static ushort[]? ParseDongle(ReadOnlySpan<byte> frame, byte function, int start, int count, ref string deviceSerial)
     {
         if (frame[7] != DongleTranslated) return null;
@@ -149,7 +149,8 @@ public static class Eg4Wire
         if ((data[1] & 0x7F) != function || BinaryPrimitives.ReadUInt16LittleEndian(data[12..]) != start) return null;
         if (deviceSerial.Length > 0 && !string.Equals(serial, deviceSerial, StringComparison.OrdinalIgnoreCase)) return null;
         if ((data[1] & 0x80) != 0) throw new Eg4Exception($"Device refused the read (Modbus exception {data[14]}).");
-        if (data[14] != count * 2 || data.Length < 15 + count * 2) throw new Eg4Exception("Unexpected dongle reply.");
+        if (data[14] != count * 2) return null;
+        if (data.Length < 15 + count * 2) throw new Eg4Exception("Truncated dongle reply.");
         if (deviceSerial.Length == 0) deviceSerial = serial;
 
         var regs = new ushort[count];

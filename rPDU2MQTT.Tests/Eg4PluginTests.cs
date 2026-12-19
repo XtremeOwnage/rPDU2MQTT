@@ -299,6 +299,7 @@ public class Eg4PluginTests
         var serial = "";
         Assert.Null(Eg4Wire.ParseDongle(frame, Eg4Wire.ReadHolding, 0, 40, ref serial));
         Assert.Null(Eg4Wire.ParseDongle(frame, Eg4Wire.ReadInput, 40, 40, ref serial));
+        Assert.Null(Eg4Wire.ParseDongle(frame, Eg4Wire.ReadInput, 0, 20, ref serial));
     }
 
     [Fact]
