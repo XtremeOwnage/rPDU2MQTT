@@ -338,10 +338,12 @@ public static class FlowGraphBuilder
         var partial = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         bool IsSolar(string id) => kind.TryGetValue(id, out var k) && k == "solar";
         // Panels in a pv-string are in series: voltage adds, current is shared.
+        bool Series(string id) => tags.TryGetValue(id, out var t) && t.Contains("pv-string", StringComparer.OrdinalIgnoreCase);
+        bool SharedCurrent(string id) => Series(id) && string.Equals(metric, "current", StringComparison.OrdinalIgnoreCase);
         double? Combine(string id, List<double> values)
         {
-            var series = tags.TryGetValue(id, out var t) && t.Contains("pv-string", StringComparer.OrdinalIgnoreCase);
-            if (series && string.Equals(metric, "current", StringComparison.OrdinalIgnoreCase)) return values.Max();
+            var series = Series(id);
+            if (SharedCurrent(id)) return values.Max();
             if (series && string.Equals(metric, "voltage", StringComparison.OrdinalIgnoreCase)) return values.Sum();
             return FlowUnits.IsAdditive(metric) ? values.Sum() : null;
         }
@@ -386,6 +388,8 @@ public static class FlowGraphBuilder
         {
             // An intensive metric — voltage, frequency, power factor, state of charge, temperature.
             if (!FlowUnits.IsAdditive(metric)) return false;
+            // Series panels share one current; it doesn't flow from each into the string.
+            if (SharedCurrent(to)) return false;
 
             if (leaf.ContainsKey(from)) return !Undetermined(from, to);   // a measured producer supplies a real figure
             if (Inert(Mode(from))) return true;              // 'none'/'static': deliberately contributes nothing

@@ -97,5 +97,6 @@ public class SolarStringFlowTests
         var g = FlowGraphBuilder.Build(new PduData(), flow, metric, new Fixed(readings));
 
         Assert.Equal(expected, g.Nodes.Single(n => n.Id == "s").Value);
+        if (metric == "current") Assert.All(g.Edges.Where(l => l.Target == "s"), l => Assert.False(l.Known));
     }
 }
