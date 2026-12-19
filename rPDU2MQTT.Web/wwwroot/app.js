@@ -6349,7 +6349,7 @@ function addFlowSection(nav     , sections     ) {
       const h = (unknownLink || idleLink) ? 1.5 : l.value * pxPerUnit;
       const x1 = s.x + nodeW, x2 = t.x;
       const sTop = s.y + s.outOff, tTop = t.y + t.inOff;
-      const color = tintOf(l.source);
+      const color = l.unaccounted ? 'var(--muted)' : tintOf(l.source);
       const band = { x1, sTop, x2, tTop, h };
       if (wires) {
         const d = wirePath(ribbonStyle, { x1, sy: sTop + h / 2, x2, ty: tTop + h / 2, trunkX: trunkOf.get(`${l.source}|${x1}|${x2}`) ?? (x1 + x2) / 2 });
@@ -6360,7 +6360,7 @@ function addFlowSection(nav     , sections     ) {
           'stroke-opacity': unknownLink ? '0.5' : '0.85', 'stroke-linejoin': 'round', 'stroke-linecap': 'round',
           class: 'flow-ribbon flow-wire', 'data-src': l.source, 'data-dst': l.target,
         }));
-        if (animateFlow() && !unknownLink && !idleLink) {
+        if (animateFlow() && !unknownLink && !idleLink && !l.unaccounted) {
           const intensity = l.value / Math.max(1, maxTotal);
           const duration = Math.max(0.9, Math.min(6, 3.2 - intensity * 9));
           const stream = svgEl('path', {
@@ -6383,7 +6383,7 @@ function addFlowSection(nav     , sections     ) {
         'data-src': l.source, 'data-dst': l.target,
       }));
 
-      if (animateFlow() && !unknownLink && !idleLink) {
+      if (animateFlow() && !unknownLink && !idleLink && !l.unaccounted) {
         const clipId = `fs${flowClipSeq++}`;
         const clip = svgEl('clipPath', { id: clipId });
         clip.appendChild(svgEl('path', { d: ribbonPath }));
@@ -6457,6 +6457,11 @@ function addFlowSection(nav     , sections     ) {
         'data-node': n.id,
       });
       svg.appendChild(rect);
+      if (n.partial && !unknownNode) {
+        const shown = Math.min(p.h, Math.max(2, nodeValue(n.id) * pxPerUnit));
+        if (p.h - shown > 0.5)
+          svg.appendChild(svgEl('rect', { x: p.x, y: p.y + shown, width: nodeW, height: p.h - shown, fill: 'var(--muted)', 'fill-opacity': '0.45', 'pointer-events': 'none' }));
+      }
       const lab = svgEl('text', {
         x: p.x + nodeW + 6, y: labelY(n.id, p), fill: 'var(--fg)', 'font-size': '11', 'font-weight': n.kind === 'outlet' ? '400' : '600',
         'dominant-baseline': 'middle', 'paint-order': 'stroke', stroke: 'var(--panel2)', 'stroke-width': '3', 'stroke-linejoin': 'round',
@@ -6522,6 +6527,8 @@ function addFlowSection(nav     , sections     ) {
             n.derivation === 'inferred'
               ? 'inferred — nothing measures this; conservation leaves one path it could have come by'
               : 'summed from what it feeds'));
+        if (n.partial)
+          rows.push(el('div', { class: 'nh-warn', text: 'not every feeder is reporting' }));
         if (n.imbalance != null)
           rows.push(el('div', { class: 'nh-warn', text: `${formatMeasure(n.imbalance, units)} more leaves than arrives` }));
         if (n.throughput != null)

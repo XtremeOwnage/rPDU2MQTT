@@ -333,8 +333,9 @@ public static class FlowGraphBuilder
         foreach (var id in breakerUnknown) expectsReading.Add(id);
         bool Unavailable(string id) => expectsReading.Contains(id);
 
-        // A solar node fed only by measured solar nodes supplies their sum.
+        // A solar node fed only by solar nodes supplies the sum of those reporting.
         var rolledUp = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var partial = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         bool IsSolar(string id) => kind.TryGetValue(id, out var k) && k == "solar";
         for (var grew = true; grew;)
         {
@@ -342,9 +343,11 @@ public static class FlowGraphBuilder
             foreach (var (id, feeders) in incoming)
             {
                 if (leaf.ContainsKey(id) || !IsSolar(id) || Mode(id) != "auto" || Unavailable(id) || feeders.Count == 0) continue;
-                if (!feeders.All(f => leaf.ContainsKey(f) && IsSolar(f) && outgoing.TryGetValue(f, out var o) && o.Count == 1)) continue;
-                leaf[id] = feeders.Sum(f => leaf[f]);
+                if (!feeders.All(f => (leaf.ContainsKey(f) || Unavailable(f)) && IsSolar(f) && outgoing.TryGetValue(f, out var o) && o.Count == 1)) continue;
+                if (!feeders.Any(leaf.ContainsKey)) continue;
+                leaf[id] = feeders.Where(leaf.ContainsKey).Sum(f => leaf[f]);
                 rolledUp.Add(id);
+                if (feeders.Any(f => Unavailable(f) || partial.Contains(f))) partial.Add(id);
                 grew = true;
             }
         }
@@ -525,6 +528,21 @@ public static class FlowGraphBuilder
             wired.Add(hub); wired.Add(sinkId);
         }
 
+        // What a measured node takes in beyond a partial string's known share.
+        var accountedFor = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (target, feeders) in incoming)
+        {
+            if (!leaf.TryGetValue(target, out var reading) || rolledUp.Contains(target)) continue;
+            var partials = feeders.Where(partial.Contains).ToList();
+            if (partials.Count != 1) continue;
+            var arriving = links.Where(l => string.Equals(l.Target, target, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (arriving.Any(l => !l.Known)) continue;
+            var gap = reading - arriving.Sum(l => l.Value);
+            if (gap <= 1 || gap <= reading * 0.02) continue;
+            links.Add(new FlowLink(partials[0], target, gap, true) { Unaccounted = true });
+            accountedFor.Add(target);
+        }
+
         // Name the load nobody is metering, instead of drawing it as a blank slab.
         var unmeasured = new List<FlowLink>();
         foreach (var id in outgoing.Keys)
@@ -587,6 +605,7 @@ public static class FlowGraphBuilder
         // Outflow a node's supply cannot account for.
         double? ImbalanceOf(string id)
         {
+            if (accountedFor.Contains(id)) return null;
             var (inflow, outflow, anyIn, anyOut) = Sides(id);
             if (!anyIn || !anyOut) return null;
 
@@ -634,6 +653,7 @@ public static class FlowGraphBuilder
                 // A return lane counts toward its node's total, and is judged by what holds that node.
                 Balance = EnergyBalance.RoleOf(flow, id, KindOf(id), within.TryGetValue(BaseOf(id), out var holder) ? holder : within[id]),
                 Description = notes.TryGetValue(BaseOf(id), out var note) ? note : null,
+                Partial = partial.Contains(id),
             })
             .OrderBy(n => n.Id, StringComparer.OrdinalIgnoreCase)
             .ToList();
