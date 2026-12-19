@@ -45,7 +45,7 @@ Sources:
       Device: flexboss   # only when more than one inverter is configured
 ```
 
-Daily energy fields need **Counter** set to `period`; totals need `lifetime`.
+Daily energy fields need **Counter** set to `period`; totals need `lifetime`. Daily fields are withheld while the inverter clock is more than 10 minutes off local time (the counters reset at the inverter's midnight).
 
 ## Fields
 

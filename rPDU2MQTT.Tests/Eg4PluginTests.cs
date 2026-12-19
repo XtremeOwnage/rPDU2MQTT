@@ -15,6 +15,17 @@ public class Eg4PluginTests
     {
         public readonly List<(int Start, int Count)> Reads = [];
         public Exception? Fail;
+        public DateTime Clock = TimeZoneInfo.ConvertTimeFromUtc(Now, EnergyPeriod.Resolve(new Config().EnergyFlow.Aggregation.PeriodTimeZone));
+
+        public Task<ushort[]> ReadHoldingsAsync(int start, int count, CancellationToken ct)
+        {
+            if (Fail is not null) throw Fail;
+            Assert.Equal((12, 3), (start, count));
+            return Task.FromResult(new[]
+            {
+                (ushort)(Clock.Month << 8 | Clock.Year - 2000), (ushort)(Clock.Hour << 8 | Clock.Day), (ushort)(Clock.Second << 8 | Clock.Minute),
+            });
+        }
 
         public Task<ushort[]> ReadInputsAsync(int start, int count, CancellationToken ct)
         {
@@ -196,5 +207,26 @@ public class Eg4PluginTests
         var page = Assert.Single(plugin.Pages);
         Assert.EndsWith("return mount;\n", plugin.PageAsset(page.Id + ".js"));
         Assert.Contains(".eg4-card", plugin.PageAsset(page.Id + ".css"));
+    }
+
+    [Fact]
+    public void Clock_DecodesHoldingRegisters()
+    {
+        Assert.Equal(new DateTime(2026, 12, 20, 4, 58, 16), Eg4Plugin.DecodeClock(0x0C1A, 0x0414, 0x103A));
+        Assert.Null(Eg4Plugin.DecodeClock(0, 0, 0));
+    }
+
+    [Fact]
+    public async Task DailyCounters_AreWithheldWhenTheInverterClockIsOff()
+    {
+        var (plugin, inverter) = Plugin(Sample,
+            ("today", Bind("pv1_energy_today", "energy", accumulation: "period")), ("pv1", Bind("pv1_power")));
+        inverter.Clock = inverter.Clock.AddHours(12);
+
+        await plugin.PollAsync(Settings("flexboss"), Now, CancellationToken.None);
+
+        Assert.False(plugin.TryGetValue("today", FlowMetricKey.ForAccumulation("energy", "period"), Now, out _));
+        Assert.True(plugin.TryGetValue("pv1", "realpower", Now, out _));
+        Assert.Contains(plugin.Withheld, w => w.Node == "today" && w.Reason.Contains("clock"));
     }
 }

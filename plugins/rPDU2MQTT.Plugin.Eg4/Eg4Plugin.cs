@@ -35,6 +35,7 @@ public sealed class Eg4Plugin
         public IEg4Transport? Transport;
         public DateTime LastReadUtc = DateTime.MinValue;
         public string? Error;
+        public DateTime? Clock;
     }
 
     public Eg4Plugin() : this(null) { }
@@ -205,12 +206,56 @@ public sealed class Eg4Plugin
                     missing.Add(new(b.NodeId, $"{LabelPrefix}{inverter.Id.Trim()}' field '{f.Name}'", b.Metric, state.Error ?? "Not read."));
                 continue;
             }
+            var clockFault = mine.Any(m => m.Field.Period) ? await ClockFaultAsync(s, inverter, state, nowUtc, ct) : null;
             foreach (var (b, f) in mine)
+            {
+                if (f.Period && clockFault is not null)
+                {
+                    missing.Add(new(b.NodeId, $"{LabelPrefix}{inverter.Id.Trim()}' field '{f.Name}'", b.Metric, clockFault));
+                    foreach (var key in FlowMetricKey.Keys(FlowMetricKey.ForAccumulation(b.Source.Metric, b.Source.Accumulation), b.Source.Direction))
+                        latest.Remove(b.NodeId, key);
+                    continue;
+                }
                 if (Set(b, inverter, f, f.Read(r => regs[r]), nowUtc)) found++;
+            }
         }
 
         resolved = found;
         unresolved = [.. missing];
+    }
+
+    internal const int MaxClockSkewMinutes = 10;
+
+    /// <summary>The inverter clock from holding registers 12-14, or null when it is not a valid date.</summary>
+    internal static DateTime? DecodeClock(ushort r12, ushort r13, ushort r14)
+    {
+        try { return new DateTime(2000 + (r12 & 0xFF), r12 >> 8, r13 & 0xFF, r13 >> 8, r14 & 0xFF, r14 >> 8, DateTimeKind.Unspecified); }
+        catch (ArgumentOutOfRangeException) { return null; }
+    }
+
+    /// <summary>Why the inverter's daily counters cannot be trusted, or null when its clock matches local time.</summary>
+    private async Task<string?> ClockFaultAsync(Eg4Settings s, Eg4Inverter inverter, InverterState state, DateTime nowUtc, CancellationToken ct)
+    {
+        DateTime? clock;
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(s.TimeoutSeconds, 1, 60)));
+            state.Transport ??= connect(inverter);
+            var r = await state.Transport.ReadHoldingsAsync(12, 3, timeout.Token);
+            clock = DecodeClock(r[0], r[1], r[2]);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (Exception ex) { return $"Could not read the inverter clock: {ex.Message}"; }
+        state.Clock = clock;
+        if (clock is not { } at) return "The inverter clock is not set.";
+
+        var agg = cfg.EnergyFlow.Aggregation;
+        var local = TimeZoneInfo.ConvertTimeFromUtc(nowUtc, EnergyPeriod.Resolve(agg.PeriodTimeZone));
+        var skew = at - local;
+        return Math.Abs(skew.TotalMinutes) > MaxClockSkewMinutes
+            ? $"Inverter clock reads {at:yyyy-MM-dd HH:mm}, local time is {local:yyyy-MM-dd HH:mm}; its daily counters reset at the wrong time. Set the inverter's clock."
+            : null;
     }
 
     /// <summary>Why a binding cannot be served, or null when it can.</summary>
@@ -294,6 +339,7 @@ public sealed class Eg4Plugin
                     result.Add(new
                     {
                         device = inverter.Id.Trim(), ok = regs is not null, message = state.Error,
+                        clock = state.Clock?.ToString("yyyy-MM-dd HH:mm:ss"),
                         fields = Eg4Fields.All.Select(f => new
                         {
                             name = f.Name, label = f.Label, metric = f.Metric, unit = f.Unit, period = f.Period,

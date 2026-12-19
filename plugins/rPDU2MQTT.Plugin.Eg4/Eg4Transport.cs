@@ -5,6 +5,9 @@ namespace rPDU2MQTT.Plugin.Eg4;
 public interface IEg4Transport : IDisposable
 {
     Task<ushort[]> ReadInputsAsync(int start, int count, CancellationToken ct);
+
+    Task<ushort[]> ReadHoldingsAsync(int start, int count, CancellationToken ct)
+        => throw new NotSupportedException("Holding registers are not readable on this transport.");
 }
 
 /// <summary>Modbus over one TCP connection, kept open and reopened after a failure, one request at a time.</summary>
@@ -16,22 +19,28 @@ public sealed class Eg4ModbusTransport(string host, int port, int unit, bool rtu
     private readonly List<byte> pending = [];
     private ushort transaction;
 
-    public async Task<ushort[]> ReadInputsAsync(int start, int count, CancellationToken ct)
+    public Task<ushort[]> ReadInputsAsync(int start, int count, CancellationToken ct)
+        => ReadAsync(Eg4Wire.ReadInput, start, count, ct);
+
+    public Task<ushort[]> ReadHoldingsAsync(int start, int count, CancellationToken ct)
+        => ReadAsync(Eg4Wire.ReadHolding, start, count, ct);
+
+    private async Task<ushort[]> ReadAsync(byte function, int start, int count, CancellationToken ct)
     {
         await gate.WaitAsync(ct);
         try
         {
             var reused = stream is not null;
-            try { return await ExchangeAsync(start, count, ct); }
+            try { return await ExchangeAsync(function, start, count, ct); }
             catch (Exception ex) when (reused && ex is IOException or SocketException or ObjectDisposedException && !ct.IsCancellationRequested)
             {
-                return await ExchangeAsync(start, count, ct);
+                return await ExchangeAsync(function, start, count, ct);
             }
         }
         finally { gate.Release(); }
     }
 
-    private async Task<ushort[]> ExchangeAsync(int start, int count, CancellationToken ct)
+    private async Task<ushort[]> ExchangeAsync(byte function, int start, int count, CancellationToken ct)
     {
         try
         {
@@ -47,7 +56,7 @@ public sealed class Eg4ModbusTransport(string host, int port, int unit, bool rtu
 
             using var abort = ct.Register(() => client?.Dispose());
             var id = ++transaction;
-            await stream.WriteAsync(rtu ? Eg4Wire.RtuReadInputs(unit, start, count) : Eg4Wire.TcpReadInputs(id, unit, start, count), ct);
+            await stream.WriteAsync(rtu ? Eg4Wire.RtuRead(unit, function, start, count) : Eg4Wire.TcpRead(id, unit, function, start, count), ct);
 
             var chunk = new byte[512];
             while (true)
@@ -58,8 +67,8 @@ public sealed class Eg4ModbusTransport(string host, int port, int unit, bool rtu
                 {
                     var frame = pending.GetRange(0, length).ToArray();
                     pending.RemoveRange(0, length);
-                    if (rtu) return Eg4Wire.ParseRtu(frame, unit, count);
-                    if (Eg4Wire.ParseTcp(frame, id, count) is { } regs) return regs;
+                    if (rtu) return Eg4Wire.ParseRtu(frame, unit, count, function);
+                    if (Eg4Wire.ParseTcp(frame, id, count, function) is { } regs) return regs;
                     continue;
                 }
                 var read = await stream.ReadAsync(chunk, ct);

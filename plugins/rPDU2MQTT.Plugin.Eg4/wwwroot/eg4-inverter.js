@@ -1,9 +1,9 @@
 // EG4 Inverter page: every field the plugin reads from each inverter, live, plus the raw input registers.
-let api, el, btn, busyButton;
+let api     , el     , btn     , busyButton     ;
 
-const show3 = (v) => v == null ? '–' : String(Math.round(v * 1000) / 1000);
+const show3 = (v     ) => v == null ? '–' : String(Math.round(v * 1000) / 1000);
 
-function mount(sec, host) {
+function mount(sec     , host     ) {
   ({ api, el, btn, busyButton } = host);
 
   const status = el('div', { class: 'desc' });
@@ -12,23 +12,23 @@ function mount(sec, host) {
   const filter = el('input', { type: 'search', class: 'eg4-filter', placeholder: 'Filter fields' });
   sec.append(el('h2', { text: 'EG4 Inverter' }), el('div', { class: 'eg4-bar' }, refresh, filter, status), body);
 
-  let timer = null;
-  let last = [];
+  let timer      = null;
+  let last        = [];
 
-  const matches = (f) => {
+  const matches = (f     ) => {
     const q = (filter.value || '').trim().toLowerCase();
-    return !q || [f.name, f.label, f.metric].some((x) => (x || '').toLowerCase().includes(q));
+    return !q || [f.name, f.label, f.metric].some((x     ) => (x || '').toLowerCase().includes(q));
   };
 
-  const card = (d) => {
+  const card = (d     ) => {
     const box = el('div', { class: 'eg4-card' + (d.ok ? '' : ' is-bad') },
-      el('div', { class: 'eg4-head' }, el('strong', { text: d.device }), el('span', { class: 'desc', text: d.ok ? 'read ' + new Date().toLocaleTimeString() : '' })));
+      el('div', { class: 'eg4-head' }, el('strong', { text: d.device }), el('span', { class: 'desc', text: d.ok ? 'read ' + new Date().toLocaleTimeString() + (d.clock ? ' · inverter clock ' + d.clock : '') : '' })));
     if (!d.ok) { box.appendChild(el('div', { class: 'eg4-error', text: d.message || 'Not read.' })); return box; }
 
     const table = el('table', { class: 'ld eg4-fields' });
     table.appendChild(el('thead', {}, el('tr', {}, ...['Field', 'Label', 'Metric', 'Value', 'Unit', 'Resets daily'].map(t => el('th', { text: t })))));
     const tb = el('tbody');
-    (d.fields || []).filter(matches).forEach((f) => tb.appendChild(el('tr', {},
+    (d.fields || []).filter(matches).forEach((f     ) => tb.appendChild(el('tr', {},
       el('td', {}, el('code', { text: f.name })),
       el('td', { text: f.label }),
       el('td', { text: f.metric }),
@@ -59,7 +59,7 @@ function mount(sec, host) {
   };
 
   const draw = () => {
-    const open = new Set([...body.querySelectorAll('details[open]')].map((x) => x.dataset.device));
+    const open = new Set([...body.querySelectorAll('details[open]')].map((x     ) => x.dataset.device));
     body.innerHTML = '';
     last.forEach(d => {
       const c = card(d);
