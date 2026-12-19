@@ -15,12 +15,7 @@ using Scalar.AspNetCore;
 
 namespace rPDU2MQTT.Services;
 
-/// <summary>
-/// A read-only REST API (<c>/api/v1/*</c>) with OpenAPI + a Scalar docs UI, hosted on its own port and
-/// independent of the GUI. Surfaces the v2 pipeline state — instances, latest snapshots, readings and
-/// health — for monitoring/automation. Unauthenticated like the health endpoints; gate by network.
-/// This is the seed of the eventual standalone <c>Api</c> project (phase 6).
-/// </summary>
+/// <summary>REST API (<c>/api/v1</c>) and optional MCP endpoint on their own port.</summary>
 public sealed class ApiService : IHostedService, IAsyncDisposable
 {
     private readonly Config cfg;
@@ -31,10 +26,13 @@ public sealed class ApiService : IHostedService, IAsyncDisposable
     private readonly Core.Flow.IFlowValueSource? live;
     private readonly Core.Status.StatusBoard? status;
     private readonly Core.Flow.IMeasurementHistory? history;
+    private readonly Core.Integrations.IntegrationRegistry? integrations;
     private WebApplication? app;
 
-    public ApiService(Config cfg, Core.Integrations.IPduInstances registry, ISnapshotCache snapshots, HealthState health, IHiveMQClient mqtt, Core.Flow.IFlowValueSource? live = null, Core.Status.StatusBoard? status = null, Core.Flow.IMeasurementHistory? history = null)
+    public ApiService(Config cfg, Core.Integrations.IPduInstances registry, ISnapshotCache snapshots, HealthState health, IHiveMQClient mqtt, Core.Flow.IFlowValueSource? live = null, Core.Status.StatusBoard? status = null, Core.Flow.IMeasurementHistory? history = null,
+                      Core.Integrations.IntegrationRegistry? integrations = null)
     {
+        this.integrations = integrations;
         this.live = live;
         this.status = status;
         this.history = history;
@@ -53,7 +51,6 @@ public sealed class ApiService : IHostedService, IAsyncDisposable
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = Array.Empty<string>() });
         builder.Logging.ClearProviders();
         builder.WebHost.UseUrls($"http://*:{cfg.Api.Port}");
-        // Match the GUI: don't 431 on a large cookie jar carried across sibling subdomains (default is 32 KB).
         builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestHeadersTotalSize = 64 * 1024);
         builder.Services.AddOpenApi();
 
@@ -62,9 +59,8 @@ public sealed class ApiService : IHostedService, IAsyncDisposable
             Log.Warning("Api.McpEnabled is true but Api.ApiKey is not set; the MCP endpoint stays off until a key is configured.");
         if (mcp)
             builder.Services.AddMcpServer(o => o.ServerInfo = new() { Name = "rPDU2MQTT", Version = AppInfo.Version })
-                // Stateless: every request stands alone, so replicas behind a load balancer need no session affinity.
                 .WithHttpTransport(o => o.Stateless = true)
-                .WithTools(new McpTools(cfg, registry, snapshots, health, mqtt, live, status, history));
+                .WithTools(new McpTools(cfg, registry, snapshots, health, mqtt, live, status, history, integrations));
 
         app = builder.Build();
         app.MapOpenApi();                       // /openapi/v1.json
@@ -212,7 +208,6 @@ public sealed class ApiService : IHostedService, IAsyncDisposable
         return a.Length == b.Length && System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(a, b);
     }
 
-    // claude.ai custom connectors cannot send headers without OAuth, so the key may also ride in the URL.
     private static string McpKey(HttpRequest req)
     {
         var auth = req.Headers.Authorization.ToString();
@@ -237,6 +232,7 @@ public sealed class ApiService : IHostedService, IAsyncDisposable
     public record InstanceDto(string Id, bool Primary, string? Host, int PollInterval, bool ActionsEnabled);
     public record HealthDto(DateTime StartedUtc, long UptimeSeconds, bool MqttConnected, DateTime? LastPollUtc);
     public record SnapshotDto(string InstanceId, DateTime TimestampUtc, double AgeSeconds);
+    public record IntegrationReadDto(string Integration, string Action, string Title, string Description);
     public record ReadingDto(string InstanceId, string Device, string Source, string Type, double Value, string Units);
     public record ControlBody(string Action);
 }
