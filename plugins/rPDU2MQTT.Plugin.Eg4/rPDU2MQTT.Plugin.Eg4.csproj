@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>rPDU2MQTT.Plugin.Eg4</AssemblyName>
+    <RootNamespace>rPDU2MQTT.Plugin.Eg4</RootNamespace>
+    <AssemblyTitle>EG4 / LuxPower</AssemblyTitle>
+    <Description>Reads EG4 and LuxPower inverters over Modbus RTU through an RS485-to-Ethernet gateway.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\rPDU2MQTT.Core\rPDU2MQTT.Core.csproj" Private="false" ExcludeAssets="runtime" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="rPDU2MQTT.Tests" />
+  </ItemGroup>
+
+</Project>

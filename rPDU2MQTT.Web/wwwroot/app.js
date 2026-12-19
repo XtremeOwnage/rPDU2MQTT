@@ -1426,6 +1426,77 @@ function iotaWattSourceEditor(src     , onChange            )             {
 
 registerSourceEditor('iotawatt', iotaWattSourceEditor);
 
+// --- EG4 / LuxPower: pick a field read off the inverter -----------------------------------------------
+
+let eg4FieldsCache                        = null;
+
+function eg4Fields(force = false)                 {
+  if (force || !eg4FieldsCache) {
+    eg4FieldsCache = api('/api/integrations/eg4/fields', { method: 'POST' })
+      .then(r => (r.body?.result?.devices || [])         )
+      .catch(() => []         );
+  }
+  return eg4FieldsCache;
+}
+
+/// Inverter (only when more than one is configured) and the fields that fit the binding's metric.
+function eg4SourceEditor(src     , onChange            )             {
+  if (!src.Settings) src.Settings = {};
+  const inverters        = ((state.data?.Plugins?.eg4?.Inverters) || []).filter((d     ) => d && d.Id && d.Enabled !== false);
+
+  const deviceSel = el('select', { style: { width: 'auto' } })                     ;
+  inverters.forEach(d => deviceSel.appendChild(el('option', { value: d.Id, text: d.Id })));
+  if (src.Settings.Device) deviceSel.value = src.Settings.Device;
+  deviceSel.style.display = inverters.length > 1 ? '' : 'none';
+
+  const fieldSel = el('select', { style: { width: 'auto', minWidth: '180px' } })                     ;
+  const detail = el('div', { class: 'desc', style: { margin: '0' }, text: '' });
+  const refresh = btn('↻');
+  refresh.title = 'Read the inverter again.';
+
+  const device = () => inverters.length > 1 ? deviceSel.value : (inverters[0]?.Id || '');
+  const fits = (f     ) => f.metric === (src.Metric || 'realpower')
+    && (f.metric !== 'energy' || f.period === (src.Accumulation === 'period'));
+
+  const draw = (force = false) => {
+    eg4Fields(force).then(all => {
+      const d = all.find(x => x.device === device()) || (inverters.length <= 1 ? all[0] : null);
+      const list        = d?.fields || [];
+      const current = src.Settings.Field || '';
+      fieldSel.innerHTML = '';
+      fieldSel.appendChild(el('option', { value: '', text: list.length ? '— pick a field —' : 'none found' }));
+      list.filter(fits).forEach(f => fieldSel.appendChild(el('option', {
+        value: f.name, text: `${f.label}${f.value != null ? ` · ${formatNum(f.value)} ${f.unit}` : ''}`,
+      })));
+      const picked = list.find(f => f.name === current);
+      if (current && !(picked && fits(picked)))
+        fieldSel.appendChild(el('option', { value: current, text: `${picked?.label || current} (does not fit)` }));
+      fieldSel.value = current;
+
+      detail.style.color = d && !d.ok ? 'var(--bad)' : 'var(--muted)';
+      detail.textContent = d && !d.ok ? (d.message || 'Could not read the inverter.')
+        : !inverters.length ? 'No inverter is configured.'
+        : !current ? 'No field chosen.'
+        : !picked ? `“${current}” is not an EG4 field.`
+        : !fits(picked) ? `${picked.label} is ${picked.metric}${picked.metric === 'energy' ? (picked.period ? ', period' : ', lifetime') : ''}.`
+        : picked.value != null ? `now ${formatNum(picked.value)} ${picked.unit}` : '';
+    });
+  };
+
+  deviceSel.onchange = () => { src.Settings.Device = deviceSel.value || undefined; onChange(); draw(); };
+  fieldSel.onchange = () => {
+    if (fieldSel.value) src.Settings.Field = fieldSel.value; else delete src.Settings.Field;
+    if (inverters.length > 1) src.Settings.Device = deviceSel.value;
+    onChange(); draw();
+  };
+  refresh.onclick = () => draw(true);
+  draw();
+
+  return [el('td', {}, deviceSel, ' ', fieldSel, ' ', refresh), el('td', {}, detail)];
+}
+
+registerSourceEditor('eg4', eg4SourceEditor);
+
 // ── energy.ts ───────────────────────────────────────────────────
 
 function homeEnergy(parts             )                {

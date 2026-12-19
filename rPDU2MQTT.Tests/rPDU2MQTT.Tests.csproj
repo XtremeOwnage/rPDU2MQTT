@@ -21,6 +21,7 @@
   <ItemGroup>
     <ProjectReference Include="..\rPDU2MQTT\rPDU2MQTT.csproj" />
     <ProjectReference Include="..\plugins\rPDU2MQTT.Plugin.EmonCms\rPDU2MQTT.Plugin.EmonCms.csproj" />
+    <ProjectReference Include="..\plugins\rPDU2MQTT.Plugin.Eg4\rPDU2MQTT.Plugin.Eg4.csproj" />
     <ProjectReference Include="..\plugins\rPDU2MQTT.Plugin.IotaWatt\rPDU2MQTT.Plugin.IotaWatt.csproj" />
     <ProjectReference Include="..\plugins\rPDU2MQTT.Plugin.Kasa\rPDU2MQTT.Plugin.Kasa.csproj" />
     <ProjectReference Include="..\plugins\rPDU2MQTT.Plugin.Locations\rPDU2MQTT.Plugin.Locations.csproj" />
