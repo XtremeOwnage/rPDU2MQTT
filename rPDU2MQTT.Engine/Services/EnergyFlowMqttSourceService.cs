@@ -107,6 +107,7 @@ public sealed class EnergyFlowMqttSourceService : BackgroundService, IFlowValueS
 
         var desired = BuildBindings(Core.Integrations.SourceBindings.Nodes(cfg));
         bindings = desired;
+        ReleaseUnbound(desired);
 
         var bindingCount = desired.Values.Sum(v => v.Count);
         if (bindingCount != lastDesiredCount)
@@ -149,25 +150,27 @@ public sealed class EnergyFlowMqttSourceService : BackgroundService, IFlowValueS
                 await mqtt.UnsubscribeAsync(topic);
                 MqttSubscriptions.Forget(topic);
                 subscribed.Remove(topic);
-                foreach (var key in latest.Keys.Where(k => BoundOnlyBy(k, topic))) latest.Remove(key.Node, key.Metric);
                 Log.Information($"Energy-flow: unsubscribed from {topic}.");
             }
             catch (Exception ex) { Log.Warning($"Energy-flow: could not unsubscribe from {topic}: {ex.Message}"); }
         }
     }
 
-    /// <summary>True when no other bound topic writes this (node, metric).</summary>
-    private bool BoundOnlyBy((string Node, string Metric) key, string removedTopic)
+    /// <summary>Forget readings for (node, metric) pairs no longer bound to a topic.</summary>
+    private void ReleaseUnbound(Dictionary<string, List<(string NodeId, EnergyFlowSource Source)>> desired)
     {
-        foreach (var (topic, list) in bindings)
-        {
-            if (topic == removedTopic) continue;
-            foreach (var (nodeId, src) in list)
-                if (nodeId == key.Node && FlowMetricKey.Keys(FlowMetricKey.ForAccumulation(src.Metric, src.Accumulation), src.Direction).Any(k => string.Equals(k, key.Metric, StringComparison.OrdinalIgnoreCase)))
-                    return false;
-        }
-        return true;
+        var bound = BoundKeys(desired);
+        foreach (var key in latest.Keys.Where(k => !bound.Contains(Canonical(k.Node, k.Metric))))
+            latest.Remove(key.Node, key.Metric);
+        (sink as FlowValueSink)?.Release("mqtt", (node, metric) => bound.Contains(Canonical(node, metric)));
     }
+
+    internal static HashSet<(string Node, string Metric)> BoundKeys(
+        IReadOnlyDictionary<string, List<(string NodeId, EnergyFlowSource Source)>> bindings)
+        => [.. BuildParts(bindings).Keys.Select(k => Canonical(k.Node, k.Key))];
+
+    private static (string, string) Canonical(string node, string metric)
+        => (node, Metrics.TryParse(metric, out var m) ? m.CanonicalName() : metric.ToLowerInvariant());
 
     /// <summary>Whether this reading may be published as the day's total.</summary>
     private bool Audit(string nodeId, string source, string? direction, string periodKey, double value)
