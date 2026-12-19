@@ -127,7 +127,8 @@ public static class DerivedMetrics
             .Where(n => !string.IsNullOrEmpty(n.Id))
             .SelectMany(n => n.AllSources()
                 .Where(IsDerived)
-                .Select(s => n.Id + '|' + FlowMetricKey.For(s.Metric ?? "", s.Direction)))
+                .SelectMany(s => FlowMetricKey.Keys(s.Metric ?? "", s.Direction))
+                .Select(key => n.Id + '|' + key))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
@@ -142,7 +143,7 @@ public static class DerivedMetrics
         {
             if (!string.Equals(node.Id, nodeId, StringComparison.OrdinalIgnoreCase)) continue;
             foreach (var s in node.AllSources())
-                if (IsDerived(s) && string.Equals(FlowMetricKey.For(s.Metric ?? "", s.Direction), metricKey, StringComparison.OrdinalIgnoreCase))
+                if (IsDerived(s) && FlowMetricKey.Keys(s.Metric ?? "", s.Direction).Contains(metricKey, StringComparer.OrdinalIgnoreCase))
                     return true;
             return false;   // node ids are unique; no other entry can answer for it
         }

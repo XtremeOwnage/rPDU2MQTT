@@ -234,8 +234,23 @@ public class DerivedMetricsTests
 
         Assert.True(src.TryGetValue("grid", "current", out var amps));
         Assert.Equal(2505 / 247.8, amps, 6);
-        // …and nothing is claimed for the return lane, which has no power reading of its own.
         Assert.False(src.TryGetValue("grid", "current#in", out _));
+    }
+
+    /// <summary>A split source also answers its return lane.</summary>
+    [Fact]
+    public void ASplitDirectionAnswersTheReturnLane()
+    {
+        var inner = new Fake();
+        inner.Values["grid|realpower"] = 0;
+        inner.Values["grid|realpower#in"] = 7367;
+        inner.Values["grid|voltage"] = 245;
+        var src = Build(inner, Src("realpower", direction: "split"), Src("voltage"), Derived("current", "split"));
+
+        Assert.True(src.TryGetValue("grid", "current#in", out var amps));
+        Assert.Equal(7367 / 245.0, amps, 6);
+        Assert.True(src.TryGetValue("grid", "current", out var import));
+        Assert.Equal(0, import);
     }
 
     // --- Live config ----------------------------------------------------------------------------------
