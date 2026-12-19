@@ -154,7 +154,11 @@ public sealed class Eg4Plugin
         cfg = c;
         var s = Current(c);
         Bind(bound);
-        if (!s.Enabled || Misconfigured(c) is not null) return;
+        if (!s.Enabled || Misconfigured(c) is not null)
+        {
+            foreach (var key in latest.Keys) latest.Remove(key.Node, key.Metric);
+            return;
+        }
         await PollAsync(s, DateTime.UtcNow, ct);
     }
 
@@ -184,13 +188,14 @@ public sealed class Eg4Plugin
                 : active.FirstOrDefault(i => string.Equals(i.Id.Trim(), named, StringComparison.OrdinalIgnoreCase));
             if (inverter is null)
             {
+                Forget(b);
                 missing.Add(new(b.NodeId, "eg4", b.Metric, string.IsNullOrEmpty(named)
                     ? $"{active.Count} inverters are configured; set Settings.Device to say which one this reads."
                     : $"No enabled inverter has the id '{named}'."));
                 continue;
             }
             var label = $"{LabelPrefix}{inverter.Id.Trim()}' field '{b.Setting("Field")}'";
-            if (Check(b) is { } why) { missing.Add(new(b.NodeId, label, b.Metric, why)); continue; }
+            if (Check(b) is { } why) { Forget(b); missing.Add(new(b.NodeId, label, b.Metric, why)); continue; }
             if (!byInverter.TryGetValue(inverter.Id.Trim(), out var list)) byInverter[inverter.Id.Trim()] = list = [];
             list.Add((b, Eg4Fields.Find(b.Setting("Field"))!));
         }
@@ -212,8 +217,7 @@ public sealed class Eg4Plugin
                 if (f.Period && clockFault is not null)
                 {
                     missing.Add(new(b.NodeId, $"{LabelPrefix}{inverter.Id.Trim()}' field '{f.Name}'", b.Metric, clockFault));
-                    foreach (var key in FlowMetricKey.Keys(FlowMetricKey.ForAccumulation(b.Source.Metric, b.Source.Accumulation), b.Source.Direction))
-                        latest.Remove(b.NodeId, key);
+                    Forget(b);
                     continue;
                 }
                 if (Set(b, inverter, f, f.Read(r => regs[r]), nowUtc)) found++;
@@ -222,6 +226,12 @@ public sealed class Eg4Plugin
 
         resolved = found;
         unresolved = [.. missing];
+    }
+
+    private void Forget(SourceBinding b)
+    {
+        foreach (var key in FlowMetricKey.Keys(FlowMetricKey.ForAccumulation(b.Source.Metric, b.Source.Accumulation), b.Source.Direction))
+            latest.Remove(b.NodeId, key);
     }
 
     internal const int MaxClockSkewMinutes = 10;

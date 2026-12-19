@@ -229,4 +229,34 @@ public class Eg4PluginTests
         Assert.True(plugin.TryGetValue("pv1", "realpower", Now, out _));
         Assert.Contains(plugin.Withheld, w => w.Node == "today" && w.Reason.Contains("clock"));
     }
+
+    [Fact]
+    public async Task DisablingThePlugin_DropsItsValues()
+    {
+        var (plugin, _) = Plugin(Sample);
+        var bound = new[] { new SourceBinding("n", "realpower", Bind("pv1_power")) };
+        var on = new Config { Plugins = new() { ["eg4"] = PluginConfigBinder.ToNode(Settings("flexboss")) } };
+        await plugin.ReconcileAsync(on, bound, CancellationToken.None);
+        Assert.NotEmpty(plugin.ReportedKeys);
+
+        var settings = Settings("flexboss");
+        settings.Enabled = false;
+        await plugin.ReconcileAsync(new Config { Plugins = new() { ["eg4"] = PluginConfigBinder.ToNode(settings) } }, bound, CancellationToken.None);
+
+        Assert.Empty(plugin.ReportedKeys);
+    }
+
+    [Fact]
+    public async Task DailyExport_IsStoredOnTheReturnLane()
+    {
+        var (plugin, _) = Plugin(new() { [36] = 280, [37] = 5 },
+            ("grid", Bind("grid_import_energy_today", "energy", accumulation: "period")),
+            ("grid", Bind("grid_export_energy_today", "energy", "in", accumulation: "period")));
+
+        await plugin.PollAsync(Settings("flexboss"), Now, CancellationToken.None);
+
+        var daily = FlowMetricKey.ForAccumulation("energy", "period");
+        Assert.True(plugin.TryGetValue("grid", daily, Now, out var import)); Assert.Equal(0.5, import, 3);
+        Assert.True(plugin.TryGetValue("grid", daily + FlowMetricKey.InSuffix, Now, out var export)); Assert.Equal(28.0, export, 3);
+    }
 }

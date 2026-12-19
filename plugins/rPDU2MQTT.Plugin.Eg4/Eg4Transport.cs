@@ -53,6 +53,8 @@ public sealed class Eg4ModbusTransport(string host, int port, int unit, bool rtu
                 stream = c.GetStream();
             }
             pending.Clear();
+            var stray = new byte[256];
+            while (stream.DataAvailable) _ = await stream.ReadAsync(stray, ct);
 
             using var abort = ct.Register(() => client?.Dispose());
             var id = ++transaction;
