@@ -1,15 +1,5 @@
-// Node Data: every reading the energy flow is collecting, in one table.
-//
-// The chart shows one metric at a time and only what flows, so everything else the bridge ingests — a
-// battery's state of charge, a temperature, an inverter's frequency — had nowhere to be seen. This lists
-// each node against every metric bound to it.
-//
-// The column that matters is Updated. A dead publisher and a topic that was never right both show an
-// empty chart, and they need completely different fixes; the API reports a reading even after it has
-// expired (flagged, not hidden) precisely so the two can be told apart here.
-//
-// With history on, the same table can show a past moment instead, picked on a timeline (#514).
-import { api, btn, el, activate, formatNum, navLink } from '../helpers.js';
+// Node Data
+import { api, btn, el, activate, formatMeasure, navLink } from '../helpers.js';
 import { tempUnit, toTemp } from '../temp-units.js';
 import { state } from '../state.js';
 import { liveWhileActive, realtimeLive } from '../realtime.js';
@@ -18,7 +8,7 @@ import { stepToFit } from './trends-shared.js';
 import { followRange, rangeMoment } from '../history-control.js';
 import type { Line } from '../charts.js';
 
-// Mirrors FlowUnits.cs — the canonical unit each metric is stored in, and its display name.
+// Mirrors FlowUnits.cs
 const UNITS: Record<string, [string, string]> = {
   realpower: ['Power', 'W'], apparentpower: ['Apparent power', 'VA'], energy: ['Energy', 'kWh'],
   current: ['Current', 'A'], voltage: ['Voltage', 'V'], frequency: ['Frequency', 'Hz'],
@@ -65,7 +55,7 @@ export function addNodeDataSection(nav: any, sections: any) {
   sec.appendChild(strip.el);
   const wrap = el('div'); sec.appendChild(wrap);
 
-  // The moment shown, in epoch ms, or null for now. The header's time sets it; the timeline moves it within that range.
+  // The moment shown, in epoch ms, or null for now.
   let at: number | null = null;
   let range: { at: number; day: string; minutes: number } | null = null;
   const historyOn = () => !!(state.data?.History || {}).Enabled;
@@ -75,8 +65,7 @@ export function addNodeDataSection(nav: any, sections: any) {
     problemsLab.classList[past() ? 'add' : 'remove']('is-hidden');
   };
 
-  // One row per (node, bound metric), from the configured hierarchy — so a binding that has never
-  // delivered still appears, which is exactly the case worth seeing.
+  // One row per (node, bound metric), from the configured hierarchy
   const rows = () => {
     const out: any[] = [];
     (state.data?.EnergyFlow?.Nodes || []).forEach((n: any) => {
@@ -135,7 +124,7 @@ export function addNodeDataSection(nav: any, sections: any) {
   let live: Record<string, any> = {};
   const keyOf = (r: any) => `${r.node.Id}|${r.metric}`;
 
-  // Column index and direction; -1 keeps the configured order.
+  // Column index and direction
   const sort = { col: -1, desc: false };
   const shownOf = (r: any) => {
     if (r.fixed != null) return r.fixed;
@@ -158,7 +147,7 @@ export function addNodeDataSection(nav: any, sections: any) {
     list = list.filter(r => !f || `${r.node.Label || ''} ${r.node.Id} ${metricName(r.metric)} ${describe(r.src)}`.toLowerCase().includes(f));
     if (onlyProblems.checked && !past()) list = list.filter(r => {
       const v = live[keyOf(r)];
-      // A reading with no timestamp is not a problem — it is in use. Only nothing at all, or something stale.
+      // A reading with no timestamp is not a problem
       return r.fixed == null && (!v || (v.reported == null && v.value == null) || v.fresh === false);
     });
 
@@ -180,7 +169,7 @@ export function addNodeDataSection(nav: any, sections: any) {
 
     const t = el('table', { class: 'ld' });
     const head = el('tr');
-    // A past moment has no age to show: the reading is whatever history held then.
+    // A past moment has no age to show
     (past() ? ['Node', 'Metric', 'Value'] : ['Node', 'Metric', 'Value', 'Updated'])
       .forEach((h, i) => {
         const th = el('th', { class: i === 2 ? 'num sortable' : 'sortable',
@@ -200,21 +189,17 @@ export function addNodeDataSection(nav: any, sections: any) {
       // Where the reading comes from, on hover rather than a column of its own.
       tr.appendChild(el('td', { text: metricName(r.metric), title: describe(r.src) }));
 
-      // `reported` is the reading including one that has expired, and it only exists where the ingest can
-      // date its readings. `value` is the live figure the roll-up is using. Reading the first alone meant a
-      // source that cannot report ages showed "—" here while the diagram beside it drew that very number.
       const shown = r.fixed != null ? null : shownOf(r);
       const val = el('td', { class: 'num' });
-      if (r.fixed != null) val.append(el('span', { text: `${formatNum(shownAs(r.metric, r.fixed))} ${metricUnit(r.metric)}`.trim() }));
-      else if (shown != null) val.append(el('span', { text: `${formatNum(shownAs(r.metric, shown))} ${metricUnit(r.metric)}`.trim() }));
+      if (r.fixed != null) val.append(el('span', { text: formatMeasure(shownAs(r.metric, r.fixed), metricUnit(r.metric)) }));
+      else if (shown != null) val.append(el('span', { text: formatMeasure(shownAs(r.metric, shown), metricUnit(r.metric)) }));
       else { val.append(el('span', { style: { color: 'var(--muted)' }, text: '—' })); missing++; }
       tr.appendChild(val);
       if (past()) { tb.appendChild(tr); return; }
 
       const upd = el('td');
       if (r.fixed != null) upd.append(el('span', { class: 'desc', text: 'fixed' }));
-      // A value with no timestamp is not a source that never reported — it is one whose ingest does not
-      // date its readings. Calling it "never" while showing its number contradicts the row itself.
+      // A value with no timestamp is not a source that never reported
       else if (v && v.atUtc == null && shown != null)
         upd.append(el('span', { class: 'desc', title: 'This value is in use, but the source it came from does not record when it arrived, so it cannot be aged.', text: 'no timestamp' }));
       else if (!v || v.atUtc == null) upd.append(el('span', { style: { color: 'var(--muted)' }, text: 'never' }));
@@ -261,7 +246,7 @@ export function addNodeDataSection(nav: any, sections: any) {
     draw();
   };
 
-  /// The timeline: the busiest few nodes' power over the window, so the moment can be picked by its shape.
+  /// The timeline
   const loadStrip = async () => {
     const asked = range;
     if (!asked) return;
@@ -287,7 +272,7 @@ export function addNodeDataSection(nav: any, sections: any) {
       .map((s: any, i: number) => ({ label: s.label || s.node, color: STRIP_COLOURS[i], values: s.values }));
     strip.el.hidden = false;
     strip.draw({ lines, points, bounds: { from: points[0], to: points[points.length - 1] }, width: 1200 });
-    // Opens on the newest reading; a moment still inside the window is kept.
+    // Opens on the newest reading
     if (at == null || at < points[0] || at > points[points.length - 1]) at = points[points.length - 1];
     strip.set({ from: at, to: at });
     load();
@@ -298,10 +283,10 @@ export function addNodeDataSection(nav: any, sections: any) {
   filter.oninput = draw;
   onlyProblems.onchange = draw;
   tagSel.onchange = () => { tag = tagSel.value; remember(TAG_KEY, tag); draw(); };
-  // Ages tick even when nothing new arrives — a row going stale is itself the event worth seeing.
+  // Ages tick even when nothing new arrives
   liveWhileActive(sec, () => 'flow:realpower', () => { if (!past()) load(); });
   setInterval(() => { if (sec.classList.contains('active') && !past() && !realtimeLive()) load(); }, 10000);
-  // The header's time: its moment on a timeline reaching back as far as the range does.
+  // The header's time
   followRange(sec, r => {
     range = rangeMoment(r);
     at = range ? range.at : null;

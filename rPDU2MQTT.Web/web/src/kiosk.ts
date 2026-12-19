@@ -1,5 +1,5 @@
-// Full-screen, read-only wall display at /kiosk. ?theme=dark|light picks the palette.
-import { api, el, svgEl, formatNum } from './helpers.js';
+// Full-screen, read-only wall display at /kiosk.
+import { api, el, svgEl, formatNum, formatMeasure } from './helpers.js';
 import { subscribeLive, realtimeLive, onRealtimeState } from './realtime.js';
 import { SOURCE_COLOR } from './charts.js';
 import { homeEnergy, selfSufficiencyPct, netSelfProducedPct, shareBand, sumKnown } from './energy.js';
@@ -29,7 +29,7 @@ export function kkNice(v: number): number {
 
 const kkW = (w: number | null) => w == null ? '—'
   : Math.abs(w) >= 1000 ? `${formatNum(Math.round(Math.abs(w) / 100) / 10)} kW` : `${formatNum(Math.round(Math.abs(w)))} W`;
-const kkKwh = (v: number | null) => v == null ? '—' : `${formatNum(Math.round(v * 10) / 10)} kWh`;
+const kkKwh = (v: number | null) => v == null ? '—' : formatMeasure(Math.round(v * 10) / 10, 'kWh');
 const kkTop = (n: any) => !String(n.id).includes('#');
 const kkIds = (nodes: any[], role: string) => nodes.filter(n => n.balance === role && kkTop(n)).map(n => n.id);
 const kkSum = (nodes: any[], role: string) => {
@@ -42,10 +42,10 @@ const KK_EXPORT = SOURCE_COLOR.gridExport;
 const KK_HOME = 'var(--accent)';
 const KK_IDLE = 'var(--faint)';
 
-/// Battery colour by charge: good at 50% and up, warn from 20%, bad below.
+/// Battery colour by charge
 export const kkSocLevel = (pct: number | null) => pct == null ? 'none' : pct >= 50 ? 'good' : pct >= 20 ? 'warn' : 'bad';
 
-/// Who feeds whom right now. Grid is + importing, battery is + discharging; solar serves the home first.
+/// Who feeds whom right now.
 export function kkSplit(p: { solar: number | null; grid: number | null; battery: number | null; home: number | null }) {
   const pos = (v: number | null) => Math.max(0, v || 0);
   let solar = pos(p.solar), home = pos(p.home);
@@ -81,7 +81,7 @@ const kkStop = (o: number, c: string, a = 1) => {
   return s;
 };
 
-/// The battery glyph: fill to the charge, coloured by level, with a sweep while charging or discharging.
+/// The battery glyph
 export function kkBattery(pct: number | null, W: number, H: number, mode: 'charge' | 'discharge' | null) {
   const svg = svgEl('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, class: 'kk-batt kk-soc-' + kkSocLevel(pct) });
   const id = kkId(), r = H * .16, ir = H * .1, fh = H - 16;
@@ -131,7 +131,7 @@ export type KkNow = {
   solarPeak: number | null;
 };
 
-/// Solar on top, grid and battery either side, home below; arrows run the way power moves, as wide as it is.
+/// Solar on top, grid and battery either side, home below
 export function kkFlow(s: KkNow, W: number, H: number) {
   const VW = Math.max(W, 1600), VH = H * VW / W;
   const svg = svgEl('svg', { width: W, height: H, viewBox: `0 0 ${VW} ${VH}`, class: 'kk-flow-svg kk-soc-' + kkSocLevel(s.soc) });
@@ -189,7 +189,7 @@ export function kkFlow(s: KkNow, W: number, H: number) {
     const grad = svgEl('linearGradient', { id: gid, gradientUnits: 'userSpaceOnUse', x1: x0, y1: y0, x2: x1, y2: y1 });
     grad.append(kkStop(0, c0), kkStop(1, c1));
     defs.appendChild(grad);
-    // The head points the way the line arrives: down for 'v', sideways for the rest.
+    // The head points the way the line arrives
     const [ux, uy] = k === 'v' ? [0, 1] : [Math.sign(x1 - x0), 0];
     const len = Math.max(24, sw * .9), half = sw / 2 + Math.max(9, sw * .3);
     const bx = x1 - ux * len, by = y1 - uy * len;
@@ -465,7 +465,7 @@ export function startKiosk() {
         el('div', { class: 'kk-load-bar' }, fill));
     });
     loads.replaceChildren(...rows);
-    // Only whole rows: drop what doesn't fit.
+    // Only whole rows
     while (loads.childElementCount > 1 && loads.clientHeight > 0 && loads.scrollHeight > loads.clientHeight + 1) loads.lastChild.remove();
     drawDay(false);
   };

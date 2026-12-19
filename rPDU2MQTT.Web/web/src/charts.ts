@@ -1,11 +1,11 @@
-// Day-by-day bar charts: axis, empty days, signed values, hover card.
-import { el, formatNum } from './helpers.js';
+// Day-by-day bar charts
+import { el, formatNum, formatMeasure } from './helpers.js';
 
-// Fixed source colours, the same in every view. Grid is import; export has its own.
+// Fixed source colours, the same in every view.
 export const SOURCE_HUE = { solar: 46, grid: 2, gridExport: 140, battery: 212 };
 export const SOURCE_COLOR = { solar: '#f2c230', grid: '#e5534b', gridExport: '#3fb950', battery: '#4f8cff' };
 
-// The kinds worth a colour of their own; anything else shares the neutral run.
+// The kinds worth a colour of their own
 export const KIND_COLOR: Record<string, string> = {
   solar: SOURCE_COLOR.solar,
   battery: SOURCE_COLOR.battery,
@@ -17,7 +17,7 @@ export const KIND_COLOR: Record<string, string> = {
   breaker: '#d9a55c',
   inverter: '#3fb0a8',
 };
-/// The fixed colour for a solar, grid or battery node; a grid node that feeds nothing is export.
+/// The fixed colour for a solar, grid or battery node
 export const sourceColor = (kind: string | undefined, sink = false): string | null =>
   kind === 'solar' ? SOURCE_COLOR.solar : kind === 'battery' ? SOURCE_COLOR.battery
   : kind === 'grid' ? (sink ? SOURCE_COLOR.gridExport : SOURCE_COLOR.grid) : null;
@@ -27,7 +27,7 @@ export const sourceHue = (kind: string | undefined, sink = false): number | null
 export const colorFor = (kind: string, i: number) =>
   KIND_COLOR[kind] || ['#4f8cff', '#46c46a', '#d08700', '#b06fd0', '#3fb0a8', '#c05c5c'][i % 6];
 
-/// One drawable series: a name, a colour, and one value per day — null where there is no reading.
+/// One drawable series
 export type Line = { label: string; color: string; values: (number | null)[] };
 
 export const SVG = 'http://www.w3.org/2000/svg';
@@ -37,7 +37,7 @@ export const svgTag = (tag: string, attrs: Record<string, any>) => {
   return e;
 };
 
-/// The hover card. One card for the page, moved and refilled — a card per chart would leak one per redraw.
+/// The hover card.
 export let card: any = null;
 export function hoverCard(): any {
   if (!card) {
@@ -48,9 +48,7 @@ export function hoverCard(): any {
 }
 export function hideCard() { if (card) card.classList.remove('show'); }
 
-// A day-by-day bar chart. `stacked` adds the day's series into one bar, otherwise they sit side by side; a
-// day where every series is null is drawn as an empty slot and reported, never as a bar of zero.
-/// The round step, 1, 2, 2.5 or 5 times a power of ten, nearest above `raw`.
+// A day-by-day bar chart.
 export function niceStep(raw: number) {
   const mag = Math.pow(10, Math.floor(Math.log10(raw)));
   return ([1, 2, 2.5, 5, 10].find(m => m * mag >= raw - 1e-12) ?? 10) * mag;
@@ -60,16 +58,12 @@ export function barChart(opts: {
   days: string[]; lines: Line[]; units: string; stacked: boolean; max?: number; pct?: boolean;
   partial?: string | null;
   /// Fit the chart into this many pixels instead of letting it grow at 26px a bar.
-  ///
-  /// 26px suits a bar per DAY — thirty of them is a readable 780px. A bar per five-minute sample is the
-  /// same rule applied to 288 of them: a 7,488px chart in a ~1,600px pane, so a reader sees a fifth of
-  /// their day and two axis labels, and cannot tell that the rest exists.
   fitTo?: number;
-  /// Chart height in px. Defaults to 240 — the size that suits a chart with others stacked under it.
+  /// Chart height in px.
   height?: number;
   /// A second series drawn as a line over the bars, on the same axis.
   overlay?: Line;
-  /// Bars, lines or filled areas. Lines are never stacked.
+  /// Bars, lines or filled areas.
   kind?: 'bar' | 'line' | 'area';
   /// A dashed reference line at this value.
   ref?: number;
@@ -80,7 +74,7 @@ export function barChart(opts: {
   const has = (d: number) => lines.some(l => l.values[d] != null);
   const dayTotal = (d: number) => lines.reduce((s, l) => s + (l.values[d] ?? 0), 0);
 
-  // Charge and export are negative quantities — energy leaving in the other direction.
+  // Charge and export are negative quantities
   const posOf = (d: number) => lines.reduce((s, l) => s + Math.max(0, l.values[d] ?? 0), 0);
   const negOf = (d: number) => lines.reduce((s, l) => s + Math.min(0, l.values[d] ?? 0), 0);
   const overlay = opts.overlay;
@@ -93,13 +87,11 @@ export function barChart(opts: {
     stacked ? Math.min(...days.map((_, d) => (has(d) ? negOf(d) : 0)), 0)
       : Math.min(...lines.flatMap(l => l.values.map(v => v ?? 0)), 0),
     ...overlaid, 0);
-  // The axis runs between round numbers, so a gridline reads as 25 or 50 rather than 27 or 14, and zero is one of them.
   const step = niceStep(((peak - trough) || 1) / 5);
   const top = Math.ceil(peak / step - 1e-9) * step, bottom = Math.floor(trough / step + 1e-9) * step;
   const span = (top - bottom) || step;
 
-  // Fitted charts take the whole pane: at a fixed 26px a bar, thirty days was a 780px chart marooned in a
-  // 2,200px page. Bars stretch to fill it, but only so far — a seven-bar week at full width would be slabs.
+  // Fitted charts take the whole pane
   const W = opts.fitTo && opts.fitTo > 0 ? Math.max(280, opts.fitTo) : Math.max(720, days.length * 26);
   const H = opts.height && opts.height > 0 ? opts.height : 240;
   const padL = 56, padB = 40, padT = 12, padR = 8;
@@ -109,7 +101,7 @@ export function barChart(opts: {
   const barW = Math.min(Math.max(3, slot * 0.72), 48);
   const y = (v: number) => padT + plotH - ((v - bottom) / span) * plotH;
   const zeroY = y(0);
-  // A day key is charted without its year; a clock label (an intra-day moment) is already what to show.
+  // A day key is charted without its year
   const tickText = (day: string) => /^\d{4}-\d{2}-\d{2}$/.test(day) ? day.slice(5) : day;
   // As many axis labels as fit the width, at most 12.
   const labelPx = Math.max(1, ...days.map(dd => tickText(dd).length)) * 6.5 + 12;
@@ -139,7 +131,7 @@ export function barChart(opts: {
       g.appendChild(title);
       svg.appendChild(g);
     } else if (kind === 'bar') {
-      // The period still in progress is drawn faded: it is a real reading of an unfinished day.
+      // The period still in progress is drawn faded
       const partial = day === opts.partial;
       const paint = (attrs: Record<string, any>) => {
         const r = svgTag('rect', partial ? { ...attrs, opacity: 0.55 } : attrs);
@@ -184,13 +176,12 @@ export function barChart(opts: {
     }
   });
 
-  // Lines and areas are drawn as runs of consecutive readings, so a gap breaks them instead of bridging it.
   if (kind !== 'bar') {
     const up = days.map(() => 0), down = days.map(() => 0);
     const cx = (d: number) => (x(d) + slot / 2).toFixed(1);
     lines.forEach(l => {
       const base: number[] = [], top: number[] = [];
-      // A series with no positive reading stacks below the line, zeros included; -0 >= 0 would put them on top.
+      // A series with no positive reading stacks below the line, zeros included
       const below = !l.values.some(v => v != null && v > 0) && l.values.some(v => v != null && v < 0);
       days.forEach((_, d) => {
         const v = l.values[d];
@@ -217,7 +208,6 @@ export function barChart(opts: {
     });
   }
 
-  // The overlay is drawn as runs of consecutive readings, so a gap breaks the line instead of bridging it.
   if (overlay) {
     let run: string[] = [];
     const flush = () => {
@@ -262,12 +252,12 @@ export function barChart(opts: {
             el('span', { class: 'nh-name' },
               el('span', { class: 'trend-swatch', style: { background: l.color } }),
               l.label),
-            el('span', { class: 'nh-num', text: v == null ? '—' : `${formatNum(Number(v.toFixed(2)))}${opts.pct ? '%' : ' ' + units}` })));
+            el('span', { class: 'nh-num', text: v == null ? '—' : opts.pct ? `${formatNum(Number(v.toFixed(2)))}%` : formatMeasure(Number(v.toFixed(2)), units) })));
         });
         if (stacked && lines.length > 1)
           c.appendChild(el('div', { class: 'nh-row nh-total' },
             el('span', { class: 'nh-name', text: 'Total' }),
-            el('span', { class: 'nh-num', text: `${formatNum(Number(dayTotal(d).toFixed(2)))} ${units}` })));
+            el('span', { class: 'nh-num', text: formatMeasure(Number(dayTotal(d).toFixed(2)), units) })));
       }
       if (overlay) {
         const v = overlay.values[d];
@@ -275,7 +265,7 @@ export function barChart(opts: {
           el('span', { class: 'nh-name' },
             el('span', { class: 'trend-swatch', style: { background: overlay.color } }),
             `${overlay.label} (overlay)`),
-          el('span', { class: 'nh-num', text: v == null ? '—' : `${formatNum(Number(v.toFixed(2)))} ${units}` })));
+          el('span', { class: 'nh-num', text: v == null ? '—' : formatMeasure(Number(v.toFixed(2)), units) })));
       }
       c.classList.add('show');
       const px = (ev && ev.clientX) || 0, py = (ev && ev.clientY) || 0;
@@ -291,26 +281,14 @@ export function barChart(opts: {
   return { svg, gaps };
 }
 
-// Gradient ids have to be unique in a document: two sparklines sharing one would paint the second in the
-// first's colour.
+// Gradient ids have to be unique in a document
 let sparkSeq = 0;
 
-/// A tile's trend: one series, no axes, no legend — the tile's own label names it.
-///
-/// It answers "and what has it been doing?", which a single instantaneous figure cannot. Deliberately not a
-/// chart in the full sense: axes and a legend on a 44px-tall plot cost more room than the shape is worth,
-/// and the number it sits under is the headline.
-///
-/// Gaps stay gaps. A reading the backend does not have is a break in the line, never a drop to zero joined
-/// up to its neighbours — the same rule the rest of the flow follows, and the reason the line is drawn as
-/// runs of consecutive points rather than one path.
+/// A tile's trend
 export function sparkline(opts: {
   values: (number | null)[]; color: string; units: string; width?: number; height?: number;
   at?: (i: number) => string;      // what to call point i when someone hovers it
-  /// Draw a light grid behind the line, with the scale down the side and the time along the bottom. Off by
-  /// default: a strip a few centimetres wide has no room for it, and the shape is the whole message there.
   grid?: boolean;
-  /// Scale from zero (the default), or to the readings' own range, where a 250 V line would otherwise be flat.
   fromZero?: boolean;
 }): any {
   const { values, color, units } = opts;
@@ -321,7 +299,7 @@ export function sparkline(opts: {
 
   const known = values.filter((v): v is number => v != null && Number.isFinite(v));
   if (known.length < 2) {
-    // One point is not a trend, and none is not a zero. Say so rather than draw a flat line through nothing.
+    // One point is not a trend, and none is not a zero.
     const empty = el('div', { class: 'spark spark-empty', text: known.length ? '—' : '' });
     empty.title = known.length ? 'Only one reading in this window' : 'No readings stored for this window';
     return empty;
@@ -339,14 +317,14 @@ export function sparkline(opts: {
     'aria-label': `Trend: ${formatNum(known[0])} to ${formatNum(known[known.length - 1])} ${units}`,
   });
 
-  // A light grid, drawn first so it sits behind the line: the scale down the side, the time along the bottom.
+  // A light grid, drawn first so it sits behind the line
   if (opts.grid) {
     const ticks = 4;
     for (let i = 0; i <= ticks; i++) {
       const v = lo + (span / ticks) * i, yy = y(v);
       svg.appendChild(svgTag('line', { x1: padL, y1: yy, x2: w - pad, y2: yy, class: 'spark-grid' }));
       const label = svgTag('text', { x: padL - 6, y: yy + 3, 'text-anchor': 'end', class: 'spark-axis' });
-      // Units on the top line only: repeating them down the side says nothing five times.
+      // Units on the top line only
       label.textContent = formatNum(Number(v.toFixed(hi < 10 ? 2 : 0))) + (i === ticks && units ? ' ' + units : '');
       svg.appendChild(label);
     }
@@ -360,8 +338,7 @@ export function sparkline(opts: {
     }
   }
 
-  // The area fades from the line down to nothing. A flat wash reads as a solid block of colour and buries
-  // the shape it is meant to sit under; a fade keeps the line the thing you look at.
+  // The area fades from the line down to nothing.
   const fillId = 'sparkfill-' + (++sparkSeq);
   const defs = svgTag('defs', {});
   const grad = svgTag('linearGradient', { id: fillId, x1: '0', y1: '0', x2: '0', y2: '1' });
@@ -387,8 +364,7 @@ export function sparkline(opts: {
 
   for (const r of runs) {
     if (r.length === 1) {
-      // A lone reading between gaps is a dot: a segment needs two points, and inventing the second one
-      // would be drawing a trend nobody measured.
+      // A lone reading between gaps is a dot
       svg.appendChild(svgTag('circle', { cx: x(r[0].i), cy: y(r[0].v), r: 1.6, fill: color, class: 'spark-dot' }));
       continue;
     }
@@ -404,29 +380,24 @@ export function sparkline(opts: {
     }));
   }
 
-  // The latest reading, marked: it is the one the tile's big number is showing.
+  // The latest reading, marked
   const last = known[known.length - 1];
   const lastAt = values.length - 1 - [...values].reverse().findIndex(v => v != null && Number.isFinite(v as number));
   svg.appendChild(svgTag('circle', {
     cx: x(lastAt), cy: y(last), r: 2.4, fill: color, stroke: 'var(--panel2)', 'stroke-width': '1.5',
   }));
 
-  // Where the pointer is, drawn on the chart: a line down through it and a dot on the reading it names, so
-  // the card's figure is tied to a place rather than left to be found.
+  // Where the pointer is, drawn on the chart
   const cross = svgTag('line', { class: 'spark-cross', x1: 0, x2: 0, y1: pad, y2: h - padB, visibility: 'hidden' });
   const cursor = svgTag('circle', { class: 'spark-cursor', cx: 0, cy: 0, r: 3, fill: color, visibility: 'hidden' });
   svg.appendChild(cross);
   svg.appendChild(cursor);
 
-  // The hover layer. The plot is 40px tall, so the target is the whole strip and the nearest point wins —
-  // asking someone to hit a 2px line with a mouse is asking them not to bother.
+  // The hover layer.
   const hit = svgTag('rect', { x: 0, y: 0, width: w, height: h, fill: 'transparent', class: 'spark-hit' });
   svg.appendChild(hit);
   hit.addEventListener('mousemove', (ev: any) => {
     const box = svg.getBoundingClientRect?.() ?? { left: 0, width: w };
-    // The pointer, in the chart's own coordinates, then measured across the plot rather than the whole box:
-    // with a grid the plot starts past the scale down the side, and ignoring that slid every position right,
-    // by the width of that gutter at the left and by nothing at all at the right.
     const scale = box.width ? box.width / w : 1;
     const px = (ev.clientX - box.left) / scale;
     const frac = (px - padL) / Math.max(1, w - padL - pad);
@@ -435,7 +406,7 @@ export function sparkline(opts: {
     const c = hoverCard();
     c.innerHTML = '';
     c.appendChild(el('div', { class: 'nc-title', text: opts.at ? opts.at(i) : `Point ${i + 1}` }));
-    c.appendChild(el('div', { text: v == null ? 'no reading' : `${formatNum(v)} ${units}` }));
+    c.appendChild(el('div', { text: v == null ? 'no reading' : formatMeasure(v, units) }));
     c.classList.add('show');
     c.style.left = `${ev.clientX + 12}px`;
     c.style.top = `${ev.clientY + 12}px`;
@@ -444,7 +415,7 @@ export function sparkline(opts: {
     cross.setAttribute('x1', String(at));
     cross.setAttribute('x2', String(at));
     cross.setAttribute('visibility', 'visible');
-    // A moment with no reading has nowhere to put the dot; the line still says where you are.
+    // A moment with no reading has nowhere to put the dot
     if (v == null) cursor.setAttribute('visibility', 'hidden');
     else {
       cursor.setAttribute('cx', String(at));
@@ -461,14 +432,13 @@ export function sparkline(opts: {
   return svg;
 }
 
-/// A ranking: one horizontal bar per item, largest first, labelled with its value and an optional note.
+/// A ranking
 export function rankChart(opts: {
   items: { label: string; value: number; color: string; note?: string }[];
   units: string;
   /// Draw a ring of each item's share of the total beside the bars.
   share?: boolean;
   fitTo?: number;
-  /// Past this many items, the rest are drawn together as one last row, so a long selection stays a short chart.
   fold?: number;
 }): { svg: any; gaps: number } {
   const sorted = opts.items.filter(i => i.value > 0).sort((a, b) => b.value - a.value);
@@ -482,7 +452,7 @@ export function rankChart(opts: {
   const W = opts.fitTo && opts.fitTo > 0 ? Math.max(280, opts.fitTo) : 720;
   const rowH = 22, padT = 8;
   const ring = opts.share && total > 0 ? 180 : 0;
-  // Too narrow for the ring beside the bars: it goes above them.
+  // Too narrow for the ring beside the bars
   const narrow = W < 560;
   const rowsTop = narrow ? ring : 0;
   const H = narrow ? ring + padT * 2 + items.length * rowH : Math.max(ring, padT * 2 + items.length * rowH);
@@ -495,7 +465,7 @@ export function rankChart(opts: {
     return node;
   };
   const describe = (it: typeof items[number]) =>
-    `${it.label}: ${formatNum(Number(it.value.toFixed(2)))} ${opts.units}${opts.share ? ` · ${pct(it.value)}` : ''}${it.note ? ` · ${it.note}` : ''}`;
+    `${it.label}: ${formatMeasure(Number(it.value.toFixed(2)), opts.units)}${opts.share ? ` · ${pct(it.value)}` : ''}${it.note ? ` · ${it.note}` : ''}`;
 
   if (ring) {
     const cx = narrow ? W / 2 : ring / 2, cy = narrow ? ring / 2 : H / 2, r = 70, inner = 42;
@@ -517,7 +487,7 @@ export function rankChart(opts: {
   }
 
   const valueText = (it: typeof items[number]) =>
-    `${formatNum(Number(it.value.toFixed(2)))} ${opts.units}${opts.share ? ` · ${pct(it.value)}` : ''}${it.note ? ` · ${it.note}` : ''}`;
+    `${formatMeasure(Number(it.value.toFixed(2)), opts.units)}${opts.share ? ` · ${pct(it.value)}` : ''}${it.note ? ` · ${it.note}` : ''}`;
   const nameW = narrow ? Math.round(W * 0.3) : 160;
   const maxChars = narrow ? Math.max(6, Math.floor((nameW - 8) / 6.5)) : 24;
   const x0 = (narrow ? 0 : ring) + nameW;

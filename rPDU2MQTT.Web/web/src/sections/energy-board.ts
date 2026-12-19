@@ -1,4 +1,4 @@
-import { api, btn, el, activate, formatNum, svgEl, navLink, instanceSelector, withInstance } from '../helpers.js';
+import { api, btn, el, activate, formatNum, formatMeasure, svgEl, navLink, instanceSelector, withInstance } from '../helpers.js';
 import { busyInSection, liveWhileActive, realtimeLive } from '../realtime.js';
 import { state } from '../state.js';
 import { homeEnergy, homeBalanceTrend, selfSufficiencyPct, coveredEnergy, netSelfProducedPct, shareBand } from '../energy.js';
@@ -25,18 +25,18 @@ export function addEnergyOverviewSection(nav: any, sections: any) {
   const status = el('span', { class: 'ld-count' });
   bar.append(showSel, instSel.wrap, refresh, status);
   head.appendChild(bar);
-  // The moment shown is the header's; this row only says which it is.
+  // The moment shown is the header's
   const hist = historyControl(() => load(), true);
   const histRow = el('div', { class: 'energy-history' }, hist.row);
   histRow.hidden = true;
   sec.appendChild(histRow);
   followRange(sec, r => {
     const span = rangeSpan(r);
-    // Only on the way out of live: a metric chosen while in the past stays chosen.
+    // Only on the way out of live
     const leftLive = !hist.day();
     hist.set(span ? span.day : '', span ? span.days : 1, span ? span.time : '');
     histRow.hidden = !span;
-    // A whole day, or a run of them, is a question about energy: power at the end of one says almost nothing.
+    // A whole day, or a run of them, is a question about energy
     if (span && ((leftLive && !span.time) || span.days > 1)) showSel.value = 'energy_d';
     load();
   });
@@ -48,8 +48,8 @@ export function addEnergyOverviewSection(nav: any, sections: any) {
   const summaryEl = el('div', { class: 'energy-summary' }); board.appendChild(summaryEl);
 
   const fmtPower = (w: number | null) => w == null ? '—'
-    : Math.abs(w) >= 1000 ? `${formatNum(w / 1000)} kW` : `${formatNum(Math.round(w))} W`;
-  const fmtEnergy = (v: number | null, units: string) => v == null ? '—' : `${formatNum(Math.round(v * 10) / 10)} ${units || 'kWh'}`;
+    : Math.abs(w) >= 1000 ? `${formatNum(Math.round(w / 100) / 10)} kW` : `${formatNum(Math.round(w))} W`;
+  const fmtEnergy = (v: number | null, units: string) => v == null ? '—' : formatMeasure(Math.round(v * 10) / 10, units || 'kWh');
 
   const gaugeArc = (fraction: number, over: boolean) => {
     const R = 26, CX = 30, CY = 30;

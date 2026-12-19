@@ -1,12 +1,12 @@
 // Node Trends.
-import { btn, el, formatNum } from '../helpers.js';
+import { btn, el, formatAmount } from '../helpers.js';
 import { kindMeta } from '../flow-vocabulary.js';
 import { barChart, rankChart, type Line } from '../charts.js';
 import { takeFocus } from '../state.js';
 import { trendsPage, signed, isReturn, type TrendsPage } from './trends-shared.js';
 import { sumKnown } from '../energy.js';
 
-/// Nodes drawn in their own colour; the rest are one series.
+/// Nodes drawn in their own colour
 const OWN_COLOURS = 7;
 /// The categorical order, defined in styles.css for each theme.
 const SERIES = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)', 'var(--series-4)',
@@ -252,23 +252,23 @@ export function addNodeTrendsSection(nav: any, sections: any) {
     const cols: { head: string; num: boolean; text: (r: any) => string; sub?: (r: any) => string; sort: (r: any) => any; title?: string; cls?: string }[] = [
       { head: 'Node', num: false, text: r => r.label, sort: r => r.label.toLowerCase() },
       { head: p.summable() ? `Total (${units})` : `Peak (${units})`, num: true,
-        text: r => r.headline == null ? '—' : formatNum(Number(r.headline.toFixed(2))),
+        text: r => r.headline == null ? '—' : formatAmount(r.headline),
         sort: r => r.headline ?? -Infinity,
         title: !p.summable() ? 'The highest reading in the window. These are not added up: a sum of them would be a quantity of nothing.'
           : 'Summed over the days that reported' + (partial ? `, including ${partial} as far as it has got.` : '.') },
       ...(p.rate() && units === 'W' ? [{ head: 'Energy (kWh, est.)', num: true,
-        text: (r: any) => r.kwh == null ? '—' : formatNum(Number(r.kwh.toFixed(3))),
+        text: (r: any) => r.kwh == null ? '—' : formatAmount(r.kwh, 3),
         sort: (r: any) => r.kwh ?? -Infinity,
         title: `Each sample held for its ${step}s step and added up. An estimate covering only the samples that exist.` }] : []),
       { head: `Mean per ${perDay ? 'day' : 'sample'} (${units})`, num: true,
-        text: r => r.mean == null ? '—' : formatNum(Number(r.mean.toFixed(2))), sort: r => r.mean ?? -Infinity,
+        text: r => r.mean == null ? '—' : formatAmount(r.mean), sort: r => r.mean ?? -Infinity,
         title: !perDay || !partial ? undefined
           : `Over the days that reported. ${partial} is one of them and is only part-way through, so the mean reads low until it ends.` },
       { head: `${perDay ? 'Days' : 'Samples'} with data`, num: true,
         text: r => `${r.covered} of ${days.length}`, sort: r => r.covered,
         cls: rows.every((r: any) => r.covered === days.length) ? 'col-full' : '' },
       p.summable() ? { head: `Peak (${units})`, num: true,
-        text: r => r.peakValue == null ? '—' : formatNum(Number(r.peakValue.toFixed(2))),
+        text: r => r.peakValue == null ? '—' : formatAmount(r.peakValue),
         sub: r => r.peakAt ? r.peakAt + (r.peakAt === partial ? ' · so far' : '') : '',
         sort: r => r.peakValue ?? -Infinity,
         title: perDay ? 'The highest day in the window, and which day it was.' : 'The highest reading in the window, and when it was.' }

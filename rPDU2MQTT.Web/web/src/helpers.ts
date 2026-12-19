@@ -1,15 +1,11 @@
-// Generic helpers: fetch wrapper, DOM builders, the toast, tab activation, the SVG
-// zoom helper, and the multi-PDU instance selector.
+// Generic helpers
 import { energyPrice, currency } from './cost.js';
 
-// `status` is carried so a caller can say *why* a call failed when the response had no message of its
-// own — an empty or non-JSON body reads as a bare "couldn't load it" otherwise, which says nothing.
 export const api = (p: string, opt?: any) => fetch(p, opt).then(async r => ({ ok: r.ok, status: r.status, body: await r.json().catch(() => ({})) }));
 
 export function ensure(obj: any, key: string, fallback: any) { if (obj[key] === undefined || obj[key] === null) obj[key] = fallback; return obj[key]; }
 
 // --- DOM helpers ---------------------------------------------------------------------------------
-// Create an element with optional props and children, to cut createElement/append boilerplate.
 export function el(tag: string, props?: any, ...children: any[]): any {
   const e: any = document.createElement(tag);
   if (props) for (const [k, v] of Object.entries(props)) {
@@ -24,8 +20,6 @@ export function el(tag: string, props?: any, ...children: any[]): any {
 // A small ".small" button (add a class like "danger"/"primary" via cls).
 export function btn(label: string, cls?: string): any { return el('button', { class: 'small' + (cls ? ' ' + cls : ''), text: label }); }
 
-/// Runs `work` with the button greyed out and spinning, then shows green or red for a few seconds.
-/// `work` returns false for a failure; anything else counts as success.
 export async function busyButton(b: HTMLButtonElement, work: () => Promise<any>): Promise<any> {
   if (b.classList.contains('is-busy')) return;
   clearTimeout((b as any)._resultTimer);
@@ -42,11 +36,12 @@ export async function busyButton(b: HTMLButtonElement, work: () => Promise<any>)
   return out;
 }
 
+/// A number rounded to `places`, or to a whole number from 100 up.
+export const formatAmount = (v: number, places = 2) => formatNum(Number(v.toFixed(Math.abs(v) >= 100 ? 0 : places)));
+
 export function formatNum(v: any) { return (typeof v === 'number' && Number.isFinite(v)) ? v.toLocaleString('en-US', { maximumFractionDigits: 3 }) : String(v); }
 
-// Units that step by a thousand, smallest first. Only the ones where a reading realistically crosses the
-// boundary: a diagram reading "6,744 W" is four digits of precision nobody asked for, while amps and volts
-// stay put because 1,000 A is not a number this measures.
+// Units that step by a thousand, smallest first.
 const UNIT_STEPS: string[][] = [
   ['W', 'kW', 'MW', 'GW'],
   ['Wh', 'kWh', 'MWh', 'GWh'],
@@ -54,15 +49,10 @@ const UNIT_STEPS: string[][] = [
   ['var', 'kvar', 'Mvar'],
 ];
 
-/// A reading with its unit, stepped up so the number stays readable: 6744 W -> "6.74 kW".
-///
-/// Scaling only ever goes UP from the unit given, and only past 1,000 — a 250 W load stays in watts rather
-/// than becoming "0.25 kW", and a unit with no ladder (A, V, Hz, %) is left exactly as it is. Three
-/// significant figures on a scaled value: the extra digits were never meaningful at kilowatt scale, and
-/// keeping them is what made the labels wide enough to crowd the diagram.
+/// Value with its unit, stepped up past 1,000 (6744 W -> "6.74 kW", 4621.3 kWh -> "4.62 MWh")
 export function formatMeasure(value: any, units?: string): string {
   const u = (units || '').trim();
-  // Cost reads as money: the symbol first, to the cent.
+  // Cost reads as money
   if (u && typeof value === 'number' && Number.isFinite(value) && energyPrice() && u === currency())
     return `${value < 0 ? '-' : ''}${u}${Math.abs(value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   if (typeof value !== 'number' || !Number.isFinite(value)) return `${formatNum(value)} ${u}`.trim();
@@ -73,8 +63,7 @@ export function formatMeasure(value: any, units?: string): string {
 
   let v = value, i = start;
   while (Math.abs(v) >= 1000 && i < ladder!.length - 1) { v /= 1000; i++; }
-  // Unscaled values keep the caller's existing precision; a scaled one gets three significant figures.
-  if (i === start) return `${formatNum(v)} ${u}`.trim();
+  if (i === start) return `${formatNum(Math.abs(v) >= 100 ? Math.round(v) : v)} ${u}`.trim();
   const digits = Math.abs(v) >= 100 ? 0 : Math.abs(v) >= 10 ? 1 : 2;
   return `${v.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })} ${ladder![i]}`;
 }
@@ -87,14 +76,11 @@ export function svgEl(tag: string, attrs?: any): any {
   return e;
 }
 
-// Stacked, self-dismissing toasts. The old one was a single <span> in the save bar: a second message
-// silently replaced the first, and anything raised while you were scrolled down was never seen at all.
-// Same signature, so every existing caller keeps working.
+// Stacked, self-dismissing toasts.
 export function toast(msg: string, good?: boolean) {
   const host: any = document.getElementById('toasts');
   if (!host || !msg) return;
   const cls = 'toast ' + (good ? 'good' : 'bad');
-  // Repeating the same message (a per-item loop reporting each result) just refreshes the existing one.
   const last: any = host.lastChild;
   if (last && last.dataset && last.dataset.msg === msg) { clearTimeout(last._timer); last.className = cls; last._timer = setTimeout(() => dismissToast(last), toastLife(msg)); return; }
 
@@ -110,7 +96,7 @@ export function toast(msg: string, good?: boolean) {
   while (host.children.length > 4) host.removeChild(host.children[0]);
   t._timer = setTimeout(() => dismissToast(t), toastLife(msg));
 }
-// Long messages need longer to read; failures stay put longer than confirmations.
+// Long messages need longer to read
 function toastLife(msg: string) { return Math.min(14000, 4000 + msg.length * 45); }
 function dismissToast(t: any) {
   if (!t || t._gone) return;
@@ -119,8 +105,6 @@ function dismissToast(t: any) {
 }
 
 // --- Overlay sheet -------------------------------------------------------------------------------
-// A centered modal panel used by the command palette and the change review. Returns { close }.
-// Only one is open at a time; Esc and a backdrop click both dismiss it.
 export function openSheet(opts: any) {
   const overlay: any = document.getElementById('overlay');
   if (!overlay) return { close() { } };
@@ -162,9 +146,7 @@ export function sheetIsOpen() {
   return !!overlay && !overlay.classList.contains('is-hidden');
 }
 
-// Copy text, and say honestly whether it worked. navigator.clipboard only exists in a secure context, and
-// this GUI is usually reached over plain http on a LAN — so fall back to the old selection trick rather than
-// silently doing nothing while claiming "Copied".
+// Copy text, and say honestly whether it worked.
 export async function copyText(text: string): Promise<boolean> {
   try {
     if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(text); return true; }
@@ -207,13 +189,10 @@ export function slug(text: string): string {
   return (text || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 }
 
-// A nav entry: a leading glyph, the label, and room for a badge. The label also lives in `dataset.label`
-// because textContent now includes the glyph — everything that identifies a page (hash slugs, the
-// palette, the tests) reads navLabel(), never the raw text.
+// A nav entry
 export function navLink(nav: any, label: string, icon?: string) {
   const a: any = el('a');
   a.dataset.label = label;
-  // These are clickable <a>s with no href, so they need the focus + keyboard behaviour spelled out.
   a.tabIndex = 0;
   a.setAttribute('role', 'link');
   a.onkeydown = (e: any) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); a.click(); } };
@@ -222,36 +201,25 @@ export function navLink(nav: any, label: string, icon?: string) {
   return a;
 }
 export function navLabel(link: any) { return (link?.dataset?.label || link?.textContent || '') as string; }
-/// Whether a nav link is the page a URL hash names: its own slug, or the one it had before a rename, so old links still open it.
+/// Whether a nav link is the page a URL hash names
 export function navMatches(link: any, wanted: string) { return slug(navLabel(link)) === wanted || (!!wanted && link?.dataset?.was === wanted); }
 
 export function activate(link: any, sec: any) {
   document.querySelectorAll('nav a').forEach(a => a.classList.remove('active'));
   document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
   link.classList.add('active'); sec.classList.add('active');
-  // Reflect the active tab in the URL hash so a refresh (or a shared link) reopens it. Only write when it
-  // actually changes, to avoid spurious history entries / hashchange loops (see the listener in main.ts).
+  // Reflect the active tab in the URL hash so a refresh (or a shared link) reopens it.
   const s = slug(navLabel(link));
   if (s && decodeURIComponent((location.hash || '').slice(1)) !== s) location.hash = s;
-  // Anything that only runs for the visible page (the live-feed subscriptions) re-evaluates here, so a
-  // section never has to watch the nav itself.
   try { window.dispatchEvent?.(new CustomEvent('rpdu:activate')); } catch { /* no CustomEvent: sections just keep polling */ }
 }
 
-// Mouse-wheel zoom for an SVG inside a scroll container. The SVG must carry a viewBox of its base size;
-// we scale by setting its width/height and keep the point under the cursor fixed. Returns a detach fn.
-// Zoom + (optionally) pan a large SVG inside a scroll container. Plain wheel scrolls the container the way
-// any overflow does; only Ctrl/⌘+wheel zooms. The old version preventDefault-ed *every* wheel to zoom, which
-// left a diagram taller than the viewport with no way to scroll it — it felt frozen. With `pan`, dragging the
-// background moves the view like a map (kept off where the SVG has its own drag interactions, e.g. the editor).
-/// `onScale` replaces the default sizing (width/height attributes) for content that is not an SVG.
-/// `readable` is the smallest zoom the diagram opens or re-fits at by itself, so its text stays legible on a
-/// narrow screen; the reader pans from there. Fit still shows the whole diagram, however small.
+// Mouse-wheel zoom for an SVG inside a scroll container.
 export function attachZoom(scroll: any, svg: any, baseW: number, baseH: number, pan = false, onScale?: (z: number) => void, readable = 0) {
   let z = 1; const min = 0.15, max = 6;
-  // True once the reader has zoomed themselves: after that we never re-fit under them on a resize.
+  // True once the reader has zoomed themselves
   let chosen = false;
-  // True once the reader pressed Fit: from then on the automatic fit shows the whole diagram, below `readable`.
+  // True once the reader pressed Fit
   let whole = false;
   const autoFit = () => whole ? fitZoom() : Math.max(readable, fitZoom());
   const apply = () => { if (onScale) onScale(z); else { svg.setAttribute('width', Math.round(baseW * z)); svg.setAttribute('height', Math.round(baseH * z)); } };
@@ -259,27 +227,23 @@ export function attachZoom(scroll: any, svg: any, baseW: number, baseH: number, 
 
   const width = () => scroll.clientWidth || scroll.getBoundingClientRect?.().width || 0;
 
-  /// The zoom that fits the diagram to the pane's width. Never above 1: a small diagram is not improved by
-  /// being blown up to fill the pane.
+  /// The zoom that fits the diagram to the pane's width.
   const fitZoom = () => {
     const w = width();
     return !w || !baseW ? z : Math.min(1, Math.max(min, (w - 6) / baseW));
   };
 
-  /// Scale the diagram down until it fits the pane's width, and go back to its top-left corner — what the
-  /// Fit button asks for.
+  /// Scale the diagram down until it fits the pane's width, and go back to its top-left corner
   const fit = (floor = 0) => {
     const next = Math.max(floor, fitZoom());
     if (Math.abs(next - z) < 0.005) return;
     z = next; apply(); movedAt = Date.now(); scroll.scrollLeft = 0; scroll.scrollTop = 0;
   };
 
-  // When the reader last touched the pane: a pointer down, or a scroll (a swipe carries on scrolling after
-  // the finger lifts). A redraw in the middle of either replaces the pane under the gesture and throws the
-  // reader back to where the old one started (#497).
+  // When the reader last touched the pane
   let touchedAt = 0, movedAt = 0;
   const touched = () => { touchedAt = Date.now(); };
-  // A scroll this code made itself — putting the view back after a redraw — is not the reader moving.
+  // A scroll this code made itself
   const onScroll = () => { if (Date.now() - movedAt > 150) touched(); };
 
   /// Zoom about a point given in client coordinates, keeping whatever is under it still.
@@ -296,9 +260,7 @@ export function attachZoom(scroll: any, svg: any, baseW: number, baseH: number, 
     scroll.scrollTop = cy * k - (clientY - r.top);
   };
 
-  // A phone has no wheel and no Ctrl, so the desktop gesture leaves touch with no zoom at all — and the
-  // diagram is far wider than the screen, which is the state it opened in. Let the browser scroll (that is
-  // the pan, with its own inertia) and take the two-finger gesture for ourselves.
+  // A phone has no wheel and no Ctrl, so the desktop gesture leaves touch with no zoom at all
   try { scroll.style.touchAction = 'pan-x pan-y'; } catch { /* older stub styles */ }
 
   const onWheel = (e: any) => {
@@ -354,9 +316,7 @@ export function attachZoom(scroll: any, svg: any, baseW: number, baseH: number, 
   });
 
   if (pan) {
-    // `armed` on press, but only actually pan once the pointer passes a small threshold. Without that, a plain
-    // click nudged the scroll by a pixel, moved the target out from under the cursor, and the browser dropped
-    // the click — so clickable nodes (expand a group) never fired.
+    // `armed` on press, but only actually pan once the pointer passes a small threshold.
     let armed = false, panning = false, sx = 0, sy = 0, sl = 0, st = 0;
     scroll.style.cursor = 'grab';
     const onDown = (e: any) => {
@@ -385,13 +345,10 @@ export function attachZoom(scroll: any, svg: any, baseW: number, baseH: number, 
     });
   }
 
-  // Open fitted when the pane cannot show the diagram at its own size — which on a phone is always. Wide
-  // panes are left alone: shrinking a diagram that already fits only makes it harder to read.
+  // Open fitted when the pane cannot show the diagram at its own size
   if (width() && width() < baseW) fit(readable);
 
-  // Follow a rotation or a pane resize, unless the reader has since set their own zoom. Only a change of
-  // width counts: an observer reports once as soon as it is attached, and re-fitting on that report sent the
-  // reader back to the top-left corner on every live redraw whose labels came out a few pixels wider.
+  // Follow a rotation or a pane resize, unless the reader has since set their own zoom.
   let ro: any = null;
   let seenW = width();
   try {
@@ -407,9 +364,7 @@ export function attachZoom(scroll: any, svg: any, baseW: number, baseH: number, 
 
   const detach = () => cleanups.forEach(f => f());
   (detach as any).fit = () => { chosen = false; whole = true; fit(); };
-  /// The view as it stands, for a redraw to pick up again: the zoom, and where the pane is scrolled to as
-  /// fractions of it, so a diagram that came back a little taller lands in the same place rather than at the
-  /// same pixel. `chosen` carries whether the reader set this zoom themselves.
+  /// The view as it stands, for a redraw to pick up again
   const span = () => ({
     x: Math.max(0, (scroll.scrollWidth || 0) - (scroll.clientWidth || 0)),
     y: Math.max(0, (scroll.scrollHeight || 0) - (scroll.clientHeight || 0)),
@@ -418,7 +373,6 @@ export function attachZoom(scroll: any, svg: any, baseW: number, baseH: number, 
     const { x, y } = span();
     return { z, chosen, whole, left: x ? scroll.scrollLeft / x : 0, top: y ? scroll.scrollTop / y : 0 };
   };
-  /// Change the zoom and stay over the same part of the diagram, by where the pane is as a share of it.
   const keepPlace = (next: number, at?: { left: number, top: number }) => {
     const before = span();
     const left = at ? at.left : before.x ? scroll.scrollLeft / before.x : 0;
@@ -431,18 +385,16 @@ export function attachZoom(scroll: any, svg: any, baseW: number, baseH: number, 
     scroll.scrollTop = top * y;
   };
 
-  /// Put a view back after a redraw: the reader is where they left off. A zoom they set is kept as it was;
-  /// one that was only ever the fit is the fit of the new drawing, which may be a few pixels wider.
+  /// Put a view back after a redraw
   (detach as any).setView = (v: any) => {
     if (!v || !(v.z > 0)) return;
     chosen = !!v.chosen;
     whole = !!v.whole;
     keepPlace(chosen ? v.z : autoFit(), { left: v.left || 0, top: v.top || 0 });
   };
-  /// Is the reader in the middle of moving the pane — a finger or button down, or a swipe still coasting?
+  /// Is the reader in the middle of moving the pane
   (detach as any).busy = (quietMs = 800) => pts.size > 0 || Date.now() - touchedAt < quietMs;
-  /// Zoom from a button rather than a gesture: about the middle of the pane, which is what someone looking
-  /// at the pane is looking at.
+  /// Zoom from a button rather than a gesture
   (detach as any).zoomBy = (factor: number) => {
     const r = scroll.getBoundingClientRect?.() || { left: 0, top: 0, width: 0, height: 0 };
     zoomAbout(r.left + r.width / 2, r.top + r.height / 2, factor);
@@ -458,9 +410,7 @@ export async function getInstances() {
   _instancesCache = (r.body && r.body.ok) ? (r.body.instances || []) : [];
   return _instancesCache;
 }
-// A per-tab PDU instance picker. Returns { wrap, get } — append `wrap` to a toolbar; `get()` is the
-// selected instance id. Stays hidden when only one instance is configured (single-PDU UX unchanged);
-// then get() === '' so the backend falls back to the primary. `onChange` fires when the user switches.
+// A per-tab PDU instance picker.
 export function instanceSelector(onChange?: (id: string) => void) {
   const sel: any = el('select');
   const wrap = el('label', { class: 'ld-inst', style: { display: 'none' } }, 'Instance ', sel);
@@ -473,7 +423,6 @@ export function instanceSelector(onChange?: (id: string) => void) {
   sel.onchange = () => onChange && onChange(sel.value);
   return { wrap, get: () => sel.value || '' };
 }
-// Append `?instance=<id>` to a path when an instance is selected (empty -> primary, omit the param).
 export function withInstance(path: string, instSel: any) {
   const v = instSel.get();
   return v ? path + (path.includes('?') ? '&' : '?') + 'instance=' + encodeURIComponent(v) : path;

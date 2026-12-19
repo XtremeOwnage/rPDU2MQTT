@@ -1,4 +1,4 @@
-import { api, btn, closeSheet, el, openSheet } from './helpers.js';
+import { api, btn, closeSheet, el, formatMeasure, openSheet } from './helpers.js';
 import { tempUnit, toTemp } from './temp-units.js';
 import { sparkline } from './charts.js';
 import { editNodeOnNextOpen } from './sections/nodes.js';
@@ -28,7 +28,7 @@ const rememberedWindow = () => {
 
 export type HistoryRequest = {
   title: string;
-  /// Empty means nothing to chart; `empty` says why.
+  /// Empty means nothing to chart
   nodes: string[];
   lineLabel: string;
   labelOf?: (id: string) => string;
@@ -43,7 +43,7 @@ export type HistoryRequest = {
   window?: string;
 };
 
-/// The header's time as a window, while it shows the past: the days it covers, up to the end of its last one. '' for live.
+/// The header's time as a window, while it shows the past
 function headerWindow(): string {
   const span = rangeSpan(currentRange());
   if (!span) return '';
@@ -111,7 +111,7 @@ export function openHistorySheet(o: HistoryRequest) {
     const peakAt = peak == null ? '' : when(values.findIndex(v => v === peak));
     const last = [...values].reverse().find(v => v != null);
     note.textContent = known.length
-      ? `${known.length} of ${values.length} readings · peak ${Math.round(peak!).toLocaleString('en-US')} ${units}`
+      ? `${known.length} of ${values.length} readings · peak ${formatMeasure(Math.round(peak!), units)}`
         + `${peakAt ? ` at ${peakAt}` : ''} · average ${Math.round(known.reduce((a, v) => a + v, 0) / known.length).toLocaleString('en-US')} ${units}`
         + `${last == null ? '' : ` · latest ${Math.round(last).toLocaleString('en-US')} ${units}`} · from ${nodes.join(' + ')}`
       : `No readings stored for ${nodes.join(', ')} in this window.`;

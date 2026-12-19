@@ -1,6 +1,4 @@
-// A reading is shown at a scale a person reads. "6,744 W" is four digits of precision nobody asked for on
-// a diagram whose point is proportion; "6.74 kW" is the same fact. The scaling only goes up, only past a
-// thousand, and only for units where a reading realistically crosses that line — amps and volts stay put.
+// A reading is shown at a scale a person reads.
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { makeDom, query } from './domstub.mjs';
@@ -63,6 +61,17 @@ const mustNot = (haystack, needle, why) => {
   const l = await labelsFor('kWh', { grid: 8682.303, day: 16.489 });
   must(l, '8.68 MWh', 'a kWh total past a thousand did not step to MWh');
   must(l, '16.489 kWh', 'a kWh total below a thousand must keep its own precision');
+}
+{
+  const l = await labelsFor('kWh', { grid: 4621.3, mid: 557.7, big: 2_500_000 });
+  must(l, '4.62 MWh', 'thousands of kWh did not step to MWh');
+  must(l, '558 kWh', 'a value from 100 up kept its decimals');
+  must(l, '2.50 GWh', 'millions of kWh did not step to GWh');
+}
+{
+  const l = await labelsFor('W', { grid: 250.4, small: 12.34 });
+  must(l, '250 W', 'a value from 100 up kept its decimals');
+  must(l, '12.34 W', 'a small reading keeps its precision');
 }
 
 // --- Units with no ladder are left exactly as they are ------------------------------------------------
