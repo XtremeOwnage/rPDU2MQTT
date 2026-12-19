@@ -173,4 +173,28 @@ public class Eg4PluginTests
         Assert.Contains("Connection refused", Assert.Single(plugin.Withheld).Reason);
         Assert.Equal(HealthLevel.Bad, plugin.Status(cfg).Level);
     }
+    [Fact]
+    public async Task FieldsAction_ReturnsEveryFieldAndTheRawRegisters()
+    {
+        var (plugin, _) = Plugin(Sample);
+        var cfg = new Config { Plugins = new() { ["eg4"] = PluginConfigBinder.ToNode(Settings("flexboss")) } };
+        var action = Assert.Single(plugin.Actions, a => a.Name == "fields");
+
+        var result = await action.Handler(new IntegrationActionContext(cfg, new Dictionary<string, string?>(), null), CancellationToken.None);
+        var json = System.Text.Json.JsonSerializer.SerializeToElement(result);
+        var device = Assert.Single(json.GetProperty("devices").EnumerateArray().ToList());
+
+        Assert.True(device.GetProperty("ok").GetBoolean());
+        Assert.Equal(Eg4Fields.All.Count, device.GetProperty("fields").GetArrayLength());
+        Assert.Equal(3805, device.GetProperty("registers").GetProperty("1").GetInt32());
+    }
+
+    [Fact]
+    public void InverterPage_IsEmbedded()
+    {
+        var plugin = new Eg4Plugin();
+        var page = Assert.Single(plugin.Pages);
+        Assert.EndsWith("return mount;\n", plugin.PageAsset(page.Id + ".js"));
+        Assert.Contains(".eg4-card", plugin.PageAsset(page.Id + ".css"));
+    }
 }

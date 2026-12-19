@@ -1,0 +1,9 @@
+.eg4-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 8px 0; }
+.eg4-filter { min-width: 200px; }
+.eg4-card { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 12px 0; }
+.eg4-card.is-bad { border-color: var(--bad); }
+.eg4-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 6px; }
+.eg4-error { color: var(--bad); margin: 4px 0; }
+.eg4-fields td.num, .eg4-regs td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.eg4-raw { margin-top: 10px; }
+.eg4-raw summary { cursor: pointer; color: var(--muted); }

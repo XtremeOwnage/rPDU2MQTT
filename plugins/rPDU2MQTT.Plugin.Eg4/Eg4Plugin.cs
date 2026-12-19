@@ -12,7 +12,7 @@ namespace rPDU2MQTT.Plugin.Eg4;
 /// </summary>
 public sealed class Eg4Plugin
     : IIntegration, IConfigurablePlugin, ILivePluginSettings, IProbesUnsavedSettings, IValueSourcePlugin, IIntegrationApi,
-      IStatusProvider, IFlowValueDiagnostics, IWithheldSources, IPluginHostUser
+      IStatusProvider, IFlowValueDiagnostics, IWithheldSources, IPluginHostUser, IGuiPageProvider
 {
     private const string LabelPrefix = "EG4 '";
 
@@ -56,6 +56,9 @@ public sealed class Eg4Plugin
     public string Id => "eg4";
     public string DisplayName => "EG4 / LuxPower";
     public IntegrationGroup Group => IntegrationGroup.Sources;
+
+    public IReadOnlyList<GuiPage> Pages { get; } = [new("eg4-inverter", "EG4 Inverter", "Sources", "⚡", "Plugins.eg4.Inverters")];
+    public string? PageAsset(string file) => GuiPageAssets.Read(typeof(Eg4Plugin).Assembly, file);
 
     public string SourceType => "eg4";
     public string SourceTypeLabel => "EG4 / LuxPower inverter";
@@ -278,7 +281,7 @@ public sealed class Eg4Plugin
     public IReadOnlyList<IntegrationAction> Actions =>
     [
         new("fields", "List fields",
-            "Read every field from each inverter, so a binding can pick one.",
+            "Read every field from each inverter; the EG4 Inverter page (Sources) shows them live.",
             ActionEffect.Read,
             async (ctx, ct) =>
             {
@@ -296,6 +299,7 @@ public sealed class Eg4Plugin
                             name = f.Name, label = f.Label, metric = f.Metric, unit = f.Unit, period = f.Period,
                             value = regs is null ? (double?)null : Math.Round(f.Read(r => regs[r]), 3),
                         }),
+                        registers = regs?.OrderBy(r => r.Key).ToDictionary(r => r.Key.ToString(), r => r.Value),
                     });
                 }
                 return new { ok = result.Count > 0, message = result.Count == 0 ? "No inverter is configured." : null, devices = result };
