@@ -342,9 +342,14 @@ public static class FlowGraphBuilder
             foreach (var (id, feeders) in incoming)
             {
                 if (leaf.ContainsKey(id) || !IsSolar(id) || Mode(id) != "auto" || Unavailable(id) || feeders.Count == 0) continue;
-                if (!feeders.All(f => leaf.ContainsKey(f) && IsSolar(f) && outgoing.TryGetValue(f, out var o) && o.Count == 1)) continue;
-                leaf[id] = feeders.Sum(f => leaf[f]);
-                rolledUp.Add(id);
+                if (!feeders.All(f => (leaf.ContainsKey(f) || Unavailable(f)) && IsSolar(f) && outgoing.TryGetValue(f, out var o) && o.Count == 1)) continue;
+                // A missing panel leaves the string unknown, not back-filled from what it feeds.
+                if (feeders.Any(Unavailable)) expectsReading.Add(id);
+                else
+                {
+                    leaf[id] = feeders.Sum(f => leaf[f]);
+                    rolledUp.Add(id);
+                }
                 grew = true;
             }
         }
