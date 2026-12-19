@@ -43,8 +43,10 @@ public sealed class Eg4Plugin
     /// <param name="connect">Makes the transport for an inverter; tests supply fakes.</param>
     public Eg4Plugin(Func<Eg4Inverter, IEg4Transport>? connect, IPeriodAuditor? auditor = null)
     {
-        this.connect = connect ?? (i => new Eg4ModbusTransport(i.Host.Trim(), i.Port, i.UnitId,
-            !string.Equals(i.Framing, "Tcp", StringComparison.OrdinalIgnoreCase)));
+        this.connect = connect ?? (i => i.IsDongle
+            ? new Eg4DongleTransport(i.Host.Trim(), i.EffectivePort, i.DongleSerial, i.DeviceSerial, i.Encrypted)
+            : new Eg4ModbusTransport(i.Host.Trim(), i.EffectivePort, i.UnitId,
+                !string.Equals(i.Framing, "Tcp", StringComparison.OrdinalIgnoreCase)));
         auditorOf = () => auditor;
     }
 
@@ -75,11 +77,13 @@ public sealed class Eg4Plugin
     {
         var s = Current(c);
         if (!s.Enabled) return null;
-        if (s.Inverters.Any(i => i.Enabled && string.IsNullOrWhiteSpace(i.Id))) return "An inverter has no id.";
-        if (s.Inverters.Any(i => i.Enabled && string.IsNullOrWhiteSpace(i.Host))) return "An inverter has no host.";
-        if (!Active(s).Any()) return "No inverter is configured: add one with its gateway's host.";
+        if (s.Inverters.Any(i => i.Enabled && string.IsNullOrWhiteSpace(i.Id))) return "A device has no id.";
+        if (s.Inverters.Any(i => i.Enabled && string.IsNullOrWhiteSpace(i.Host))) return "A device has no host.";
+        if (Active(s).FirstOrDefault(i => i.IsDongle && string.IsNullOrWhiteSpace(i.DongleSerial)) is { } d)
+            return $"'{d.Id}' reads through a dongle: set its dongle serial.";
+        if (!Active(s).Any()) return "No device is configured: add one with its gateway or dongle host.";
         var dup = Active(s).GroupBy(i => i.Id.Trim(), StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
-        return dup is not null ? $"Two inverters share the id '{dup.Key}'." : null;
+        return dup is not null ? $"Two devices share the id '{dup.Key}'." : null;
     }
 
     private Eg4Settings Current(Config c)
@@ -96,7 +100,8 @@ public sealed class Eg4Plugin
     private static IEnumerable<Eg4Inverter> Active(Eg4Settings s)
         => s.Inverters.Where(i => i.Enabled && !string.IsNullOrWhiteSpace(i.Id) && !string.IsNullOrWhiteSpace(i.Host));
 
-    private static string Signature(Eg4Inverter i) => $"{i.Host.Trim()}|{i.Port}|{i.UnitId}|{i.Framing}";
+    private static string Signature(Eg4Inverter i)
+        => $"{i.Host.Trim()}|{i.EffectivePort}|{i.UnitId}|{i.Framing}|{i.Model}|{i.DongleSerial.Trim()}|{i.DeviceSerial.Trim()}|{i.Encrypted}";
 
     private InverterState State(Eg4Inverter i)
     {
@@ -184,20 +189,20 @@ public sealed class Eg4Plugin
         {
             var named = b.Setting("Device")?.Trim();
             var inverter = string.IsNullOrEmpty(named)
-                ? active.Count == 1 ? active[0] : null
+                ? active.Count == 1 ? active[0] : active.Count(i => !i.IsGridBoss) == 1 ? active.First(i => !i.IsGridBoss) : null
                 : active.FirstOrDefault(i => string.Equals(i.Id.Trim(), named, StringComparison.OrdinalIgnoreCase));
             if (inverter is null)
             {
                 Forget(b);
                 missing.Add(new(b.NodeId, "eg4", b.Metric, string.IsNullOrEmpty(named)
-                    ? $"{active.Count} inverters are configured; set Settings.Device to say which one this reads."
-                    : $"No enabled inverter has the id '{named}'."));
+                    ? $"{active.Count} devices are configured; set Settings.Device to say which one this reads."
+                    : $"No enabled device has the id '{named}'."));
                 continue;
             }
             var label = $"{LabelPrefix}{inverter.Id.Trim()}' field '{b.Setting("Field")}'";
-            if (Check(b) is { } why) { Forget(b); missing.Add(new(b.NodeId, label, b.Metric, why)); continue; }
+            if (Check(b, inverter.IsGridBoss) is { } why) { Forget(b); missing.Add(new(b.NodeId, label, b.Metric, why)); continue; }
             if (!byInverter.TryGetValue(inverter.Id.Trim(), out var list)) byInverter[inverter.Id.Trim()] = list = [];
-            list.Add((b, Eg4Fields.Find(b.Setting("Field"))!));
+            list.Add((b, Eg4Fields.Find(inverter.IsGridBoss, b.Setting("Field"))!));
         }
 
         foreach (var inverter in active)
@@ -211,7 +216,7 @@ public sealed class Eg4Plugin
                     missing.Add(new(b.NodeId, $"{LabelPrefix}{inverter.Id.Trim()}' field '{f.Name}'", b.Metric, state.Error ?? "Not read."));
                 continue;
             }
-            var clockFault = mine.Any(m => m.Field.Period) ? await ClockFaultAsync(s, inverter, state, nowUtc, ct) : null;
+            var clockFault = !inverter.IsGridBoss && mine.Any(m => m.Field.Period) ? await ClockFaultAsync(s, inverter, state, nowUtc, ct) : null;
             foreach (var (b, f) in mine)
             {
                 if (f.Period && clockFault is not null)
@@ -269,11 +274,11 @@ public sealed class Eg4Plugin
     }
 
     /// <summary>Why a binding cannot be served, or null when it can.</summary>
-    internal static string? Check(SourceBinding b)
+    internal static string? Check(SourceBinding b, bool gridBoss = false)
     {
         var name = b.Setting("Field")?.Trim();
-        if (string.IsNullOrEmpty(name)) return "Set Settings.Field to the inverter value to read.";
-        if (Eg4Fields.Find(name) is not { } f) return $"'{name}' is not an EG4 field.";
+        if (string.IsNullOrEmpty(name)) return "Set Settings.Field to the value to read.";
+        if (Eg4Fields.Find(gridBoss, name) is not { } f) return gridBoss ? $"'{name}' is not a GridBOSS field." : $"'{name}' is not an EG4 inverter field.";
         if (!string.Equals(f.Metric, b.Source.Metric, StringComparison.OrdinalIgnoreCase))
             return $"'{f.Name}' is {f.Metric}, not {b.Source.Metric}.";
         if (f.Metric == "energy" && f.Period != FlowMetricKey.IsPeriod(b.Source.Accumulation))
@@ -301,8 +306,8 @@ public sealed class Eg4Plugin
             return values;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-        catch (OperationCanceledException) { state.Error = $"{inverter.Host.Trim()}:{inverter.Port}: no answer within {s.TimeoutSeconds}s"; }
-        catch (Exception ex) { state.Error = $"{inverter.Host.Trim()}:{inverter.Port}: {ex.Message}"; }
+        catch (OperationCanceledException) { state.Error = $"{inverter.Host.Trim()}:{inverter.EffectivePort}: no answer within {s.TimeoutSeconds}s"; }
+        catch (Exception ex) { state.Error = $"{inverter.Host.Trim()}:{inverter.EffectivePort}: {ex.Message}"; }
         Log.Debug($"EG4 '{inverter.Id}': {state.Error}");
         return null;
     }
@@ -345,12 +350,15 @@ public sealed class Eg4Plugin
                 foreach (var inverter in Active(s))
                 {
                     var state = State(inverter);
-                    var regs = await ReadAsync(s, inverter, state, Eg4Fields.All.SelectMany(f => f.Registers), ct);
+                    var fields = Eg4Fields.For(inverter.IsGridBoss);
+                    var regs = await ReadAsync(s, inverter, state, fields.SelectMany(f => f.Registers), ct);
                     result.Add(new
                     {
                         device = inverter.Id.Trim(), ok = regs is not null, message = state.Error,
                         clock = state.Clock?.ToString("yyyy-MM-dd HH:mm:ss"),
-                        fields = Eg4Fields.All.Select(f => new
+                        model = inverter.IsGridBoss ? "GridBOSS" : "Inverter",
+                        serial = (state.Transport as Eg4DongleTransport)?.DeviceSerial,
+                        fields = fields.Select(f => new
                         {
                             name = f.Name, label = f.Label, metric = f.Metric, unit = f.Unit, period = f.Period,
                             value = regs is null ? (double?)null : Math.Round(f.Read(r => regs[r]), 3),
@@ -366,16 +374,18 @@ public sealed class Eg4Plugin
     {
         var s = Current(c);
         var active = Active(s).ToList();
-        if (active.Count == 0) return (false, "no inverter configured");
+        if (active.Count == 0) return (false, "no device configured");
 
         var ok = true;
         var lines = new List<string>();
         foreach (var inverter in active)
         {
             var state = State(inverter);
-            var regs = await ReadAsync(s, inverter, state, [0, 5, 7, 8, 9], ct);
+            var regs = await ReadAsync(s, inverter, state, inverter.IsGridBoss ? [1, 26, 27] : [0, 5, 7, 8, 9], ct);
             if (regs is null) { ok = false; lines.Add($"{inverter.Id}: {state.Error}"); continue; }
-            lines.Add($"{inverter.Id} · status {regs[0]} · SOC {regs[5] & 0xFF}% · PV {regs[7] + regs[8] + regs[9]} W");
+            lines.Add(inverter.IsGridBoss
+                ? $"{inverter.Id} · grid {regs[1] / 10.0:0.0} V · {(short)regs[26] + (short)regs[27]} W"
+                : $"{inverter.Id} · status {regs[0]} · SOC {regs[5] & 0xFF}% · PV {regs[7] + regs[8] + regs[9]} W");
         }
         return (ok, string.Join("; ", lines));
     }

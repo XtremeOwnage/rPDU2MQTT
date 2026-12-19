@@ -70,8 +70,12 @@
 	</ItemGroup>
 	<Target Name="ResolveBundledPlugins">
 		<MSBuild Projects="@(BundledPlugin)" Targets="GetTargetPath" Properties="Configuration=$(Configuration)">
-			<Output TaskParameter="TargetOutputs" ItemName="BundledPluginDll" />
+			<Output TaskParameter="TargetOutputs" ItemName="BundledPluginTarget" />
 		</MSBuild>
+		<ItemGroup>
+			<BundledPluginDll Include="%(BundledPluginTarget.RootDir)%(BundledPluginTarget.Directory)*.dll;%(BundledPluginTarget.RootDir)%(BundledPluginTarget.Directory)*.deps.json" PluginDir="%(BundledPluginTarget.PluginDir)" DefaultOff="%(BundledPluginTarget.DefaultOff)" />
+			<BundledPluginDll Remove="@(BundledPluginDll)" Condition="'%(Filename)%(Extension)' == 'rPDU2MQTT.Abstractions.dll' or '%(Filename)%(Extension)' == 'rPDU2MQTT.Core.dll'" />
+		</ItemGroup>
 	</Target>
 	<Target Name="CopyBundledPlugins" AfterTargets="Build" DependsOnTargets="ResolveBundledPlugins">
 		<Copy SourceFiles="@(BundledPluginDll)" DestinationFolder="$(OutDir)bundled-plugins\%(BundledPluginDll.PluginDir)" SkipUnchangedFiles="true" />

@@ -93,4 +93,67 @@ public static class Eg4Wire
         for (var i = 0; i < count; i++) regs[i] = BinaryPrimitives.ReadUInt16BigEndian(pdu[(2 + i * 2)..]);
         return regs;
     }
+
+    public const byte DongleTranslated = 0xC2;
+
+    private static byte[] Serial10(string serial)
+    {
+        var b = new byte[10];
+        System.Text.Encoding.ASCII.GetBytes(serial.Trim(), 0, Math.Min(10, serial.Trim().Length), b, 0);
+        return b;
+    }
+
+    /// <summary>A read through the WiFi dongle: LuxPower frame A1 1A, registers little-endian.</summary>
+    public static byte[] DongleRead(string dongleSerial, string deviceSerial, byte function, int start, int count)
+    {
+        var data = new byte[16];
+        data[1] = function;
+        Serial10(deviceSerial).CopyTo(data, 2);
+        BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(12), (ushort)start);
+        BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(14), (ushort)count);
+
+        var frame = new byte[20 + data.Length + 2];
+        frame[0] = 0xA1; frame[1] = 0x1A;
+        BinaryPrimitives.WriteUInt16LittleEndian(frame.AsSpan(2), 1);
+        BinaryPrimitives.WriteUInt16LittleEndian(frame.AsSpan(4), (ushort)(14 + data.Length + 2));
+        frame[6] = 0x01;
+        frame[7] = DongleTranslated;
+        Serial10(dongleSerial).CopyTo(frame, 8);
+        BinaryPrimitives.WriteUInt16LittleEndian(frame.AsSpan(18), (ushort)(data.Length + 2));
+        data.CopyTo(frame, 20);
+        BinaryPrimitives.WriteUInt16LittleEndian(frame.AsSpan(20 + data.Length), Crc16(data));
+        return frame;
+    }
+
+    /// <summary>Bytes in the dongle frame at the start of <paramref name="buffer"/>; 0 when not known yet, -1 when it does not start a frame.</summary>
+    public static int DongleFrameLength(IReadOnlyList<byte> buffer)
+    {
+        if (buffer.Count == 0) return 0;
+        if (buffer[0] != 0xA1 || buffer.Count > 1 && buffer[1] != 0x1A) return -1;
+        if (buffer.Count < 6) return 0;
+        var length = 6 + (buffer[4] | buffer[5] << 8);
+        return length is < 22 or > 1024 ? -1 : length;
+    }
+
+    /// <summary>The registers of a reply to this read, or null for any other frame (heartbeat, another read, another device).</summary>
+    public static ushort[]? ParseDongle(ReadOnlySpan<byte> frame, byte function, int start, int count, ref string deviceSerial)
+    {
+        if (frame[7] != DongleTranslated) return null;
+        var dataLength = BinaryPrimitives.ReadUInt16LittleEndian(frame[18..]);
+        if (20 + dataLength > frame.Length || dataLength < 17) throw new Eg4Exception("Truncated dongle reply.");
+        var data = frame.Slice(20, dataLength - 2);
+        if (Crc16(data) != BinaryPrimitives.ReadUInt16LittleEndian(frame[(20 + dataLength - 2)..]))
+            throw new Eg4Exception("Dongle reply failed its CRC.");
+
+        var serial = System.Text.Encoding.ASCII.GetString(data.Slice(2, 10)).TrimEnd('\0');
+        if ((data[1] & 0x7F) != function || BinaryPrimitives.ReadUInt16LittleEndian(data[12..]) != start) return null;
+        if (deviceSerial.Length > 0 && !string.Equals(serial, deviceSerial, StringComparison.OrdinalIgnoreCase)) return null;
+        if ((data[1] & 0x80) != 0) throw new Eg4Exception($"Device refused the read (Modbus exception {data[14]}).");
+        if (data[14] != count * 2 || data.Length < 15 + count * 2) throw new Eg4Exception("Unexpected dongle reply.");
+        if (deviceSerial.Length == 0) deviceSerial = serial;
+
+        var regs = new ushort[count];
+        for (var i = 0; i < count; i++) regs[i] = BinaryPrimitives.ReadUInt16LittleEndian(data[(15 + i * 2)..]);
+        return regs;
+    }
 }

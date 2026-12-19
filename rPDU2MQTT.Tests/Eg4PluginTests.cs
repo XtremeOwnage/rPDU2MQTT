@@ -150,7 +150,7 @@ public class Eg4PluginTests
     [InlineData("pv1_power", "voltage", "lifetime", "is realpower")]
     [InlineData("pv1_energy_today", "energy", "lifetime", "set Accumulation to period")]
     [InlineData("pv1_energy_total", "energy", "period", "set Accumulation to lifetime")]
-    [InlineData("nope", "realpower", "lifetime", "not an EG4 field")]
+    [InlineData("nope", "realpower", "lifetime", "not an EG4 inverter field")]
     public async Task AMismatchedBinding_IsWithheld_NotGuessed(string field, string metric, string accumulation, string why)
     {
         var (plugin, _) = Plugin(Sample, ("n", Bind(field, metric, accumulation: accumulation)));
@@ -258,5 +258,65 @@ public class Eg4PluginTests
         var daily = FlowMetricKey.ForAccumulation("energy", "period");
         Assert.True(plugin.TryGetValue("grid", daily, Now, out var import)); Assert.Equal(0.5, import, 3);
         Assert.True(plugin.TryGetValue("grid", daily + FlowMetricKey.InSuffix, Now, out var export)); Assert.Equal(28.0, export, 3);
+    }
+
+    private const string GridBossReply =
+        "a11a05006f0001c2444a3534313732313838610001043534393338353032393400005000009d098e090900c904c904c504ca040b000a0011011501080008000300070057005e000b000600b800b7000800010002000700ab0c3f0d00000000000000006e036d046c000000f008e50800000000caa8";
+
+    [Fact]
+    public void DongleRequest_IsALuxPowerFrame()
+    {
+        var frame = Eg4Wire.DongleRead("DJ54172188", "5493850294", Eg4Wire.ReadInput, 0, 40);
+        Assert.Equal(38, frame.Length);
+        Assert.Equal("a11a01002000" + "01c2" + Convert.ToHexString("DJ54172188"u8).ToLowerInvariant() + "1200" + "0004"
+            + Convert.ToHexString("5493850294"u8).ToLowerInvariant() + "00002800", Convert.ToHexString(frame[..36]).ToLowerInvariant());
+    }
+
+    [Fact]
+    public void DongleReply_FromAGridBoss_Decodes()
+    {
+        var frame = Convert.FromHexString(GridBossReply);
+        Assert.Equal(frame.Length, Eg4Wire.DongleFrameLength(frame));
+        var serial = "";
+        var regs = Eg4Wire.ParseDongle(frame, Eg4Wire.ReadInput, 0, 40, ref serial)!;
+
+        Assert.Equal("5493850294", serial);
+        var r = regs.Select((v, i) => (i, (int)v)).ToDictionary();
+        double Field(string name) => Eg4GridBossFields.Find(name)!.Read(x => r[x]);
+        Assert.Equal(246.1, Field("grid_voltage"), 3);
+        Assert.Equal(6634, Field("grid_power"));
+        Assert.Equal(2011, Field("ups_power"));
+        Assert.Equal(4565, Field("smart_port2_power"));
+        Assert.Equal(27.3, Field("grid_current_l1"), 3);
+    }
+
+    [Fact]
+    public void DongleReply_ForAnotherReadOrDevice_IsSkipped()
+    {
+        var frame = Convert.FromHexString(GridBossReply);
+        var other = "54700E0528";
+        Assert.Null(Eg4Wire.ParseDongle(frame, Eg4Wire.ReadInput, 0, 40, ref other));
+        var serial = "";
+        Assert.Null(Eg4Wire.ParseDongle(frame, Eg4Wire.ReadHolding, 0, 40, ref serial));
+        Assert.Null(Eg4Wire.ParseDongle(frame, Eg4Wire.ReadInput, 40, 40, ref serial));
+    }
+
+    [Fact]
+    public void DonglePsk_IsHmacOfTheSerial()
+    {
+        var expected = System.Security.Cryptography.HMACSHA256.HashData("LuxPowerTek!"u8.ToArray(), "DJ54172188"u8.ToArray())[..16];
+        Assert.Equal(expected, Eg4DongleTls.Psk("DJ54172188"));
+    }
+
+    [Fact]
+    public async Task UnnamedBindings_ReadTheOnlyInverter_WhenAGridBossIsAlsoConfigured()
+    {
+        var (plugin, _) = Plugin(Sample, ("pv1", Bind("pv1_power")));
+        var s = Settings("flexboss", "gridboss");
+        s.Inverters[1].Model = "GridBoss";
+
+        await plugin.PollAsync(s, Now, CancellationToken.None);
+
+        Assert.True(plugin.TryGetValue("pv1", "realpower", Now, out var pv1)); Assert.Equal(2140, pv1);
     }
 }

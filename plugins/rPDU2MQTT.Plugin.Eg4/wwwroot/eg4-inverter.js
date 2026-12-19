@@ -22,7 +22,7 @@ function mount(sec     , host     ) {
 
   const card = (d     ) => {
     const box = el('div', { class: 'eg4-card' + (d.ok ? '' : ' is-bad') },
-      el('div', { class: 'eg4-head' }, el('strong', { text: d.device }), el('span', { class: 'desc', text: d.ok ? 'read ' + new Date().toLocaleTimeString() + (d.clock ? ' · inverter clock ' + d.clock : '') : '' })));
+      el('div', { class: 'eg4-head' }, el('strong', { text: d.device + (d.model === 'GridBOSS' ? ' (GridBOSS)' : '') + (d.serial ? ' · ' + d.serial : '') }), el('span', { class: 'desc', text: d.ok ? 'read ' + new Date().toLocaleTimeString() + (d.clock ? ' · inverter clock ' + d.clock : '') : '' })));
     if (!d.ok) { box.appendChild(el('div', { class: 'eg4-error', text: d.message || 'Not read.' })); return box; }
 
     const table = el('table', { class: 'ld eg4-fields' });

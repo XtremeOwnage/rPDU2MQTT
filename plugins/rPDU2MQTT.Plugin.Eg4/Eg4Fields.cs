@@ -15,6 +15,11 @@ public static class Eg4Fields
 
     public static Eg4Field? Find(string? name) => name is not null && ByName.TryGetValue(name.Trim(), out var f) ? f : null;
 
+    /// <summary>The field set of a device model.</summary>
+    public static IReadOnlyList<Eg4Field> For(bool gridBoss) => gridBoss ? Eg4GridBossFields.All : All;
+
+    public static Eg4Field? Find(bool gridBoss, string? name) => gridBoss ? Eg4GridBossFields.Find(name) : Find(name);
+
     private static List<Eg4Field> Build()
     {
         var list = new List<Eg4Field>();
@@ -127,4 +132,80 @@ public static class Eg4Fields
             .OrderBy(g => g.Key)
             .Select(g => (g.Key * 40, g.Max() - g.Key * 40 + 1))
             .ToList();
+}
+
+/// <summary>GridBOSS input registers (function 0x04). Source: pylxpweb registers/gridboss.py (MIT).</summary>
+public static class Eg4GridBossFields
+{
+    public static IReadOnlyList<Eg4Field> All { get; } = Build();
+
+    private static readonly Dictionary<string, Eg4Field> ByName =
+        All.ToDictionary(f => f.Name, StringComparer.OrdinalIgnoreCase);
+
+    public static Eg4Field? Find(string? name) => name is not null && ByName.TryGetValue(name.Trim(), out var f) ? f : null;
+
+    private static List<Eg4Field> Build()
+    {
+        var list = new List<Eg4Field>();
+
+        void Legs(string name, string label, string metric, string unit, int l1, int l2, Func<int, double> read, bool sum, bool period = false)
+        {
+            list.Add(new($"{name}_l1", $"{label} L1", metric, unit, [l1], r => read(r(l1)), period));
+            list.Add(new($"{name}_l2", $"{label} L2", metric, unit, [l2], r => read(r(l2)), period));
+            if (sum) list.Add(new(name, label, metric, unit, [l1, l2], r => read(r(l1)) + read(r(l2)), period));
+        }
+        void Legs32(string name, string label, int l1, int l2)
+        {
+            double U32(Func<int, int> r, int reg) => ((uint)r(reg + 1) << 16 | (uint)r(reg)) / 10.0;
+            list.Add(new($"{name}_l1", $"{label} L1", "energy", "kWh", [l1, l1 + 1], r => U32(r, l1)));
+            list.Add(new($"{name}_l2", $"{label} L2", "energy", "kWh", [l2, l2 + 1], r => U32(r, l2)));
+            list.Add(new(name, label, "energy", "kWh", [l1, l1 + 1, l2, l2 + 1], r => U32(r, l1) + U32(r, l2)));
+        }
+        static double Tenths(int raw) => raw / 10.0;
+        static double Signed(int raw) => (short)raw;
+
+        list.Add(new("grid_voltage", "Grid voltage", "voltage", "V", [1], r => r(1) / 10.0));
+        list.Add(new("ups_voltage", "Backup (UPS) voltage", "voltage", "V", [2], r => r(2) / 10.0));
+        list.Add(new("gen_voltage", "Generator voltage", "voltage", "V", [3], r => r(3) / 10.0));
+        Legs("grid_voltage", "Grid voltage", "voltage", "V", 4, 5, Tenths, false);
+        Legs("ups_voltage", "Backup (UPS) voltage", "voltage", "V", 6, 7, Tenths, false);
+        Legs("gen_voltage", "Generator voltage", "voltage", "V", 8, 9, Tenths, false);
+
+        Legs("grid_current", "Grid current", "current", "A", 10, 11, Tenths, false);
+        Legs("load_current", "Load current", "current", "A", 12, 13, Tenths, false);
+        Legs("gen_current", "Generator current", "current", "A", 14, 15, Tenths, false);
+        Legs("ups_current", "Backup (UPS) current", "current", "A", 16, 17, Tenths, false);
+        for (var p = 1; p <= 4; p++)
+            Legs($"smart_port{p}_current", $"Smart port {p} current", "current", "A", 16 + p * 2, 17 + p * 2, Tenths, false);
+
+        Legs("grid_power", "Grid power (+ import, − export)", "realpower", "W", 26, 27, Signed, true);
+        Legs("load_power", "Load power", "realpower", "W", 28, 29, Signed, true);
+        Legs("gen_power", "Generator power", "realpower", "W", 30, 31, Signed, true);
+        Legs("ups_power", "Backup (UPS) power", "realpower", "W", 32, 33, Signed, true);
+        for (var p = 1; p <= 4; p++)
+            Legs($"smart_port{p}_power", $"Smart port {p} power", "realpower", "W", 32 + p * 2, 33 + p * 2, Signed, true);
+
+        Legs("load_energy_today", "Load energy today", "energy", "kWh", 42, 43, Tenths, true, true);
+        Legs("ups_energy_today", "Backup (UPS) energy today", "energy", "kWh", 44, 45, Tenths, true, true);
+        Legs("grid_export_energy_today", "Grid export energy today", "energy", "kWh", 46, 47, Tenths, true, true);
+        Legs("grid_import_energy_today", "Grid import energy today", "energy", "kWh", 48, 49, Tenths, true, true);
+        for (var p = 1; p <= 4; p++)
+            Legs($"smart_port{p}_energy_today", $"Smart port {p} energy today", "energy", "kWh", 50 + p * 2, 51 + p * 2, Tenths, true, true);
+        for (var p = 1; p <= 4; p++)
+            Legs($"ac_couple{p}_energy_today", $"AC couple {p} energy today", "energy", "kWh", 58 + p * 2, 59 + p * 2, Tenths, true, true);
+
+        Legs32("load_energy_total", "Load energy total", 68, 70);
+        Legs32("ups_energy_total", "Backup (UPS) energy total", 72, 74);
+        Legs32("grid_export_energy_total", "Grid export energy total", 76, 78);
+        Legs32("grid_import_energy_total", "Grid import energy total", 80, 82);
+        for (var p = 1; p <= 4; p++)
+            Legs32($"smart_port{p}_energy_total", $"Smart port {p} energy total", 84 + p * 4, 86 + p * 4);
+        for (var p = 1; p <= 4; p++)
+            Legs32($"ac_couple{p}_energy_total", $"AC couple {p} energy total", 100 + p * 4, 102 + p * 4);
+
+        list.Add(new("grid_frequency", "Grid frequency", "frequency", "Hz", [129], r => r(129) / 100.0));
+        list.Add(new("gen_frequency", "Generator frequency", "frequency", "Hz", [130], r => r(130) / 100.0));
+        list.Add(new("phase_lock_frequency", "Phase-lock frequency", "frequency", "Hz", [128], r => r(128) / 100.0));
+        return list;
+    }
 }
