@@ -1,4 +1,3 @@
-// EG4 Inverter page: every field the plugin reads from each inverter, live, plus the raw input registers.
 let api     , el     , btn     , busyButton     ;
 
 const show3 = (v     ) => v == null ? '–' : String(Math.round(v * 1000) / 1000);
@@ -23,7 +22,12 @@ function mount(sec     , host     ) {
   const card = (d     ) => {
     const box = el('div', { class: 'eg4-card' + (d.ok ? '' : ' is-bad') },
       el('div', { class: 'eg4-head' }, el('strong', { text: d.device + (d.model === 'GridBOSS' ? ' (GridBOSS)' : '') + (d.serial ? ' · ' + d.serial : '') }), el('span', { class: 'desc', text: d.ok ? 'read ' + new Date().toLocaleTimeString() + (d.clock ? ' · inverter clock ' + d.clock : '') : '' })));
-    if (!d.ok) { box.appendChild(el('div', { class: 'eg4-error', text: d.message || 'Not read.' })); return box; }
+    if (!d.ok) {
+      const retry = btn('Retry');
+      retry.onclick = () => busyButton(retry, load);
+      box.appendChild(el('div', { class: 'eg4-error' }, el('span', { text: (d.message || 'Not read.') + ' ' }), retry));
+      return box;
+    }
 
     const table = el('table', { class: 'ld eg4-fields' });
     table.appendChild(el('thead', {}, el('tr', {}, ...['Field', 'Label', 'Metric', 'Value', 'Unit', 'Resets daily'].map(t => el('th', { text: t })))));
