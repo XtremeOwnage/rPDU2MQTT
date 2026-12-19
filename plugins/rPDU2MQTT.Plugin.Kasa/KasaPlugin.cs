@@ -116,7 +116,10 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
             state.Strip = strip;
             state.LastReadUtc = DateTime.UtcNow;
             state.Error = null;
-            return ToDevice(d, strip, meters);
+            var device = ToDevice(d, strip, meters);
+            device.Tags = Clean(s.DeviceTags);
+            device.OutletTags = Clean(s.OutletTags);
+            return device;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex)
@@ -153,6 +156,15 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
             Add(outlet, name, "energy", m.KWh, "kWh");
             device.Outlets.Add(outlet);
         }
+        if (strip.HasMeter && meters.Count > 0)
+        {
+            var total = new Entity { Key = "total", Name = "Total", Label = "Total", Entity_Name = "total", Entity_DisplayName = $"{display} Total" };
+            AddTotal(total, name, "realPower", meters.Select(m => m.Watts), "W");
+            AddTotal(total, name, "current", meters.Select(m => m.Amps), "A");
+            AddTotal(total, name, "energy", meters.Select(m => m.KWh), "kWh");
+            device.Entity.Add(total);
+            device.Layout = new Dictionary<int, string[]> { [0] = ["entity/total"] };
+        }
         return device;
     }
 
@@ -167,6 +179,19 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
         });
     }
 
+    /// <summary>The strip's own reading: the sum of its outlets, or nothing when any outlet is unread.</summary>
+    private static void AddTotal(Entity total, string device, string type, IEnumerable<double?> values, string units)
+    {
+        var list = values.ToList();
+        if (list.Any(v => v is null)) return;
+        total.Measurements.Add(new Measurement
+        {
+            Type = type, Units = units, Value = list.Sum(v => v!.Value).ToString("0.###", CultureInfo.InvariantCulture),
+            Entity_Name = $"{device}_total_{type}".FormatName(),
+            Entity_DisplayName = $"{total.Entity_DisplayName} {Label(type)}",
+        });
+    }
+
     private static string Label(string type) => type switch
     {
         "realPower" => "Power",
@@ -174,6 +199,9 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
         "voltage" => "Voltage",
         _ => "Energy",
     };
+
+    private static string[] Clean(IEnumerable<string>? tags)
+        => (tags ?? []).Select(t => t?.Trim() ?? "").Where(t => t.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 
     private static string? Blank(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 

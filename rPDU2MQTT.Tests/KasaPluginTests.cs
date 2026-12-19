@@ -221,6 +221,25 @@ public class KasaPluginTests
     }
 
     [Fact]
+    public void TheStripReadsItsOutletSumNotItsFeeder()
+    {
+        var device = new KasaDevice { Id = "rack-strip", Host = "10.0.0.5", Upstream = "breaker" };
+        var data = new Models.PDU.PduData();
+        data.Devices.Add(KasaPlugin.ToDevice(device, KasaWire.ParseSysInfo(SysInfo), [new(10, 0.1, 120, 1), new(5, 0.05, 120, 1), new(1, 0.01, 120, 1)]));
+        data.Devices[0].Tags = ["kasa"];
+        data.Devices[0].OutletTags = ["kasa_outlet"];
+        var flow = new Models.Config.EnergyFlowConfig { Nodes = [new Models.Config.EnergyFlowNode { Id = "breaker", Value = 400 }] };
+
+        var graph = Core.Flow.FlowGraphBuilder.Build(data, flow, Core.Flow.FlowGraphBuilder.DefaultMetric, null);
+
+        var strip = graph.Nodes.Single(n => n.Id == "pdu:rack_strip");
+        Assert.Equal(16, strip.Value!.Value, 3);
+        Assert.Contains("kasa", strip.Tags!);
+        Assert.Contains("kasa_outlet", graph.Nodes.Single(n => n.Id == "outlet:rack_strip:0").Tags!);
+        Assert.DoesNotContain(graph.Nodes, n => n.Id.StartsWith("pdu:rack_strip#"));
+    }
+
+    [Fact]
     public async Task SavedSettingsApplyWithoutARestart()
     {
         var running = new Config();

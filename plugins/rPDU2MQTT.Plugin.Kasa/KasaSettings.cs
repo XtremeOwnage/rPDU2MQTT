@@ -18,6 +18,14 @@ public sealed class KasaSettings
     [Description("Seconds between polls.")]
     public int PollIntervalSeconds { get; set; } = 10;
 
+    [TagChoices]
+    [Description("Tags for every Kasa device.")]
+    public List<string> DeviceTags { get; set; } = [];
+
+    [TagChoices]
+    [Description("Tags for every Kasa outlet.")]
+    public List<string> OutletTags { get; set; } = [];
+
     [DefaultValue(5)]
     [Range(1, 60)]
     [Description("Seconds to wait for a device to answer.")]

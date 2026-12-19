@@ -23,6 +23,8 @@ The plugin is off by default and does not load until enabled.
 | Enabled | `Plugins.kasa.Enabled` | off |
 | Poll Interval Seconds | `PollIntervalSeconds` | `10` |
 | Timeout Seconds | `TimeoutSeconds` | `5` |
+| Device Tags | `DeviceTags`: tags for every Kasa device | |
+| Outlet Tags | `OutletTags`: tags for every Kasa outlet | |
 | ID | `Devices[].Id` | |
 | Name | `Devices[].Name` | the device's own name |
 | Enabled | `Devices[].Enabled` | on |
@@ -53,6 +55,8 @@ The **Tags** table under the devices sets tags for each device, all of its outle
 | `voltage` | V | metered |
 | `energy` | kWh | metered; the device's lifetime counter |
 | state | `on` / `off` | all |
+
+A metered strip or plug also reports `total` (sum of its outlets) under `rPDU2MQTT/<id>/entity/total/...`; the energy flow uses it as the device's own reading.
 
 Outlets are numbered from 0 in topics (`rPDU2MQTT/<id>/outlets/0/...`). A single plug is one outlet.
 
