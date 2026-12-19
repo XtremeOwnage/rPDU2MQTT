@@ -50,6 +50,10 @@ public sealed record FlowNode(
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? Description { get; init; }
 
+    /// <summary>Summed from its reporting feeders while at least one is not reporting.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Partial { get; init; }
+
     /// <summary>A node the builder invented: a return lane (<c>…#in</c>) or unmetered remainder (<c>…#unmeasured</c>).</summary>
     public bool Synthetic => Id.Contains('#');
 
@@ -62,7 +66,12 @@ public sealed record FlowNode(
 /// Is <paramref name="Value"/> derived from measurements? False means the link exists but nothing determines
 /// how much flows along it; it carries 0 and must be presented as "no data", never as zero flow.
 /// </param>
-public sealed record FlowLink(string Source, string Target, double Value, bool Known = true);
+public sealed record FlowLink(string Source, string Target, double Value, bool Known = true)
+{
+    /// <summary>The target's reading beyond what a partial source accounts for.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Unaccounted { get; init; }
+}
 
 /// <summary>
 /// A directed, weighted flow graph (nodes + links) suitable for a Sankey diagram. Today it is derived

@@ -47,25 +47,31 @@ public class SolarStringFlowTests
         Assert.Equal(FlowDerivation.Summed, g.Nodes.Single(n => n.Id == "a").Derivation);
     }
     [Fact]
-    public void StringWithAnUnreportedPanel_IsUnknown_NotBackFilledFromItsMppt()
+    public void StringWithAnUnreportedPanel_SumsWhatReports_AndTheMpptRestIsUnaccounted()
     {
         var flow = new EnergyFlowConfig();
-        var readings = new Dictionary<string, double> { ["mppt|realpower"] = 2000, ["p0|realpower"] = 100 };
+        var readings = new Dictionary<string, double> { ["mppt|realpower"] = 2000, ["p0|realpower"] = 100, ["p1|realpower"] = 150 };
         flow.Nodes.Add(new() { Id = "inverter", Kind = "inverter" });
         flow.Nodes.Add(new() { Id = "mppt", Kind = "node" });
         flow.Nodes.Add(new() { Id = "s", Kind = "solar", Tags = { "pv-string" } });
-        flow.Nodes.Add(new() { Id = "p0", Kind = "solar", Sources = { new() { Metric = "realpower" } } });
-        flow.Nodes.Add(new() { Id = "p1", Kind = "solar", Sources = { new() { Metric = "realpower" } } });
         flow.Links.Add(new() { From = "mppt", To = "inverter" });
         flow.Links.Add(new() { From = "s", To = "mppt" });
-        flow.Links.Add(new() { From = "p0", To = "s" });
-        flow.Links.Add(new() { From = "p1", To = "s" });
+        foreach (var p in new[] { "p0", "p1", "p2" })
+        {
+            flow.Nodes.Add(new() { Id = p, Kind = "solar", Sources = { new() { Metric = "realpower" } } });
+            flow.Links.Add(new() { From = p, To = "s" });
+        }
 
         var g = FlowGraphBuilder.Build(new PduData(), flow, "realpower", new Fixed(readings));
 
         var s = g.Nodes.Single(n => n.Id == "s");
-        Assert.Null(s.Value);
-        Assert.True(s.Unreported);
-        Assert.False(Assert.Single(g.Edges, l => l.Source == "s" && l.Target == "mppt").Known);
+        Assert.Equal(250, s.Value);
+        Assert.True(s.Partial);
+        Assert.Null(s.Imbalance);
+        var known = Assert.Single(g.Links, l => l.Source == "s" && l.Target == "mppt" && !l.Unaccounted);
+        Assert.Equal(250, known.Value);
+        var rest = Assert.Single(g.Links, l => l.Source == "s" && l.Target == "mppt" && l.Unaccounted);
+        Assert.Equal(1750, rest.Value);
+        Assert.Null(g.Nodes.Single(n => n.Id == "mppt").Imbalance);
     }
 }
