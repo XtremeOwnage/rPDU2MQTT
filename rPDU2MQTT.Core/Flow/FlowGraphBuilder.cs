@@ -337,6 +337,14 @@ public static class FlowGraphBuilder
         var rolledUp = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var partial = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         bool IsSolar(string id) => kind.TryGetValue(id, out var k) && k == "solar";
+        // Panels in a pv-string are in series: voltage adds, current is shared.
+        double? Combine(string id, List<double> values)
+        {
+            var series = tags.TryGetValue(id, out var t) && t.Contains("pv-string", StringComparer.OrdinalIgnoreCase);
+            if (series && string.Equals(metric, "current", StringComparison.OrdinalIgnoreCase)) return values.Max();
+            if (series && string.Equals(metric, "voltage", StringComparison.OrdinalIgnoreCase)) return values.Sum();
+            return FlowUnits.IsAdditive(metric) ? values.Sum() : null;
+        }
         for (var grew = true; grew;)
         {
             grew = false;
@@ -345,7 +353,9 @@ public static class FlowGraphBuilder
                 if (leaf.ContainsKey(id) || !IsSolar(id) || Mode(id) != "auto" || Unavailable(id) || feeders.Count == 0) continue;
                 if (!feeders.All(f => (leaf.ContainsKey(f) || Unavailable(f)) && IsSolar(f) && outgoing.TryGetValue(f, out var o) && o.Count == 1)) continue;
                 if (!feeders.Any(leaf.ContainsKey)) continue;
-                leaf[id] = feeders.Where(leaf.ContainsKey).Sum(f => leaf[f]);
+                var values = feeders.Where(leaf.ContainsKey).Select(f => leaf[f]).ToList();
+                if (Combine(id, values) is not { } combined) continue;
+                leaf[id] = combined;
                 rolledUp.Add(id);
                 if (feeders.Any(f => Unavailable(f) || partial.Contains(f))) partial.Add(id);
                 grew = true;
