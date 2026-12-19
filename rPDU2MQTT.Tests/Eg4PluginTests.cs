@@ -319,4 +319,17 @@ public class Eg4PluginTests
 
         Assert.True(plugin.TryGetValue("pv1", "realpower", Now, out var pv1)); Assert.Equal(2140, pv1);
     }
+
+    [Fact]
+    public async Task Status_IgnoresADeviceNothingBinds()
+    {
+        var (plugin, _) = Plugin(Sample);
+        var s = Settings("flexboss", "gridboss");
+        s.Inverters[1].Model = "GridBoss";
+        var cfg = new Config { Plugins = new() { ["eg4"] = PluginConfigBinder.ToNode(s) } };
+
+        await plugin.ReconcileAsync(cfg, [new SourceBinding("pv1", "realpower", Bind("pv1_power"))], CancellationToken.None);
+
+        Assert.Equal(HealthLevel.Good, plugin.Status(cfg).Level);
+    }
 }

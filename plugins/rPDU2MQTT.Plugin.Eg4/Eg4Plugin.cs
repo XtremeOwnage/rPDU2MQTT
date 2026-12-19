@@ -126,7 +126,8 @@ public sealed class Eg4Plugin
         if (Misconfigured(c) is { } fault) return new(HealthLevel.Bad, "Misconfigured", fault);
         if (bindings.Count == 0) return new(HealthLevel.Warn, "Nothing bound", "No node binds an EG4 field.");
 
-        var states = Active(s).Select(i => (i.Id, State: inverters.GetValueOrDefault(i.Id.Trim()))).ToList();
+        var states = Active(s).Where(i => bindings.Any(b => Reads(s, b, i)))
+            .Select(i => (i.Id, State: inverters.GetValueOrDefault(i.Id.Trim()))).ToList();
         var failing = states.Where(x => x.State?.Error is not null).Select(x => $"{x.Id}: {x.State!.Error}").ToList();
         if (failing.Count > 0) return new(HealthLevel.Bad, "Cannot read", string.Join("; ", failing));
         if (states.Any(x => x.State is null || x.State.LastReadUtc == DateTime.MinValue))
@@ -135,7 +136,7 @@ public sealed class Eg4Plugin
         var missing = unresolved.Length;
         return missing > 0
             ? new(HealthLevel.Warn, "Some fields not read", $"{missing} of {bindings.Count} binding(s) cannot be read")
-            : new(HealthLevel.Good, "Reading", $"{resolved} of {bindings.Count} binding(s) · {states.Count} inverter(s)");
+            : new(HealthLevel.Good, "Reading", $"{resolved} of {bindings.Count} binding(s) · {states.Count} device(s) read");
     }
 
     // --- Values ---------------------------------------------------------------------------------------
@@ -188,9 +189,7 @@ public sealed class Eg4Plugin
         foreach (var b in bindings)
         {
             var named = b.Setting("Device")?.Trim();
-            var inverter = string.IsNullOrEmpty(named)
-                ? active.Count == 1 ? active[0] : active.Count(i => !i.IsGridBoss) == 1 ? active.First(i => !i.IsGridBoss) : null
-                : active.FirstOrDefault(i => string.Equals(i.Id.Trim(), named, StringComparison.OrdinalIgnoreCase));
+            var inverter = DeviceFor(active, b);
             if (inverter is null)
             {
                 Forget(b);
@@ -232,6 +231,18 @@ public sealed class Eg4Plugin
         resolved = found;
         unresolved = [.. missing];
     }
+
+    /// <summary>The device a binding reads: the one it names, else the only device, else the only inverter.</summary>
+    private static Eg4Inverter? DeviceFor(IReadOnlyList<Eg4Inverter> active, SourceBinding b)
+    {
+        var named = b.Setting("Device")?.Trim();
+        return string.IsNullOrEmpty(named)
+            ? active.Count == 1 ? active[0] : active.Count(i => !i.IsGridBoss) == 1 ? active.First(i => !i.IsGridBoss) : null
+            : active.FirstOrDefault(i => string.Equals(i.Id.Trim(), named, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool Reads(Eg4Settings s, SourceBinding b, Eg4Inverter device)
+        => DeviceFor([.. Active(s)], b) is { } d && string.Equals(d.Id.Trim(), device.Id.Trim(), StringComparison.OrdinalIgnoreCase);
 
     private void Forget(SourceBinding b)
     {
