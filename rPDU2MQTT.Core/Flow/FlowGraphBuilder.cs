@@ -337,6 +337,16 @@ public static class FlowGraphBuilder
         var rolledUp = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var partial = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         bool IsSolar(string id) => kind.TryGetValue(id, out var k) && k == "solar";
+        // Panels in a pv-string are in series: voltage adds, current is shared.
+        bool Series(string id) => tags.TryGetValue(id, out var t) && t.Contains("pv-string", StringComparer.OrdinalIgnoreCase);
+        bool SharedCurrent(string id) => Series(id) && string.Equals(metric, "current", StringComparison.OrdinalIgnoreCase);
+        double? Combine(string id, List<double> values)
+        {
+            var series = Series(id);
+            if (SharedCurrent(id)) return values.Max();
+            if (series && string.Equals(metric, "voltage", StringComparison.OrdinalIgnoreCase)) return values.Sum();
+            return FlowUnits.IsAdditive(metric) ? values.Sum() : null;
+        }
         for (var grew = true; grew;)
         {
             grew = false;
@@ -345,7 +355,9 @@ public static class FlowGraphBuilder
                 if (leaf.ContainsKey(id) || !IsSolar(id) || Mode(id) != "auto" || Unavailable(id) || feeders.Count == 0) continue;
                 if (!feeders.All(f => (leaf.ContainsKey(f) || Unavailable(f)) && IsSolar(f) && outgoing.TryGetValue(f, out var o) && o.Count == 1)) continue;
                 if (!feeders.Any(leaf.ContainsKey)) continue;
-                leaf[id] = feeders.Where(leaf.ContainsKey).Sum(f => leaf[f]);
+                var values = feeders.Where(leaf.ContainsKey).Select(f => leaf[f]).ToList();
+                if (Combine(id, values) is not { } combined) continue;
+                leaf[id] = combined;
                 rolledUp.Add(id);
                 if (feeders.Any(f => Unavailable(f) || partial.Contains(f))) partial.Add(id);
                 grew = true;
@@ -376,6 +388,8 @@ public static class FlowGraphBuilder
         {
             // An intensive metric — voltage, frequency, power factor, state of charge, temperature.
             if (!FlowUnits.IsAdditive(metric)) return false;
+            // Series panels share one current; it doesn't flow from each into the string.
+            if (SharedCurrent(to)) return false;
 
             if (leaf.ContainsKey(from)) return !Undetermined(from, to);   // a measured producer supplies a real figure
             if (Inert(Mode(from))) return true;              // 'none'/'static': deliberately contributes nothing

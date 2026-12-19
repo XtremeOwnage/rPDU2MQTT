@@ -74,4 +74,29 @@ public class SolarStringFlowTests
         Assert.Equal(1750, rest.Value);
         Assert.Null(g.Nodes.Single(n => n.Id == "mppt").Imbalance);
     }
+
+    [Theory]
+    [InlineData("current", 7.0)]
+    [InlineData("voltage", 68.0)]
+    [InlineData("temperature", null)]
+    public void SeriesString_CurrentIsShared_VoltageAdds(string metric, double? expected)
+    {
+        var flow = new EnergyFlowConfig();
+        var readings = new Dictionary<string, double>
+        {
+            ["p0|current"] = 6.5, ["p1|current"] = 7.0, ["p0|voltage"] = 34, ["p1|voltage"] = 34,
+            ["p0|temperature"] = 20, ["p1|temperature"] = 21,
+        };
+        flow.Nodes.Add(new() { Id = "s", Kind = "solar", Tags = { "pv-string" } });
+        foreach (var p in new[] { "p0", "p1" })
+        {
+            flow.Nodes.Add(new() { Id = p, Kind = "solar" });
+            flow.Links.Add(new() { From = p, To = "s" });
+        }
+
+        var g = FlowGraphBuilder.Build(new PduData(), flow, metric, new Fixed(readings));
+
+        Assert.Equal(expected, g.Nodes.Single(n => n.Id == "s").Value);
+        if (metric == "current") Assert.All(g.Edges.Where(l => l.Target == "s"), l => Assert.False(l.Known));
+    }
 }
