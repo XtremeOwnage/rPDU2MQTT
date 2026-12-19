@@ -56,7 +56,8 @@ Api:
 - Stays off, with a warning, until `Api.ApiKey` is set.
 - Auth: `Authorization: Bearer <key>`, `X-Api-Key: <key>`, or `?key=<key>` in the URL.
 - Tools: `list_instances`, `get_health`, `get_status`, `list_snapshots`, `get_readings`, `get_flow`,
-  `get_history` (needs `History.Enabled`). None of them change state.
+  `get_history` (needs `History.Enabled`), `list_integration_reads`, `run_integration_read` (read-only
+  integration actions, e.g. `eg4` / `fields`). None of them change state.
 - The key also unlocks the control endpoints. `/api/v1` reads stay unauthenticated, so when exposing
   `/mcp` publicly, route only `/mcp` through the reverse proxy.
 - Helm: `httpRoute.mcp: true` adds a `/mcp` rule to the API Service on the chart's HTTPRoute.
