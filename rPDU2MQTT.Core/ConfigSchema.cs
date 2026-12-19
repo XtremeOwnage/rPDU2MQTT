@@ -285,6 +285,10 @@ public static class ConfigSchema
             if (prop.GetCustomAttribute<JsonIgnoreAttribute>() is not null)
                 continue;
 
+            // Edited on a page of its own.
+            if (prop.GetCustomAttribute<BrowsableAttribute>() is { Browsable: false })
+                continue;
+
             nodes.Add(BuildNode(prop));
         }
         return nodes;

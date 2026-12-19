@@ -115,11 +115,6 @@ export async function testsUnsaved(id: string): Promise<boolean> {
   return (await integrationList()).some((i: any) => i.id === id && (i.capabilities || []).includes('tests-unsaved'));
 }
 
-/// Whether this plugin reports devices of its own.
-export async function suppliesDevices(id: string): Promise<boolean> {
-  return id !== 'vertiv' && (await integrationList()).some((i: any) => i.id === id && (i.capabilities || []).includes('device'));
-}
-
 /// Test a plugin against the given (unsaved) settings section.
 export async function testPluginSettings(id: string, settings: any, what: string) {
   toast(`Testing ${what}…`, true);

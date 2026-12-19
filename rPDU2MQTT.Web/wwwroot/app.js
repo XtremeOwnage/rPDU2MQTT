@@ -14228,8 +14228,8 @@ function ruleTags(match        ) {
   });
 }
 
-/// The tags panel for a device source: the PDUs when `source` is blank, else that plugin's devices.
-function renderPduTags(source = '')                                                 {
+/// The tags panel for the PDU page, and the load that reads the discovered PDUs and outlets into it.
+function renderPduTags()                                                 {
   const box = el('div', { class: 'pdu-tags', style: { margin: '18px 0' } });
   let devices               = null;
 
@@ -14239,35 +14239,30 @@ function renderPduTags(source = '')                                             
   const draw = () => {
     box.innerHTML = '';
     box.appendChild(el('h3', { text: 'Tags', style: { margin: '4px 0', fontSize: '15px' } }));
-    box.appendChild(el('div', { class: 'desc', text: source
-      ? 'Tags for each device, the default for its outlets, and each outlet\'s own.'
-      : 'Tags for what the PDUs report. Every PDU and every outlet can carry default tags, and each one its own '
-        + 'on top of them. Patterns covering part of a PDU are on the Nodes page, and every tag is listed on the '
-        + 'Tags page. Circuits are not nodes in the energy flow, so they cannot carry tags yet.' }));
+    box.appendChild(el('div', { class: 'desc', text:
+      'Tags for what the PDUs report. Every PDU and every outlet can carry default tags, and each one its own '
+      + 'on top of them. Patterns covering part of a PDU are on the Nodes page, and every tag is listed on the '
+      + 'Tags page. Circuits are not nodes in the energy flow, so they cannot carry tags yet.' }));
 
-    if (!source) {
-      const defaults = el('table', { class: 'ld' });
-      defaults.appendChild(el('thead', {}, el('tr', {}, el('th', { text: 'Applies to' }), el('th', { text: 'Default tags' }))));
-      const dbody = el('tbody');
-      ([['All PDUs', 'pdu:*'], ['All outlets', 'outlet:*']]                      ).forEach(([name, match]) =>
-        dbody.appendChild(el('tr', {}, el('td', { text: name }), el('td', {}, ruleTags(match)))));
-      defaults.appendChild(dbody);
-      box.appendChild(defaults);
-    }
+    const defaults = el('table', { class: 'ld' });
+    defaults.appendChild(el('thead', {}, el('tr', {}, el('th', { text: 'Applies to' }), el('th', { text: 'Default tags' }))));
+    const dbody = el('tbody');
+    ([['All PDUs', 'pdu:*'], ['All outlets', 'outlet:*']]                      ).forEach(([name, match]) =>
+      dbody.appendChild(el('tr', {}, el('td', { text: name }), el('td', {}, ruleTags(match)))));
+    defaults.appendChild(dbody);
+    box.appendChild(defaults);
 
     if (!devices?.length) {
       box.appendChild(el('div', { class: 'desc', style: { marginTop: '8px' },
-        text: source ? 'No device has been read yet.' : 'No PDU or outlet has been reported yet, so there is nothing to tag individually.' }));
+        text: 'No PDU or outlet has been reported yet, so there is nothing to tag individually.' }));
       return;
     }
     const items = el('table', { class: 'ld', style: { marginTop: '10px' } });
-    items.appendChild(el('thead', {}, el('tr', {}, el('th', { text: source ? 'Device or outlet' : 'PDU or outlet' }), el('th', { text: 'Id' }), el('th', { text: 'Its own tags' }))));
+    items.appendChild(el('thead', {}, el('tr', {}, el('th', { text: 'PDU or outlet' }), el('th', { text: 'Id' }), el('th', { text: 'Its own tags' }))));
     const ibody = el('tbody');
     devices.forEach((d     ) => {
       ibody.appendChild(row(d.label || d.id, d.id));
-      const outlets        = d.outlets || [];
-      if (source && outlets.length > 1) ibody.appendChild(row('All its outlets', d.id.replace(/^pdu:/, 'outlet:') + ':*', true));
-      outlets.forEach((o     ) => ibody.appendChild(row(o.label || o.id, o.id, true)));
+      (d.outlets || []).forEach((o     ) => ibody.appendChild(row(o.label || o.id, o.id, true)));
     });
     items.appendChild(ibody);
     box.appendChild(items);
@@ -14275,7 +14270,7 @@ function renderPduTags(source = '')                                             
 
   const load = async () => {
     try {
-      const r      = await api('/api/tag-nodes' + (source ? `?source=${encodeURIComponent(source)}` : ''));
+      const r      = await api('/api/tag-nodes');
       devices = r?.body?.ok ? r.body.devices : null;
     } catch { devices = null; }
     draw();
@@ -15030,14 +15025,6 @@ function renderConfigSection(node     , nav     , sections     ) {
     }
     else renderNode(node, state.data, sec, []);
     if (node.isPlugin) integrationActionBar(node.key).then(bar => { if (bar) sec.appendChild(bar); });
-    if (node.isPlugin) suppliesDevices(node.key).then(yes => {
-      if (!yes) return;
-      const tags = renderPduTags(node.key);
-      sec.appendChild(tags.el);
-      const open = link.onclick;
-      link.onclick = (ev     ) => { open?.call(link, ev); tags.load(); };
-      if (sec.classList.contains('active')) tags.load();
-    });
     if (node.key === 'HomeAssistant') addDiscoveryCleanup(sec);
     if (node.key === 'History') wireHistoryProvider(sec);
     if (node.key === 'Gui') wireGuiAuth(sec);
@@ -15556,11 +15543,6 @@ function integrationList()                 {
 /// Whether this plugin's Test runs on the unsaved form.
 async function testsUnsaved(id        )                   {
   return (await integrationList()).some((i     ) => i.id === id && (i.capabilities || []).includes('tests-unsaved'));
-}
-
-/// Whether this plugin reports devices of its own.
-async function suppliesDevices(id        )                   {
-  return id !== 'vertiv' && (await integrationList()).some((i     ) => i.id === id && (i.capabilities || []).includes('device'));
 }
 
 /// Test a plugin against the given (unsaved) settings section.

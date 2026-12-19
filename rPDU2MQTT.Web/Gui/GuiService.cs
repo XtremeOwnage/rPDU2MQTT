@@ -2121,11 +2121,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
         // The device and outlet nodes one source reports, for its tags table: ?source=<plugin id>, else the PDUs.
         app.MapGet("/api/tag-nodes", (HttpContext ctx) =>
         {
-            var source = ctx.Request.Query["source"].ToString();
-            var plugin = string.IsNullOrEmpty(source) ? null : (integrations?.All ?? []).FirstOrDefault(i => string.Equals(i.Id, source, StringComparison.OrdinalIgnoreCase)) as Core.Integrations.IDeviceSourcePlugin;
-            var devices = string.IsNullOrEmpty(source)
-                ? snapshots.All.Where(x => registry.All.ContainsKey(x.InstanceId)).SelectMany(x => x.Data.Devices)
-                : plugin is not null && snapshots.Get(plugin.InstanceId) is { } snap ? snap.Data.Devices : [];
+            var devices = snapshots.All.Where(x => registry.All.ContainsKey(x.InstanceId)).SelectMany(x => x.Data.Devices);
             var list = devices.OrderBy(d => d.Entity_Name, StringComparer.OrdinalIgnoreCase).Select(d => new
             {
                 id = Core.Flow.FlowNodeId.ForPdu(d.Entity_Name),

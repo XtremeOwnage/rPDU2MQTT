@@ -23,24 +23,17 @@ The plugin is off by default and does not load until enabled.
 | Enabled | `Plugins.kasa.Enabled` | off |
 | Poll Interval Seconds | `PollIntervalSeconds` | `10` |
 | Timeout Seconds | `TimeoutSeconds` | `5` |
-| Device Tags | `DeviceTags`: tags for every Kasa device | |
-| Outlet Tags | `OutletTags`: tags for every Kasa outlet | |
 | ID | `Devices[].Id` | |
-| Name | `Devices[].Name` | the device's own name |
 | Enabled | `Devices[].Enabled` | on |
 | Host | `Devices[].Host` | |
 | Protocol | `Devices[].Protocol`: `Auto`, `Legacy`, `Klap` | `Auto` |
 | Username | `Devices[].Username`: TP-Link account email; Auto or Klap only | |
 | Password | `Devices[].Password`; Auto or Klap only | |
 | Actions Enabled | `Devices[].ActionsEnabled`: off is monitor only | off |
-| Upstream | `Devices[].Upstream`: the flow node that feeds the device | |
-| Location | `Devices[].Location`: a Locations room, area, floor or site | |
 
 - **Test** reads each device's model, firmware, protocol and outlet count.
 - `Auto` tries the legacy protocol on TCP 9999, then KLAP on port 80.
 - KLAP (newer firmware, e.g. HS300 hardware 2.0) needs the TP-Link account the device is registered to.
-- **Upstream** links the device under that node in the energy flow; its outlets follow it.
-- **Location** puts the device and its outlets in that place, and sets their Home Assistant area for a room.
 
 ## Kasa Devices page
 
@@ -48,17 +41,20 @@ The plugin is off by default and does not load until enabled.
 
 ![Kasa Devices page](../assets/screenshots/kasa-devices.webp)
 
-- **Name**: the device's or outlet's name, stored on the device itself. Enter or leaving the box saves it.
-- **State**: On or Off; a button when **Actions Enabled** is on.
-- **Upstream**, **Location**, **Tags**: for the device.
-- **Location** per outlet: overrides the device's location for that outlet.
-- **Tags** per outlet.
+| Field | Setting |
+| --- | --- |
+| All Kasa devices | `DeviceTags`: tags for every Kasa device |
+| All Kasa outlets | `OutletTags`: tags for every Kasa outlet |
+| Name | stored on the device or outlet itself; Enter or leaving the box saves it |
+| State | On or Off; a button when **Actions Enabled** is on |
+| Upstream | `Devices[].Upstream`: the flow node that feeds the device; its outlets follow it |
+| Location | `Devices[].Location`: a Locations room, area, floor or site; sets the Home Assistant area for a room |
+| Tags | the device's own tags |
+| Its outlets | tags for all of the device's outlets |
+| Outlet Location | `Devices[].Outlets[]`: overrides the device's location for that outlet |
+| Outlet Tags | the outlet's own tags |
 
-Upstream, location and tags are settings: press **Save**.
-
-## Tags
-
-The **Tags** table under the devices sets tags for each device, all of its outlets, and each outlet.
+Name and State change the device right away. The rest are settings: press **Save**.
 
 ## Readings
 

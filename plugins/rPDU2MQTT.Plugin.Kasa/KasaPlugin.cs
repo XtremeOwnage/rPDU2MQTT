@@ -137,7 +137,7 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
     internal static Device ToDevice(KasaDevice d, KasaStrip strip, IReadOnlyList<KasaMeter> meters)
     {
         var name = EntityName(Key(d));
-        var display = !string.IsNullOrWhiteSpace(d.Name) ? d.Name.Trim() : strip.Alias.Length > 0 ? strip.Alias : Key(d);
+        var display = strip.Alias.Length > 0 ? strip.Alias : Key(d);
         var device = new Device
         {
             Key = Key(d), Name = display, Label = display, State = "normal", Type = strip.Model,
@@ -333,7 +333,7 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
             var entity = EntityName(Key(d));
             return new
             {
-                id = Key(d), name = Blank(d.Name), alias = strip?.Alias, host = d.Host.Trim(), enabled = d.Enabled,
+                id = Key(d), alias = strip?.Alias, host = d.Host.Trim(), enabled = d.Enabled,
                 model = strip?.Model, firmware = strip?.Firmware, hardware = strip?.Hardware, transport = st.Transport?.Name,
                 error = st.Error, readAt = st.LastReadUtc == DateTime.MinValue ? (DateTime?)null : st.LastReadUtc,
                 actions = d.ActionsEnabled, upstream = Blank(d.Upstream), location = Blank(d.Location),

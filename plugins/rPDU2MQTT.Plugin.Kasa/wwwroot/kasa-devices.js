@@ -1,4 +1,4 @@
-// Kasa Devices page: each plug or strip with its outlets, live readings, names, switching, location and tags.
+// Kasa Devices page: each plug or strip with its outlets, live readings, names, switching, placement and tags.
 let api     , btn     , el     , ensure     , toast     , state     , refreshDirty     , searchSelect     , tagInput     , busyButton     ;
 
 const same = (a         , b         ) => (a || '').trim().toLowerCase() === (b || '').trim().toLowerCase();
@@ -24,13 +24,26 @@ function mount(sec     , host     ) {
 
   const body = el('div', { class: 'kasa' });
   const status = el('div', { class: 'desc' });
-  sec.append(el('h2', { text: 'Kasa Devices' }), status, body);
+  const every = el('div', { class: 'kasa-place' });
+  sec.append(el('h2', { text: 'Kasa Devices' }), every, status, body);
 
   let places                     = [];
   let nodes                     = [];
   let timer      = null;
 
-  const settingsDevices = ()        => ensure(ensure(ensure(state.data, 'Plugins', {}), 'kasa', {}), 'Devices', []);
+  const settings = () => ensure(ensure(state.data, 'Plugins', {}), 'kasa', {});
+  const settingsDevices = ()        => ensure(settings(), 'Devices', []);
+
+  /// Plugins.kasa.DeviceTags or OutletTags.
+  const pluginTags = (key        ) => {
+    const arr           = [...(settings()[key] || [])];
+    return tagInput(arr, { placeholder: 'add tag', onChange: () => { settings()[key] = [...arr]; refreshDirty(); } });
+  };
+  const drawEvery = () => {
+    every.innerHTML = '';
+    every.append(el('label', {}, el('span', { text: 'All Kasa devices' }), pluginTags('DeviceTags')),
+      el('label', {}, el('span', { text: 'All Kasa outlets' }), pluginTags('OutletTags')));
+  };
 
   const picker = (choices                    , value        , set                     , title        ) =>
     searchSelect([{ value: '', label: '(none)' }, ...choices.map(([v, l]) => ({ value: v, label: l.trim() }))], value || '', set, { title });
@@ -92,11 +105,10 @@ function mount(sec     , host     ) {
     const cfg = configOf(settingsDevices(), d.id, d.host);
     const total = d.outlets.every((o     ) => o.watts != null) && d.metered ? d.outlets.reduce((s        , o     ) => s + o.watts, 0) : null;
     const head = el('div', { class: 'kasa-head' },
-      d.alias != null ? nameBox(d, null, d.alias) : el('strong', { text: d.name || d.id }),
+      d.alias != null ? nameBox(d, null, d.alias) : el('strong', { text: d.id }),
       el('span', { class: 'desc', text: [d.model, d.firmware, d.host, d.transport].filter(Boolean).join(' · ') }),
       total != null ? el('span', { class: 'kasa-total', text: watts(total) }) : null);
     const box = el('div', { class: 'kasa-card' + (d.error ? ' is-bad' : '') }, head);
-    if (d.name) box.appendChild(el('div', { class: 'desc', text: `Shown as ${d.name}` }));
     if (d.error) box.appendChild(el('div', { class: 'kasa-error', text: d.error }));
     else if (!d.enabled) box.appendChild(el('div', { class: 'desc', text: 'Disabled' }));
     else if (!d.readAt) box.appendChild(el('div', { class: 'desc', text: 'Not read yet' }));
@@ -105,7 +117,8 @@ function mount(sec     , host     ) {
       const place = el('div', { class: 'kasa-place' },
         el('label', {}, el('span', { text: 'Upstream' }), picker(nodes, cfg.Upstream, v => { if (v) cfg.Upstream = v; else delete cfg.Upstream; refreshDirty(); }, 'Upstream')),
         el('label', {}, el('span', { text: 'Location' }), picker(places, cfg.Location, v => { if (v) cfg.Location = v; else delete cfg.Location; refreshDirty(); }, 'Location')),
-        el('label', {}, el('span', { text: 'Tags' }), ruleTags(d.node)));
+        el('label', {}, el('span', { text: 'Tags' }), ruleTags(d.node)),
+        d.outlets.length > 1 ? el('label', {}, el('span', { text: 'Its outlets' }), ruleTags(d.node.replace(/^pdu:/, 'outlet:') + ':*')) : null);
       box.appendChild(place);
     }
 
@@ -153,6 +166,7 @@ function mount(sec     , host     ) {
     const [p, n] = await Promise.all([api('/api/integrations/locations/places').catch(() => null), api('/api/flow/node-choices').catch(() => null)]);
     places = Array.isArray(p?.body?.result) ? p.body.result : [];
     nodes = Array.isArray(n?.body) ? n.body : Array.isArray(n?.body?.result) ? n.body.result : [];
+    drawEvery();
     await load();
     clearInterval(timer);
     timer = setInterval(() => { if (sec.offsetParent !== null && !document.hidden) load(); else clearInterval(timer); }, 10000);
