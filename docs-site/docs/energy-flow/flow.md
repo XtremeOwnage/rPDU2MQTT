@@ -45,7 +45,7 @@ Mouse:
 
 - **Energy (kWh)** is today's energy (`energy_d`). See [Totals and counters](totals.md).
 - **Cost ($)** uses `Gui.EnergyPrice`.
-- **Current (A)** is worked out per leg of a split-phase service, and each node and link shows its larger leg. A node is marked ⚠ when either leg does not add up.
+- **Current (A)** is worked out per leg of a split-phase service. A node on both legs is labelled with each leg's amps, and ribbons are sized by both legs together. A node is marked ⚠ when either leg does not add up.
     - A node bound to `current_l1` / `current_l2` uses those readings.
     - A breaker's leg comes from its slot. Rows alternate L1, L2 from the top of the panel, and both columns of a row are on the same leg. A double-pole breaker is on both legs, at each pole's clamp reading.
     - Other nodes take the legs of what feeds them. A node with no feeder is on both legs.

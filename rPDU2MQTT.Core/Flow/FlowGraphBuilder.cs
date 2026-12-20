@@ -57,7 +57,7 @@ public static class FlowGraphBuilder
             ? ByLargerLeg(data, flow!, live)
             : BuildOne(data, flow, metric, live);
 
-    /// <summary>Current per leg, each node and link shown at its larger leg; DC nodes keep their own current.</summary>
+    /// <summary>Current per leg: each node valued at its larger leg with both legs attached, each link at L1 + L2; DC nodes keep their own current.</summary>
     private static FlowGraph ByLargerLeg(PduData data, EnergyFlowConfig flow, IFlowValueSource? live)
     {
         var plain = BuildOne(data, flow, FlowLegs.Current, live);
@@ -85,6 +85,7 @@ public static class FlowGraphBuilder
                 Throughput = Larger(x?.Throughput, y?.Throughput),
                 Unreported = (x?.Unreported ?? false) || (y?.Unreported ?? false),
                 Partial = (x?.Partial ?? false) || (y?.Partial ?? false),
+                Legs = [x is null ? 0 : x.Value, y is null ? 0 : y.Value],
             });
         }
         foreach (var n in plain.Nodes)
@@ -104,7 +105,7 @@ public static class FlowGraphBuilder
                 if (dc.Contains(link.Source) && dc.Contains(link.Target)) continue;
                 result.Add(link with
                 {
-                    Value = Math.Max(x?.Value ?? 0, y?.Value ?? 0),
+                    Value = (x?.Value ?? 0) + (y?.Value ?? 0),
                     Known = (x?.Known ?? true) && (y?.Known ?? true),
                     Unaccounted = (x?.Unaccounted ?? false) || (y?.Unaccounted ?? false),
                 });

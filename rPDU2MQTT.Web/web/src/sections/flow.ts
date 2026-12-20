@@ -433,6 +433,11 @@ export function addFlowSection(nav: any, sections: any) {
     nodes.forEach((n: any) => { byId[n.id] = n; });
     const known = (id: string) => byId[id] && byId[id].value != null;
     const nodeValue = (id: string) => known(id) ? byId[id].value : 0;
+    // A node on both legs reads each leg.
+    const legReading = (n: any) => {
+      const [a, b] = Array.isArray(n.legs) ? n.legs : [];
+      return a > 0 && b > 0 ? `L1 ${formatMeasure(a, units)} · L2 ${formatMeasure(b, units)}` : formatMeasure(nodeValue(n.id), units);
+    };
 
     // Column index = longest path from a root (a node with no incoming links).
     const colMemo: any = {};
@@ -841,7 +846,7 @@ export function addFlowSection(nav: any, sections: any) {
       };
       const inferredNode = n.derivation === 'inferred';
       lab.textContent = unknownNode ? `${n.label} · no data`
-        : `${n.label} · ${formatMeasure(nodeValue(n.id), units)}${inferredNode ? ' · inferred' : ''}`;
+        : `${n.label} · ${legReading(n)}${inferredNode ? ' · inferred' : ''}`;
       if (unknownNode) {
         lab.setAttribute('fill', 'var(--muted)');
         lab.setAttribute('font-style', 'italic');
@@ -886,7 +891,7 @@ export function addFlowSection(nav: any, sections: any) {
         rows.push(el('div', { class: 'nh-sub', text: `${n.kind || 'node'} · ${n.id}` }));
         if (n.description) rows.push(el('div', { class: 'nh-description', text: n.description }));
         rows.push(el('div', { class: 'nh-value' + (unknownNode ? ' nh-unknown' : '') },
-          unknownNode ? 'no data' : formatMeasure(nodeValue(n.id), units),
+          unknownNode ? 'no data' : legReading(n),
           el('span', { class: 'nh-metric', text: ' ' + metricLabel(metricSel.value).toLowerCase() })));
         if (!unknownNode && n.derivation && n.derivation !== 'measured')
           rows.push(el('div', { class: n.derivation === 'inferred' ? 'nh-warn' : 'desc', style: { margin: '2px 0 0' } },
