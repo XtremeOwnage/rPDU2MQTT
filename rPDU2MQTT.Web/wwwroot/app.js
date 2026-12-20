@@ -6037,6 +6037,8 @@ function addFlowSection(nav     , sections     ) {
     [zoom, ...treeZooms].forEach(z => { try { if (typeof z === 'function') z(); } catch { /* already gone */ } });
     treeZooms = [];
     const paneW = Math.round(Number((sec       ).clientWidth) || Number((wrap       ).clientWidth) || 0);
+    const paneTop = Number((wrap       ).getBoundingClientRect?.()?.top) || 0;
+    const paneH = Math.round((Number((globalThis       ).innerHeight) || 0) - Math.max(0, paneTop) - 80);
     wrap.innerHTML = '';
     ensureGroupState();
     const whole = graph;
@@ -6143,10 +6145,11 @@ function addFlowSection(nav     , sections     ) {
     const known = (id        ) => byId[id] && byId[id].value != null;
     const nodeValue = (id        ) => known(id) ? byId[id].value : 0;
     // A node on both legs reads each leg.
-    const legReading = (n     ) => {
-      const [a, b] = Array.isArray(n.legs) ? n.legs : [];
-      return a > 0 && b > 0 ? `L1 ${formatMeasure(a, units)} · L2 ${formatMeasure(b, units)}` : formatMeasure(nodeValue(n.id), units);
+    const legLine = (n     ) => {
+      const [a, b] = Array.isArray(n?.legs) ? n.legs : [];
+      return a > 0 && b > 0 ? `L1 ${formatMeasure(a, units)} · L2 ${formatMeasure(b, units)}` : null;
     };
+    const legReading = (n     ) => legLine(n) ?? formatMeasure(nodeValue(n.id), units);
 
     // Column index = longest path from a root (a node with no incoming links).
     const colMemo      = {};
@@ -6183,7 +6186,7 @@ function addFlowSection(nav     , sections     ) {
       .map((d     ) => 1 + levels(d, new Set([...seen, d.Id]))));
     const outlines = flowGroups().filter(outlined);
     const outlineTop = outlines.length ? 14 + 13 * Math.max(...outlines.map((g     ) => levels(g, new Set([g.Id])))) : 0;
-    const padTop = 22 + outlineTop, nodeW = 12, usableH = 520;
+    const padTop = 22 + outlineTop, nodeW = 12, usableH = Math.max(520, Math.min(paneH || 0, 2400));
     const leftPad = 16, rightGutter = 232;
     const throughput = (id        ) => {
       let inSum = 0, outSum = 0;
@@ -6214,7 +6217,7 @@ function addFlowSection(nav     , sections     ) {
       let y = padTop;
       cn.forEach((n     ) => {
         const h = known(n.id) ? Math.max(2, throughput(n.id) * pxPerUnit) : 3;
-        const rowH = Math.max(h, labelRow);
+        const rowH = Math.max(h, legLine(n) ? labelRow * 2 : labelRow);
         pos[n.id] = { x: colX(c), y: y + (rowH - h) / 2, h, outOff: 0, inOff: 0 };
         y += rowH + gap;
       });
@@ -6555,7 +6558,7 @@ function addFlowSection(nav     , sections     ) {
       };
       const inferredNode = n.derivation === 'inferred';
       lab.textContent = unknownNode ? `${n.label} · no data`
-        : `${n.label} · ${legReading(n)}${inferredNode ? ' · inferred' : ''}`;
+        : `${n.label}${legLine(n) ? '' : ' · ' + legReading(n)}${inferredNode ? ' · inferred' : ''}`;
       if (unknownNode) {
         lab.setAttribute('fill', 'var(--muted)');
         lab.setAttribute('font-style', 'italic');
@@ -6590,6 +6593,14 @@ function addFlowSection(nav     , sections     ) {
             + (measured() === 'energy'
               ? ' On lifetime energy this is expected: these counters started at different times and cannot be compared. Switch to "Energy", where every figure covers the same window.'
               : ' Check that the feeders into this node are all wired and reporting.'));
+      }
+      const legs = unknownNode ? null : legLine(n);
+      if (legs) {
+        const name = lab.textContent || '';
+        const x = lab.getAttribute('x') || '0';
+        lab.textContent = '';
+        lab.appendChild(Object.assign(svgEl('tspan', { x, dy: '-0.6em' }), { textContent: name }));
+        lab.appendChild(Object.assign(svgEl('tspan', { x, dy: '1.2em', 'font-weight': '400' }), { textContent: legs }));
       }
       labGroup.appendChild(lab);
       svg.appendChild(labGroup);
