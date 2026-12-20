@@ -265,9 +265,9 @@ public static class FlowGraphBuilder
             if (AddEdgeSafe(n.Id, uid)) untrackedIds.Add(uid);
         }
 
-        var legMissing = viewLeg is { } onLeg
+        var (legMissing, offLeg) = viewLeg is { } onLeg
             ? KeepLeg(onLeg, flow, view, live, label, kind, leaf, outgoing, breakers, breakerUnknown)
-            : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            : (new HashSet<string>(StringComparer.OrdinalIgnoreCase), new HashSet<string>(StringComparer.OrdinalIgnoreCase));
 
         // Which feeders point into each node.
         var incoming = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
@@ -289,10 +289,16 @@ public static class FlowGraphBuilder
         // Return lanes (charging, export) leave through the node's first child, beyond that child's reading.
         var inKey = FlowMetricKey.For(metric, "in");
         var lanes = new List<(string Node, string Hub, double Drawn)>();
+        double? Drawn(string id)
+        {
+            if (viewLeg is not null && live!.TryGetValue(id, FlowMetricKey.For(view, "in"), out var onLegIn)) return onLegIn;
+            if (offLeg.Contains(id)) return null;
+            return live!.TryGetValue(id, inKey, out var drawn) ? drawn : null;
+        }
         if (live is not null)
             foreach (var n in flow.Nodes)
                 if (!string.IsNullOrEmpty(n.Id) && outgoing.TryGetValue(n.Id, out var fed) && fed.Count > 0
-                    && live.TryGetValue(n.Id, inKey, out var drawn) && drawn > 0)
+                    && Drawn(n.Id) is { } drawn && drawn > 0)
                     lanes.Add((n.Id, fed[0], drawn));
         var returned = lanes.GroupBy(l => l.Hub, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.Sum(l => l.Drawn), StringComparer.OrdinalIgnoreCase);
@@ -700,15 +706,16 @@ public static class FlowGraphBuilder
 
     /// <summary>
     /// Narrows current readings to one leg: a node's own reading for that leg, its breaker pole's, or its current
-    /// when it sits on that leg, else 0. Returns the nodes bound for this leg that have no reading.
+    /// when it sits on that leg, else 0. Returns the nodes bound for this leg with no reading, and the nodes off it.
     /// </summary>
-    private static HashSet<string> KeepLeg(
+    private static (HashSet<string> Missing, HashSet<string> Off) KeepLeg(
         int leg, EnergyFlowConfig flow, string legMetric, IFlowValueSource? live,
         Dictionary<string, string> label, Dictionary<string, string> kind, Dictionary<string, double> leaf,
         Dictionary<string, List<string>> outgoing, IReadOnlyList<BreakerNode> breakers, HashSet<string> breakerUnknown)
     {
         var bit = FlowLegs.Bit(leg);
         var missing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var off = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var mask = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var bound = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
@@ -769,6 +776,7 @@ public static class FlowGraphBuilder
             }
             else if (!onLeg)
             {
+                off.Add(id);
                 leaf[id] = 0;
                 breakerUnknown.Remove(id);
             }
@@ -788,7 +796,7 @@ public static class FlowGraphBuilder
                 breakerUnknown.Add(b.Id);
             }
         }
-        return missing;
+        return (missing, off);
     }
 
     /// <summary>The device's whole-unit reading for <paramref name="metric"/>: its root entity, as laid out by the PDU.</summary>

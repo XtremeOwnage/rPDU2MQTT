@@ -162,4 +162,20 @@ public class FlowLegsTests
         Assert.True(edge.Known);
         Assert.Equal(0, Node(g, "solar").Value);
     }
+
+    [Fact]
+    public void GridExportOnALeg_IsAReturnLane()
+    {
+        var flow = Wiring();
+        var grid = flow.Nodes.Single(n => n.Id == "grid");
+        grid.Sources.Add(new() { Metric = "current_l1", Direction = "split" });
+        var readings = new Dictionary<string, double>(Readings)
+        {
+            ["grid|current_l1"] = 0, ["grid|current_l1#in"] = 4, ["grid|current#in"] = 9,
+        };
+
+        var g = Build(FlowLegs.CurrentL1, readings, flow);
+
+        Assert.Equal(4, Assert.Single(g.Links, l => l.Target == "grid#in").Value);
+    }
 }
