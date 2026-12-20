@@ -438,9 +438,9 @@ export function addFlowSection(nav: any, sections: any) {
     // A node on both legs reads each leg.
     const legLine = (n: any) => {
       const [a, b] = Array.isArray(n?.legs) ? n.legs : [];
-      return a > 0 && b > 0 ? `L1 ${formatMeasure(a, units)} · L2 ${formatMeasure(b, units)}` : null;
+      return a > 0 && b > 0 ? [`L1 ${formatMeasure(a, units)}`, `L2 ${formatMeasure(b, units)}`] : null;
     };
-    const legReading = (n: any) => legLine(n) ?? formatMeasure(nodeValue(n.id), units);
+    const legReading = (n: any) => legLine(n)?.join(' · ') ?? formatMeasure(nodeValue(n.id), units);
 
     // Column index = longest path from a root (a node with no incoming links).
     const colMemo: any = {};
@@ -890,8 +890,10 @@ export function addFlowSection(nav: any, sections: any) {
         const name = lab.textContent || '';
         const x = lab.getAttribute('x') || '0';
         lab.textContent = '';
-        lab.appendChild(Object.assign(svgEl('tspan', { x, dy: '-0.6em' }), { textContent: name }));
-        lab.appendChild(Object.assign(svgEl('tspan', { x, dy: '1.2em', 'font-weight': '400' }), { textContent: legs }));
+        // One line per leg where the bar is tall enough, else both legs on one line.
+        const lines = p.h >= labelRow * (1 + legs.length) ? legs : [legs.join(' · ')];
+        lab.appendChild(Object.assign(svgEl('tspan', { x, dy: `${-0.6 * lines.length}em` }), { textContent: name }));
+        lines.forEach((line: string) => lab.appendChild(Object.assign(svgEl('tspan', { x, dy: '1.2em', 'font-weight': '400' }), { textContent: line })));
       }
       labGroup.appendChild(lab);
       svg.appendChild(labGroup);
