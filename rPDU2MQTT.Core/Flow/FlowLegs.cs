@@ -18,6 +18,9 @@ public static class FlowLegs
          : string.Equals(metric, CurrentL2, StringComparison.OrdinalIgnoreCase) ? 2
          : null;
 
+    /// <summary>The quantity a metric measures: <c>current</c> for a per-leg current, else the metric itself.</summary>
+    public static string Base(string? metric) => LegOf(metric) is null ? metric ?? "" : Current;
+
     public static int Bit(int leg) => leg == 2 ? L2 : L1;
 
     /// <summary>Bus leg of a slot: rows alternate L1, L2 down the panel, both columns of a row on the same leg.</summary>

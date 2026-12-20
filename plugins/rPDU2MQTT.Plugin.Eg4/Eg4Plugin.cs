@@ -290,7 +290,7 @@ public sealed class Eg4Plugin
         var name = b.Setting("Field")?.Trim();
         if (string.IsNullOrEmpty(name)) return "Set Settings.Field to the value to read.";
         if (Eg4Fields.Find(gridBoss, name) is not { } f) return gridBoss ? $"'{name}' is not a GridBOSS field." : $"'{name}' is not an EG4 inverter field.";
-        if (!string.Equals(f.Metric, b.Source.Metric, StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(f.Metric, FlowLegs.Base(b.Source.Metric), StringComparison.OrdinalIgnoreCase))
             return $"'{f.Name}' is {f.Metric}, not {b.Source.Metric}.";
         if (f.Metric == "energy" && f.Period != FlowMetricKey.IsPeriod(b.Source.Accumulation))
             return f.Period ? $"'{f.Name}' resets each day: set Accumulation to period." : $"'{f.Name}' is a lifetime counter: set Accumulation to lifetime.";
