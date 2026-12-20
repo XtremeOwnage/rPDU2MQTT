@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>rPDU2MQTT.Plugin.Eg4</AssemblyName>
+    <RootNamespace>rPDU2MQTT.Plugin.Eg4</RootNamespace>
+    <AssemblyTitle>EG4 / LuxPower</AssemblyTitle>
+    <Description>Reads EG4 and LuxPower inverters and the GridBOSS over an RS485 gateway or the WiFi dongle.</Description>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\rPDU2MQTT.Core\rPDU2MQTT.Core.csproj" Private="false" ExcludeAssets="runtime" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="rPDU2MQTT.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="wwwroot\*.js;wwwroot\*.css" />
+    <PageSource Include="web\*" />
+  </ItemGroup>
+
+  <Target Name="BuildGuiPages" BeforeTargets="BeforeBuild" Inputs="@(PageSource)" Outputs="wwwroot\eg4-inverter.js">
+    <Exec Command="node --version" ContinueOnError="true" StandardOutputImportance="low" StandardErrorImportance="low">
+      <Output TaskParameter="ExitCode" PropertyName="_NodeExitCode" />
+    </Exec>
+    <Exec Condition="'$(_NodeExitCode)' == '0'" Command="node web/build.mjs" WorkingDirectory="$(MSBuildProjectDirectory)" />
+  </Target>
+
+</Project>

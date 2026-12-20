@@ -17,8 +17,33 @@ namespace rPDU2MQTT.Services;
 [McpServerToolType]
 public sealed class McpTools(
     Config cfg, Core.Integrations.IPduInstances registry, ISnapshotCache snapshots, HealthState health, IHiveMQClient mqtt,
-    IFlowValueSource? live, Core.Status.StatusBoard? status, IMeasurementHistory? history)
+    IFlowValueSource? live, Core.Status.StatusBoard? status, IMeasurementHistory? history,
+    Core.Integrations.IntegrationRegistry? integrations = null)
 {
+    private IEnumerable<(Core.Integrations.IIntegration Integration, Core.Integrations.IntegrationAction Action)> ReadActions()
+        => (integrations?.All ?? []).OfType<Core.Integrations.IIntegrationApi>()
+            .SelectMany(i => i.Actions.Where(a => a.Effect == Core.Integrations.ActionEffect.Read)
+                .Select(a => ((Core.Integrations.IIntegration)i, a)));
+
+    [McpServerTool(Name = "list_integration_reads", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [Description("Read-only actions offered by integrations and plugins (e.g. eg4 'fields', kasa device lists): integration id, action name and description.")]
+    public List<IntegrationReadDto> ListIntegrationReads()
+        => [.. ReadActions().Select(x => new IntegrationReadDto(x.Integration.Id, x.Action.Name, x.Action.Title, x.Action.Description))];
+
+    [McpServerTool(Name = "run_integration_read", ReadOnly = true, Idempotent = true, OpenWorld = true)]
+    [Description("Run one read-only integration action and return its result, e.g. integration 'eg4', action 'fields' for every value each EG4 device reports.")]
+    public async Task<object?> RunIntegrationRead(
+        [Description("Integration id, from list_integration_reads.")] string integration,
+        [Description("Action name, from list_integration_reads.")] string action,
+        [Description("Optional action arguments.")] Dictionary<string, string?>? args = null,
+        CancellationToken ct = default)
+    {
+        var found = ReadActions().FirstOrDefault(x => string.Equals(x.Integration.Id, integration, StringComparison.OrdinalIgnoreCase)
+                                                    && string.Equals(x.Action.Name, action, StringComparison.OrdinalIgnoreCase));
+        if (found.Action is null) return new { ok = false, message = $"No read action '{action}' on '{integration}'." };
+        return await found.Action.Handler(new Core.Integrations.IntegrationActionContext(cfg, args ?? new()), ct);
+    }
+
     [McpServerTool(Name = "list_instances", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("List the configured PDU instances: id, whether it is the primary, host, poll interval and whether outlet actions are enabled.")]
     public List<InstanceDto> ListInstances() =>

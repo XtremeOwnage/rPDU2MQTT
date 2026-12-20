@@ -33,6 +33,7 @@
 		<ProjectReference Include="..\rPDU2MQTT.Web\rPDU2MQTT.Web.csproj" />
 		<!-- Bundled plugins: built with the bridge, not referenced by it. -->
 		<ProjectReference Include="..\plugins\rPDU2MQTT.Plugin.EmonCms\rPDU2MQTT.Plugin.EmonCms.csproj" ReferenceOutputAssembly="false" Private="false" />
+		<ProjectReference Include="..\plugins\rPDU2MQTT.Plugin.Eg4\rPDU2MQTT.Plugin.Eg4.csproj" ReferenceOutputAssembly="false" Private="false" />
 		<ProjectReference Include="..\plugins\rPDU2MQTT.Plugin.IotaWatt\rPDU2MQTT.Plugin.IotaWatt.csproj" ReferenceOutputAssembly="false" Private="false" />
 		<ProjectReference Include="..\plugins\rPDU2MQTT.Plugin.Kasa\rPDU2MQTT.Plugin.Kasa.csproj" ReferenceOutputAssembly="false" Private="false" />
 		<ProjectReference Include="..\plugins\rPDU2MQTT.Plugin.Locations\rPDU2MQTT.Plugin.Locations.csproj" ReferenceOutputAssembly="false" Private="false" />
@@ -60,6 +61,7 @@
 	<!-- Copy each bundled plugin's DLL to bundled-plugins/<name>/ in the build and publish output. -->
 	<ItemGroup>
 		<BundledPlugin Include="..\plugins\rPDU2MQTT.Plugin.EmonCms\rPDU2MQTT.Plugin.EmonCms.csproj" PluginDir="emoncms" />
+		<BundledPlugin Include="..\plugins\rPDU2MQTT.Plugin.Eg4\rPDU2MQTT.Plugin.Eg4.csproj" PluginDir="eg4" DefaultOff="true" />
 		<BundledPlugin Include="..\plugins\rPDU2MQTT.Plugin.IotaWatt\rPDU2MQTT.Plugin.IotaWatt.csproj" PluginDir="iotawatt" />
 		<BundledPlugin Include="..\plugins\rPDU2MQTT.Plugin.Kasa\rPDU2MQTT.Plugin.Kasa.csproj" PluginDir="kasa" DefaultOff="true" />
 		<BundledPlugin Include="..\plugins\rPDU2MQTT.Plugin.Locations\rPDU2MQTT.Plugin.Locations.csproj" PluginDir="locations" />
@@ -68,8 +70,12 @@
 	</ItemGroup>
 	<Target Name="ResolveBundledPlugins">
 		<MSBuild Projects="@(BundledPlugin)" Targets="GetTargetPath" Properties="Configuration=$(Configuration)">
-			<Output TaskParameter="TargetOutputs" ItemName="BundledPluginDll" />
+			<Output TaskParameter="TargetOutputs" ItemName="BundledPluginTarget" />
 		</MSBuild>
+		<ItemGroup>
+			<BundledPluginDll Include="%(BundledPluginTarget.RootDir)%(BundledPluginTarget.Directory)*.dll;%(BundledPluginTarget.RootDir)%(BundledPluginTarget.Directory)*.deps.json" PluginDir="%(BundledPluginTarget.PluginDir)" DefaultOff="%(BundledPluginTarget.DefaultOff)" />
+			<BundledPluginDll Remove="@(BundledPluginDll)" Condition="'%(Filename)%(Extension)' == 'rPDU2MQTT.Abstractions.dll' or '%(Filename)%(Extension)' == 'rPDU2MQTT.Core.dll'" />
+		</ItemGroup>
 	</Target>
 	<Target Name="CopyBundledPlugins" AfterTargets="Build" DependsOnTargets="ResolveBundledPlugins">
 		<Copy SourceFiles="@(BundledPluginDll)" DestinationFolder="$(OutDir)bundled-plugins\%(BundledPluginDll.PluginDir)" SkipUnchangedFiles="true" />

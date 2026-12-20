@@ -6,15 +6,7 @@ using rPDU2MQTT.Startup.ConfigSources;
 
 namespace rPDU2MQTT.Services.Kubernetes;
 
-/// <summary>
-/// Watches the RpduConfig <c>spec</c> for changes and applies them live — the reloaded config is copied
-/// into the shared singleton, the MQTT client is re-pointed and the PDU instances reconciled — so the
-/// API/UI don't restart on every save (#187) and pods stop bouncing through Completed (#192).
-/// <para>
-/// The only remaining restart is a change to a listening socket (GUI/API/health/metrics ports) or GUI
-/// auth, which are bound once when the host is built.
-/// </para>
-/// </summary>
+/// <summary>Applies RpduConfig spec changes live; restarts only for listening ports or GUI auth.</summary>
 public sealed class KubernetesConfigWatcher : IHostedService, IDisposable
 {
     private readonly KubernetesConfigSource source;
@@ -27,9 +19,12 @@ public sealed class KubernetesConfigWatcher : IHostedService, IDisposable
     private readonly CancellationTokenSource stoppingCts = new();
     private Task loop = Task.CompletedTask;
     private string? baselineSpec;
+    private readonly Core.Integrations.IntegrationRegistry? integrations;
 
-    public KubernetesConfigWatcher(KubernetesConfigSource source, IHostApplicationLifetime lifetime, Config config, Core.Integrations.IPduInstances instances, MqttReconfigurator mqtt, HostRole roles)
+    public KubernetesConfigWatcher(KubernetesConfigSource source, IHostApplicationLifetime lifetime, Config config, Core.Integrations.IPduInstances instances, MqttReconfigurator mqtt, HostRole roles,
+                                   Core.Integrations.IntegrationRegistry? integrations = null)
     {
+        this.integrations = integrations;
         this.source = source;
         this.lifetime = lifetime;
         this.config = config;
@@ -59,7 +54,7 @@ public sealed class KubernetesConfigWatcher : IHostedService, IDisposable
                 if (RequiresRestart(config, reloaded))
                 {
                     Log.Information("RpduConfig spec changed in a way that needs a restart (connection/ports/auth); restarting to apply it.");
-                    rPDU2MQTT.Core.SelfRestart.Mark("config change requiring a restart");   // #192
+                    rPDU2MQTT.Core.SelfRestart.Mark("config change requiring a restart");
                     lifetime.StopApplication();
                     return;
                 }
@@ -85,22 +80,17 @@ public sealed class KubernetesConfigWatcher : IHostedService, IDisposable
         config.Pdus = reloaded.Pdus;
         config.MQTT = reloaded.MQTT;
         config.Operator = reloaded.Operator;
+        var livePlugins = (integrations?.All ?? []).Where(i => i is Core.Integrations.ILivePluginSettings).Select(i => i.Id).ToList();
+        if (livePlugins.Count > 0)
+            config.Plugins = Gui.ConfigApply.WithPluginSections(config.Plugins, reloaded.Plugins, livePlugins);
 
-        // Re-point the broker connection in place rather than exiting to be restarted (#192).
         await mqtt.ApplyAsync(stoppingCts.Token);
 
-        // The poller lives on the worker; reconcile there so added/removed/retuned PDUs take effect live.
-        // This also covers a changed Connection on an existing instance — the factory rebuilds it.
         if (roles.HasFlag(HostRole.Worker))
             await instances.ReconcileAsync();
     }
 
-    /// <summary>
-    /// True when a setting that can only be applied at startup changed. All that remains is the listening
-    /// sockets (GUI/API/health/metrics ports) and GUI auth, which are bound once when the host is built.
-    /// Everything else is applied live (#192): the MQTT client is re-pointed, and every PDU instance —
-    /// including the primary, which is re-pointed in place because DI pins its identity — is reconciled.
-    /// </summary>
+    /// <summary>True when a setting bound at startup changed (listening ports, GUI auth).</summary>
     public static bool RequiresRestart(Config live, Config reloaded)
         => Critical(live) != Critical(reloaded);
 

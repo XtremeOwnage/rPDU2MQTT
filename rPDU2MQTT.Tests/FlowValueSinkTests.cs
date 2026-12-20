@@ -4,14 +4,6 @@ using Xunit;
 
 namespace rPDU2MQTT.Tests;
 
-/// <summary>
-/// The ordering rule for measurement snapshots.
-///
-/// <para>
-/// The rule and the assertions are the ones this has always had — it is the rule
-/// that matters, not where it runs — so they were retargeted rather than deleted.
-/// </para>
-/// </summary>
 public class FlowValueSinkTests
 {
     private static MeasurementSnapshot Snapshot(string source, DateTimeOffset at, long version, double value)
@@ -25,7 +17,6 @@ public class FlowValueSinkTests
         var t = DateTimeOffset.UtcNow;
 
         await sink.EmitAsync(Snapshot("s", t, 5, 500));
-        // Out of order within one source: a lower version created earlier is not news.
         await sink.EmitAsync(Snapshot("s", t.AddSeconds(-1), 3, 999));
 
         Assert.True(cache.TryGetValue("n", Metric.RealPower.CanonicalName(), out var v));
@@ -35,9 +26,6 @@ public class FlowValueSinkTests
     [Fact]
     public async Task ASourceThatRestartedIsNotLockedOut()
     {
-        // A source process restarts: its version counter drops back to a low number while wall-clock time
-        // has moved on. Rejecting that is the bug that silently froze MQTT after a rollout while the
-        // roll-up kept serving the last value — so a snapshot is stale only when it is behind on BOTH.
         var cache = new FlowValueCache();
         var sink = new FlowValueSink(cache);
         var t = DateTimeOffset.UtcNow;
@@ -52,7 +40,6 @@ public class FlowValueSinkTests
     [Fact]
     public async Task SourcesAreOrderedIndependently()
     {
-        // One source's version numbers say nothing about another's; they are separate counters.
         var cache = new FlowValueCache();
         var sink = new FlowValueSink(cache);
         var t = DateTimeOffset.UtcNow;
@@ -62,5 +49,23 @@ public class FlowValueSinkTests
 
         Assert.True(cache.TryGetValue("n", Metric.RealPower.CanonicalName(), out var v));
         Assert.Equal(250, v);
+    }
+
+    [Fact]
+    public async Task ReleaseDropsOnlyTheSourcesUnboundValues()
+    {
+        var cache = new FlowValueCache();
+        var sink = new FlowValueSink(cache);
+        var t = DateTimeOffset.UtcNow;
+        await sink.EmitAsync(new MeasurementSnapshot("mqtt", t, 1,
+            [new MeasurementReading("a", Metric.RealPower, 1, 900), new MeasurementReading("b", Metric.RealPower, 2, 900)]));
+        await sink.EmitAsync(new MeasurementSnapshot("modbus", t, 1, [new MeasurementReading("c", Metric.RealPower, 3, 900)]));
+
+        sink.Release("mqtt", (node, _) => node == "b");
+
+        var p = Metric.RealPower.CanonicalName();
+        Assert.False(cache.TryGetValue("a", p, out _));
+        Assert.True(cache.TryGetValue("b", p, out _));
+        Assert.True(cache.TryGetValue("c", p, out _));
     }
 }
