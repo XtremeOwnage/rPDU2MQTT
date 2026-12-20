@@ -89,7 +89,7 @@ Input registers, function 0x04, read in blocks that do not cross a 40-register b
 
 ## GridBOSS fields
 
-Power is signed: grid `+` import, `−` export. Each field also has `_l1` and `_l2` per leg.
+Power is signed: grid `+` import, `−` export. Voltage, current and power fields also have `_l1` and `_l2`; energy fields are whole-device totals.
 
 | Field | Metric | Register |
 | --- | --- | --- |
