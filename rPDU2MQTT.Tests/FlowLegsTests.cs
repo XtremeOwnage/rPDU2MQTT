@@ -206,4 +206,18 @@ public class FlowLegsTests
 
         Assert.NotNull(Node(g, "main").Throughput);
     }
+
+    [Fact]
+    public void Grid_SendingMoreThanItReads_IsFlagged()
+    {
+        var readings = new Dictionary<string, double>(Readings) { ["grid|current_l1"] = 10, ["grid|current_l2"] = 29 };
+        var flow = Wiring();
+        flow.Nodes.Single(n => n.Id == "grid").Sources.AddRange([new() { Metric = "current_l1" }, new() { Metric = "current_l2" }]);
+        flow.Nodes.Add(new() { Id = "grid_untracked", Mode = "untracked" });
+        flow.Links.Add(new() { From = "grid", To = "grid_untracked" });
+
+        var g = Build(FlowLegs.CurrentL1, readings, flow);
+
+        Assert.Equal(25, Node(g, "grid").Throughput);
+    }
 }

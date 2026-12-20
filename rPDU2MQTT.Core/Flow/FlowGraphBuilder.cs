@@ -724,7 +724,9 @@ public static class FlowGraphBuilder
         {
             if (!leaf.TryGetValue(id, out var reading) || Converts(id)) return null;
             var (inflow, outflow, anyIn, anyOut) = Sides(id);
-            if (!anyIn || !anyOut) return null;
+            // A source with no feeders is judged by what it sends out alone.
+            var root = !incoming.ContainsKey(id);
+            if (!anyOut || (!anyIn && !root)) return null;
             var throughput = Math.Max(inflow, outflow);
             var over = throughput - reading;
             return over > 1 && over > reading * 0.02 ? throughput : null;
