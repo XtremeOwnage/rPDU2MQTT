@@ -93,4 +93,8 @@ public sealed record FlowGraph(
     /// <summary>The nodes valued as their parent's untracked slice, made by hand or asked for by the parent.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlySet<string> Untracked { get; init; } = new HashSet<string>();
+
+    /// <summary>In a per-leg current graph, the DC nodes (PV, batteries and what feeds them).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlySet<string> Dc { get; init; } = new HashSet<string>();
 }

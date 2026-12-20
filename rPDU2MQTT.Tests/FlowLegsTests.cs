@@ -128,7 +128,8 @@ public class FlowLegsTests
         flow.Nodes.Single(n => n.Id == "solar").Sources.Clear();
         flow.Nodes.Add(new() { Id = "gen" });
         flow.Links.Add(new() { From = "gen", To = "inv" });
-        flow.Nodes.Single(n => n.Id == "main").Sources.Add(new() { Metric = "current" });
+        flow.Panels.Clear();
+        flow.Nodes.Single(n => n.Id == "main").Sources = [new() { Metric = "current" }];
         var readings = new Dictionary<string, double>(Readings) { ["main|current"] = 54 };
         readings.Remove("solar|current");
 
@@ -177,5 +178,30 @@ public class FlowLegsTests
         var g = Build(FlowLegs.CurrentL1, readings, flow);
 
         Assert.Equal(4, Assert.Single(g.Links, l => l.Target == "grid#in").Value);
+    }
+
+    [Fact]
+    public void Current_ShowsEachNodeAtItsLargerLeg()
+    {
+        var g = Build("current");
+
+        Assert.Equal("current", g.Metric);
+        Assert.Equal(29, Node(g, "main").Value);
+        Assert.Equal(22, Node(g, "breaker:p:1,3").Value);
+        Assert.Equal(5, Node(g, "ch5").Value);
+        Assert.Equal(7, Node(g, "ch3").Value);
+        Assert.Equal(12, Node(g, "solar").Value);
+        Assert.Equal(29, Assert.Single(g.Links, l => l.Source == "inv" && l.Target == "main").Value);
+        Assert.All(g.Nodes, n => Assert.Null(n.Imbalance));
+    }
+
+    [Fact]
+    public void Current_FlagsANodeContradictedOnEitherLeg()
+    {
+        var readings = new Dictionary<string, double>(Readings) { ["main|current_l2"] = 20 };
+
+        var g = Build("current", readings);
+
+        Assert.NotNull(Node(g, "main").Throughput);
     }
 }

@@ -53,6 +53,74 @@ public static class FlowGraphBuilder
     /// reading for the metric being built wins over the node's static <c>Value</c>.
     /// </param>
     public static FlowGraph Build(PduData data, EnergyFlowConfig? flow, string metric = DefaultMetric, IFlowValueSource? live = null)
+        => string.Equals(metric, FlowLegs.Current, StringComparison.OrdinalIgnoreCase) && FlowLegs.Aware(flow)
+            ? ByLargerLeg(data, flow!, live)
+            : BuildOne(data, flow, metric, live);
+
+    /// <summary>Current per leg, each node and link shown at its larger leg; DC nodes keep their own current.</summary>
+    private static FlowGraph ByLargerLeg(PduData data, EnergyFlowConfig flow, IFlowValueSource? live)
+    {
+        var plain = BuildOne(data, flow, FlowLegs.Current, live);
+        var l1 = BuildOne(data, flow, FlowLegs.CurrentL1, live);
+        var l2 = BuildOne(data, flow, FlowLegs.CurrentL2, live);
+        var dc = l1.Dc;
+        var cmp = StringComparer.OrdinalIgnoreCase;
+
+        static double? Larger(double? a, double? b) => a is null ? b : b is null ? a : Math.Max(a.Value, b.Value);
+        var a = l1.Nodes.ToDictionary(n => n.Id, cmp);
+        var b = l2.Nodes.ToDictionary(n => n.Id, cmp);
+        var p = plain.Nodes.ToDictionary(n => n.Id, cmp);
+        var nodes = new List<FlowNode>();
+        foreach (var id in a.Keys.Union(b.Keys, cmp))
+        {
+            if (dc.Contains(id) && p.TryGetValue(id, out var own)) { nodes.Add(own); continue; }
+            a.TryGetValue(id, out var x);
+            b.TryGetValue(id, out var y);
+            var pick = x is null ? y! : y is null ? x
+                : x.Value is null ? x : y.Value is null ? y : y.Value > x.Value ? y : x;
+            nodes.Add(pick with
+            {
+                Value = x?.Value is null || y?.Value is null ? (x is null || y is null ? pick.Value : null) : pick.Value,
+                Imbalance = Larger(x?.Imbalance, y?.Imbalance),
+                Throughput = Larger(x?.Throughput, y?.Throughput),
+                Unreported = (x?.Unreported ?? false) || (y?.Unreported ?? false),
+                Partial = (x?.Partial ?? false) || (y?.Partial ?? false),
+            });
+        }
+        foreach (var n in plain.Nodes)
+            if (dc.Contains(n.Id) && !nodes.Any(m => cmp.Equals(m.Id, n.Id))) nodes.Add(n);
+
+        List<FlowLink> Merge(IReadOnlyList<FlowLink> one, IReadOnlyList<FlowLink> two, IReadOnlyList<FlowLink> own)
+        {
+            static string Key(FlowLink l) => l.Source + "␟" + l.Target;
+            var first = one.GroupBy(Key, cmp).ToDictionary(g => g.Key, g => g.First(), cmp);
+            var second = two.GroupBy(Key, cmp).ToDictionary(g => g.Key, g => g.First(), cmp);
+            var result = new List<FlowLink>();
+            foreach (var key in first.Keys.Union(second.Keys, cmp))
+            {
+                first.TryGetValue(key, out var x);
+                second.TryGetValue(key, out var y);
+                var link = x ?? y!;
+                if (dc.Contains(link.Source) && dc.Contains(link.Target)) continue;
+                result.Add(link with
+                {
+                    Value = Math.Max(x?.Value ?? 0, y?.Value ?? 0),
+                    Known = (x?.Known ?? true) && (y?.Known ?? true),
+                    Unaccounted = (x?.Unaccounted ?? false) || (y?.Unaccounted ?? false),
+                });
+            }
+            result.AddRange(own.Where(l => dc.Contains(l.Source) && dc.Contains(l.Target)));
+            return result;
+        }
+
+        return new FlowGraph([.. nodes.OrderBy(n => n.Id, cmp)], Merge(l1.Links, l2.Links, plain.Links), FlowLegs.Current, plain.Units)
+        {
+            Edges = Merge(l1.Edges, l2.Edges, plain.Edges),
+            Untracked = new HashSet<string>(l1.Untracked.Concat(l2.Untracked), cmp),
+        };
+    }
+
+    private static FlowGraph BuildOne(PduData data, EnergyFlowConfig? flow, string metric, IFlowValueSource? live)
     {
         flow ??= new EnergyFlowConfig();
         // A per-leg view reads current and keeps what is on that leg.
@@ -265,9 +333,9 @@ public static class FlowGraphBuilder
             if (AddEdgeSafe(n.Id, uid)) untrackedIds.Add(uid);
         }
 
-        var (legMissing, offLeg) = viewLeg is { } onLeg
+        var (legMissing, offLeg, dcNodes) = viewLeg is { } onLeg
             ? KeepLeg(onLeg, flow, view, live, label, kind, leaf, outgoing, breakers, breakerUnknown)
-            : (new HashSet<string>(StringComparer.OrdinalIgnoreCase), new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+            : (new HashSet<string>(StringComparer.OrdinalIgnoreCase), new HashSet<string>(StringComparer.OrdinalIgnoreCase), new HashSet<string>(StringComparer.OrdinalIgnoreCase));
 
         // Which feeders point into each node.
         var incoming = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
@@ -698,7 +766,7 @@ public static class FlowGraphBuilder
             .OrderBy(n => n.Id, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        return new FlowGraph(nodes, links, view, units) { Edges = edges, Untracked = untrackedIds };
+        return new FlowGraph(nodes, links, view, units) { Edges = edges, Untracked = untrackedIds, Dc = dcNodes };
 
         static string BaseOf(string id) => id.EndsWith(FlowMetricKey.InSuffix, StringComparison.Ordinal) ? id[..^FlowMetricKey.InSuffix.Length] : id;
         string KindOf(string id) => kind.TryGetValue(BaseOf(id), out var bk) ? bk : kind.TryGetValue(id, out var k2) ? k2 : "node";
@@ -708,7 +776,7 @@ public static class FlowGraphBuilder
     /// Narrows current readings to one leg: a node's own reading for that leg, its breaker pole's, or its current
     /// when it sits on that leg, else 0. Returns the nodes bound for this leg with no reading, and the nodes off it.
     /// </summary>
-    private static (HashSet<string> Missing, HashSet<string> Off) KeepLeg(
+    private static (HashSet<string> Missing, HashSet<string> Off, HashSet<string> Dc) KeepLeg(
         int leg, EnergyFlowConfig flow, string legMetric, IFlowValueSource? live,
         Dictionary<string, string> label, Dictionary<string, string> kind, Dictionary<string, double> leaf,
         Dictionary<string, List<string>> outgoing, IReadOnlyList<BreakerNode> breakers, HashSet<string> breakerUnknown)
@@ -796,7 +864,7 @@ public static class FlowGraphBuilder
                 breakerUnknown.Add(b.Id);
             }
         }
-        return (missing, off);
+        return (missing, off, dc);
     }
 
     /// <summary>The device's whole-unit reading for <paramref name="metric"/>: its root entity, as laid out by the PDU.</summary>

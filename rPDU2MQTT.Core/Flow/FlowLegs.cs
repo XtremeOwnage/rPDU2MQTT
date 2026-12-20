@@ -47,6 +47,10 @@ public static class FlowLegs
         return amps;
     }
 
+    /// <summary>Whether the config says anything about legs: a panel with breakers, or a per-leg source.</summary>
+    public static bool Aware(EnergyFlowConfig? flow)
+        => flow is not null && (flow.Panels.Any(p => p.Breakers.Count > 0) || flow.Nodes.Any(n => BoundMask(n) != None));
+
     /// <summary>The legs a node's own sources measure.</summary>
     public static int BoundMask(EnergyFlowNode node)
     {

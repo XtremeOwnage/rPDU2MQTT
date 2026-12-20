@@ -64,7 +64,7 @@ export function addFlowSection(nav: any, sections: any) {
   // Which measurement the flow is drawn by — link widths follow it.
   const metricSel = el('select', { title: 'Draw the flow by this measurement.' }) as HTMLSelectElement;
   [['realpower', 'Power (W)'], ['energy_d', 'Energy (kWh)'],
-   ['apparentpower', 'Apparent (VA)'], ['current_l1', 'Current L1 (A)'], ['current_l2', 'Current L2 (A)']]
+   ['apparentpower', 'Apparent (VA)'], ['current', 'Current (A)']]
     .forEach(([v, t]) => metricSel.appendChild(el('option', { value: v, text: t })));
   const syncCostOptions = () => {
     const was = metricSel.value;
