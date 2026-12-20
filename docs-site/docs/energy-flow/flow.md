@@ -45,6 +45,12 @@ Mouse:
 
 - **Energy (kWh)** is today's energy (`energy_d`). See [Totals and counters](totals.md).
 - **Cost ($)** uses `Gui.EnergyPrice`.
+- **Current (A)** is worked out per leg of a split-phase service. A node on both legs is labelled with each leg's amps, and ribbons are sized by both legs together. A node is marked ⚠ when either leg does not add up.
+    - A node bound to `current_l1` / `current_l2` uses those readings.
+    - A breaker's leg comes from its slot. Rows alternate L1, L2 from the top of the panel, and both columns of a row are on the same leg. A double-pole breaker is on both legs, at each pole's clamp reading.
+    - Other nodes take the legs of what feeds them. A node with no feeder is on both legs.
+    - PV and batteries are DC and show their own current. Inverters are not marked ⚠ in amps.
+    - `/api/flow?metric=current_l1` and `current_l2` return one leg.
 - Nodes marked **⚠** have more leaving than arriving. A banner lists sources being withheld and why.
 - **Last 7 days…** opens **History…** on the last 7 days.
 - **History…** charts the last hour, 6 hours, 24 hours, 7 days or 30 days, with what the node feeds broken out.

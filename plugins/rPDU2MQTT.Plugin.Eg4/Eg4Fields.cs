@@ -170,7 +170,12 @@ public static class Eg4GridBossFields
         Legs("ups_voltage", "Backup (UPS) voltage", "voltage", "V", 6, 7, Tenths, false);
         Legs("gen_voltage", "Generator voltage", "voltage", "V", 8, 9, Tenths, false);
 
-        Legs("grid_current", "Grid current", "current", "A", 10, 11, Tenths, false);
+        for (var leg = 0; leg < 2; leg++)
+        {
+            int amps = 10 + leg, watts = 26 + leg;
+            list.Add(new($"grid_current_l{leg + 1}", $"Grid current L{leg + 1} (+ import, − export)", "current", "A", [amps, watts],
+                r => Math.Abs(Tenths(r(amps))) * (Signed(r(watts)) < 0 ? -1 : 1)));
+        }
         Legs("load_current", "Load current", "current", "A", 12, 13, Tenths, false);
         Legs("gen_current", "Generator current", "current", "A", 14, 15, Tenths, false);
         Legs("ups_current", "Backup (UPS) current", "current", "A", 16, 17, Tenths, false);

@@ -54,6 +54,10 @@ public sealed record FlowNode(
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool Partial { get; init; }
 
+    /// <summary>In the current view, the node's L1 and L2 amps. Null outside it.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public double?[]? Legs { get; init; }
+
     /// <summary>A node the builder invented: a return lane (<c>…#in</c>) or unmetered remainder (<c>…#unmeasured</c>).</summary>
     public bool Synthetic => Id.Contains('#');
 
@@ -93,4 +97,8 @@ public sealed record FlowGraph(
     /// <summary>The nodes valued as their parent's untracked slice, made by hand or asked for by the parent.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlySet<string> Untracked { get; init; } = new HashSet<string>();
+
+    /// <summary>In a per-leg current graph, the DC nodes (PV, batteries and what feeds them).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlySet<string> Dc { get; init; } = new HashSet<string>();
 }

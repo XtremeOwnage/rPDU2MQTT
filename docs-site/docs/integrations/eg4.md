@@ -89,12 +89,12 @@ Input registers, function 0x04, read in blocks that do not cross a 40-register b
 
 ## GridBOSS fields
 
-Power is signed: grid `+` import, `−` export. Voltage, current and power fields also have `_l1` and `_l2`; energy fields are whole-device totals.
+Grid power and grid current are signed: `+` import, `−` export. Voltage, current and power fields also have `_l1` and `_l2`; energy fields are whole-device totals.
 
 | Field | Metric | Register |
 | --- | --- | --- |
 | `grid_voltage`, `ups_voltage`, `gen_voltage` | voltage | 1, 2, 3 (legs 4–9) |
-| `grid_current_l1`, `load_current_l1`, `gen_current_l1`, `ups_current_l1` (and `_l2`) | current | 10–17 |
+| `grid_current_l1`, `load_current_l1`, `gen_current_l1`, `ups_current_l1` (and `_l2`) | current | 10–17 (grid sign from 26–27) |
 | `smart_port1_current_l1` … `smart_port4_current_l2` | current | 18–25 |
 | `grid_power`, `load_power`, `gen_power`, `ups_power` | realpower | 26–33 |
 | `smart_port1_power` … `smart_port4_power` | realpower | 34–41 |

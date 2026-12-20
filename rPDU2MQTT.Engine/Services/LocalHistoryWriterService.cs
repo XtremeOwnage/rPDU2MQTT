@@ -70,7 +70,7 @@ public sealed class LocalHistoryWriterService(Config cfg, IFlowValueSource live,
             {
                 if (live.TryGetValue(node.Id, metric, out var value)) Add(node.Id, metric, value);
                 // The unmetered remainder is arithmetic about the hierarchy, and is not stored, as it is not exported.
-                else if (node.Value is { } computed && FlowExport.ToMetricsStore(node)) Add(node.Id, metric, computed);
+                else if (node.Value is { } computed && FlowExport.ToMetricsStore(node) && FlowLegs.LegOf(metric) is null) Add(node.Id, metric, computed);
 
                 // The return lane of a bidirectional node.
                 if (live.TryGetValue(node.Id, metric + FlowMetricKey.InSuffix, out var back)) Add(node.Id + FlowMetricKey.InSuffix, metric, back);

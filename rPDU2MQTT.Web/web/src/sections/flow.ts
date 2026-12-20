@@ -328,6 +328,8 @@ export function addFlowSection(nav: any, sections: any) {
     [zoom, ...treeZooms].forEach(z => { try { if (typeof z === 'function') z(); } catch { /* already gone */ } });
     treeZooms = [];
     const paneW = Math.round(Number((sec as any).clientWidth) || Number((wrap as any).clientWidth) || 0);
+    const paneTop = Number((wrap as any).getBoundingClientRect?.()?.top) || 0;
+    const paneH = Math.round((Number((globalThis as any).innerHeight) || 0) - Math.max(0, paneTop) - 80);
     wrap.innerHTML = '';
     ensureGroupState();
     const whole = graph;
@@ -433,6 +435,13 @@ export function addFlowSection(nav: any, sections: any) {
     nodes.forEach((n: any) => { byId[n.id] = n; });
     const known = (id: string) => byId[id] && byId[id].value != null;
     const nodeValue = (id: string) => known(id) ? byId[id].value : 0;
+    // A node whose legs differ reads each leg.
+    const legLine = (n: any) => {
+      const [a, b] = Array.isArray(n?.legs) ? n.legs : [];
+      const [x, y] = [formatMeasure(a, units), formatMeasure(b, units)];
+      return a > 0 && b > 0 && x !== y ? [`L1 ${x}`, `L2 ${y}`] : null;
+    };
+    const legReading = (n: any) => legLine(n)?.join(' · ') ?? formatMeasure(nodeValue(n.id), units);
 
     // Column index = longest path from a root (a node with no incoming links).
     const colMemo: any = {};
@@ -469,7 +478,7 @@ export function addFlowSection(nav: any, sections: any) {
       .map((d: any) => 1 + levels(d, new Set([...seen, d.Id]))));
     const outlines = flowGroups().filter(outlined);
     const outlineTop = outlines.length ? 14 + 13 * Math.max(...outlines.map((g: any) => levels(g, new Set([g.Id])))) : 0;
-    const padTop = 22 + outlineTop, nodeW = 12, usableH = 520;
+    const padTop = 22 + outlineTop, nodeW = 12, usableH = Math.max(520, Math.min(paneH || 0, 2400));
     const leftPad = 16, rightGutter = 232;
     const throughput = (id: string) => {
       let inSum = 0, outSum = 0;
@@ -500,7 +509,7 @@ export function addFlowSection(nav: any, sections: any) {
       let y = padTop;
       cn.forEach((n: any) => {
         const h = known(n.id) ? Math.max(2, throughput(n.id) * pxPerUnit) : 3;
-        const rowH = Math.max(h, labelRow);
+        const rowH = Math.max(h, legLine(n) ? labelRow * 2 : labelRow);
         pos[n.id] = { x: colX(c), y: y + (rowH - h) / 2, h, outOff: 0, inOff: 0 };
         y += rowH + gap;
       });
@@ -841,7 +850,7 @@ export function addFlowSection(nav: any, sections: any) {
       };
       const inferredNode = n.derivation === 'inferred';
       lab.textContent = unknownNode ? `${n.label} · no data`
-        : `${n.label} · ${formatMeasure(nodeValue(n.id), units)}${inferredNode ? ' · inferred' : ''}`;
+        : `${n.label}${legLine(n) ? '' : ' · ' + legReading(n)}${inferredNode ? ' · inferred' : ''}`;
       if (unknownNode) {
         lab.setAttribute('fill', 'var(--muted)');
         lab.setAttribute('font-style', 'italic');
@@ -877,6 +886,16 @@ export function addFlowSection(nav: any, sections: any) {
               ? ' On lifetime energy this is expected: these counters started at different times and cannot be compared. Switch to "Energy", where every figure covers the same window.'
               : ' Check that the feeders into this node are all wired and reporting.'));
       }
+      const legs = unknownNode ? null : legLine(n);
+      if (legs) {
+        const name = lab.textContent || '';
+        const x = lab.getAttribute('x') || '0';
+        lab.textContent = '';
+        // One line per leg where the bar is tall enough, else both legs on one line.
+        const lines = p.h >= labelRow * (1 + legs.length) ? legs : [legs.join(' · ')];
+        lab.appendChild(Object.assign(svgEl('tspan', { x, dy: `${-0.6 * lines.length}em` }), { textContent: name }));
+        lines.forEach((line: string) => lab.appendChild(Object.assign(svgEl('tspan', { x, dy: '1.2em', 'font-weight': '400' }), { textContent: line })));
+      }
       labGroup.appendChild(lab);
       svg.appendChild(labGroup);
 
@@ -886,7 +905,7 @@ export function addFlowSection(nav: any, sections: any) {
         rows.push(el('div', { class: 'nh-sub', text: `${n.kind || 'node'} · ${n.id}` }));
         if (n.description) rows.push(el('div', { class: 'nh-description', text: n.description }));
         rows.push(el('div', { class: 'nh-value' + (unknownNode ? ' nh-unknown' : '') },
-          unknownNode ? 'no data' : formatMeasure(nodeValue(n.id), units),
+          unknownNode ? 'no data' : legReading(n),
           el('span', { class: 'nh-metric', text: ' ' + metricLabel(metricSel.value).toLowerCase() })));
         if (!unknownNode && n.derivation && n.derivation !== 'measured')
           rows.push(el('div', { class: n.derivation === 'inferred' ? 'nh-warn' : 'desc', style: { margin: '2px 0 0' } },

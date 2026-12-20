@@ -333,4 +333,19 @@ public class Eg4PluginTests
 
         Assert.Equal(HealthLevel.Good, plugin.Status(cfg).Level);
     }
+
+    [Fact]
+    public void CurrentField_BindsToAPerLegMetric()
+    {
+        Assert.Null(Eg4Plugin.Check(new SourceBinding("n", "current_l1", Bind("smart_port1_current_l2", "current_l1")), gridBoss: true));
+        Assert.NotNull(Eg4Plugin.Check(new SourceBinding("n", "current_l1", Bind("smart_port1_power", "current_l1")), gridBoss: true));
+    }
+
+    [Fact]
+    public void GridLegCurrent_TakesItsLegsPowerSign()
+    {
+        var regs = new Dictionary<int, int> { [10] = 52, [11] = 40, [26] = unchecked((ushort)-1200), [27] = 900 };
+        Assert.Equal(-5.2, Eg4GridBossFields.Find("grid_current_l1")!.Read(x => regs[x]), 3);
+        Assert.Equal(4.0, Eg4GridBossFields.Find("grid_current_l2")!.Read(x => regs[x]), 3);
+    }
 }

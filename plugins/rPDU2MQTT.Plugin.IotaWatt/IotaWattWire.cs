@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using rPDU2MQTT.Core.Flow;
 
 namespace rPDU2MQTT.Plugin.IotaWatt;
 
@@ -28,7 +29,7 @@ public static class IotaWattWire
     /// </summary>
     public static (string? Modifier, string Unit, string? Why) ModifierFor(IotaWattSeries series, string metric)
     {
-        var m = (metric ?? "").ToLowerInvariant();
+        var m = FlowLegs.Base(metric).ToLowerInvariant();
         if (series.IsVoltage)
             return m switch
             {

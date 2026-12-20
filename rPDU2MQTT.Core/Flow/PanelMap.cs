@@ -75,28 +75,19 @@ public sealed class PanelMap
     public BreakerChain? ByClamp(string label) =>
         chains.FirstOrDefault(c => c.Legs.Any(l => Same(l.Clamp?.Label, label)));
 
-    /// <summary>
-    /// Metrics that do not add up across a breaker's legs. The two poles of a 240 V circuit carry the same
-    /// current at the same voltage, so the breaker's figure is the larger leg's, never their sum — adding
-    /// them would report a 20 A circuit as 40 A and light every warning on the panel.
-    /// </summary>
+    /// <summary>Current and voltage take a breaker's larger leg, not the sum.</summary>
     private static bool AddsUp(string metric) =>
         !string.Equals(metric, "current", StringComparison.OrdinalIgnoreCase)
         && !string.Equals(metric, "voltage", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>
-    /// A breaker's power: the sum of its legs, or null when any leg has no clamp, no channel or no reading.
-    /// Half of a double-pole breaker is not the breaker's power, and a reversed clamp is flipped rather than
-    /// believed as a negative load. Current and voltage take the larger leg instead of the sum.
-    /// </summary>
+    /// <summary>A breaker's reading across its legs; null when any leg has no clamp, channel or reading. Reversed clamps flip power.</summary>
     public static double? Power(BreakerChain chain, IFlowValueSource? live, string metric = FlowGraphBuilder.DefaultMetric)
         => Power(chain, live, metric, out _);
 
     /// <summary>As <see cref="Power(BreakerChain, IFlowValueSource?, string)"/>, and why it is unknown when it is.</summary>
     public static double? Power(BreakerChain chain, IFlowValueSource? live, string metric, out PowerGap gap)
     {
-        // One clamp can be measuring the whole circuit — a single CT on a 240 V breaker — in which case the
-        // other leg is not expected and its absence is not a gap.
+        // A clamp marked Whole measures the whole circuit.
         var legs = chain.Legs.Any(l => l.Clamp?.Whole == true)
             ? chain.Legs.Where(l => l.Clamp?.Whole == true).ToList()
             : chain.Legs;
@@ -108,10 +99,23 @@ public sealed class PanelMap
             if (leg.Clamp is null) { gap = PowerGap.NoClamp; return null; }
             if (leg.Channel is null) { gap = PowerGap.NoChannel; return null; }
             if (live is null || !live.TryGetValue(leg.Channel, metric, out var value)) { gap = PowerGap.NoReading; return null; }
-            var reading = leg.Clamp.Reversed ? -value : value;
+            var reading = !adds ? Math.Abs(value) : leg.Clamp.Reversed ? -value : value;
             total = adds ? total + reading : Math.Max(total, reading);
         }
         gap = PowerGap.None;
         return total;
+    }
+
+    /// <summary>A breaker's current on one bus leg: its pole on that leg, 0 when none is, null when that pole has no reading.</summary>
+    public static double? LegCurrent(BreakerChain chain, IFlowValueSource? live, int busLeg, out PowerGap gap)
+    {
+        gap = PowerGap.None;
+        if ((FlowLegs.MaskOf(chain.Breaker) & FlowLegs.Bit(busLeg)) == 0) return 0;
+        var whole = chain.Legs.FirstOrDefault(l => l.Clamp?.Whole == true);
+        var pole = whole ?? chain.Legs.FirstOrDefault(l => FlowLegs.BusLeg(FlowLegs.PoleSlot(chain.Breaker, l.Leg)) == busLeg);
+        if (pole?.Clamp is null) { gap = PowerGap.NoClamp; return null; }
+        if (pole.Channel is null) { gap = PowerGap.NoChannel; return null; }
+        if (live is null || !live.TryGetValue(pole.Channel, FlowLegs.Current, out var value)) { gap = PowerGap.NoReading; return null; }
+        return Math.Abs(value);
     }
 }
