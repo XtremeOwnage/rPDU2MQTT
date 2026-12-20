@@ -145,4 +145,21 @@ public class FlowLegsTests
 
         Assert.Equal(29, Node(g, "main").Value);
     }
+
+    [Fact]
+    public void UnmeteredPv_StillLeavesTheGridLinkKnown()
+    {
+        var flow = Wiring();
+        flow.Nodes.Single(n => n.Id == "solar").Sources.Clear();
+        flow.Nodes.Add(new() { Id = "grid_untracked", Mode = "untracked" });
+        flow.Links.Add(new() { From = "grid", To = "grid_untracked" });
+        var readings = new Dictionary<string, double>(Readings);
+        readings.Remove("solar|current");
+
+        var g = Build(FlowLegs.CurrentL1, readings, flow);
+
+        var edge = Assert.Single(g.Edges!, e => e.Source == "grid" && e.Target == "inv");
+        Assert.True(edge.Known);
+        Assert.Equal(0, Node(g, "solar").Value);
+    }
 }

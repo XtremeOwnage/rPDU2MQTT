@@ -769,7 +769,7 @@ public static class FlowGraphBuilder
             }
             else if (!onLeg)
             {
-                if (leaf.ContainsKey(id) || breakerIds.Contains(id)) leaf[id] = 0;
+                leaf[id] = 0;
                 breakerUnknown.Remove(id);
             }
         }
