@@ -435,10 +435,11 @@ export function addFlowSection(nav: any, sections: any) {
     nodes.forEach((n: any) => { byId[n.id] = n; });
     const known = (id: string) => byId[id] && byId[id].value != null;
     const nodeValue = (id: string) => known(id) ? byId[id].value : 0;
-    // A node on both legs reads each leg.
+    // A node whose legs differ reads each leg.
     const legLine = (n: any) => {
       const [a, b] = Array.isArray(n?.legs) ? n.legs : [];
-      return a > 0 && b > 0 ? [`L1 ${formatMeasure(a, units)}`, `L2 ${formatMeasure(b, units)}`] : null;
+      const [x, y] = [formatMeasure(a, units), formatMeasure(b, units)];
+      return a > 0 && b > 0 && x !== y ? [`L1 ${x}`, `L2 ${y}`] : null;
     };
     const legReading = (n: any) => legLine(n)?.join(' · ') ?? formatMeasure(nodeValue(n.id), units);
 
