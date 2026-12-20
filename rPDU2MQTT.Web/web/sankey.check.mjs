@@ -390,6 +390,36 @@ if (ly < bandTop - 1 || ly > bandFoot + 1)
   if (bars.pdu2 < bars.pdu1) fail('the children are out of order');
 }
 
+// --- A single-child chain sits beside its parent.
+const chain = await render({
+  ok: true, metric: 'realpower', units: 'W',
+  nodes: [
+    { id: 'panel', label: 'Main Panel', value: 1000 },
+    { id: 'big', label: 'Big', value: 800 },
+    { id: 'strip', label: 'Strip', value: 200 },
+    { id: 'pc', label: 'PC', value: 100 },
+    { id: 'outlet', label: 'Outlet', value: 100 },
+    { id: 'tvstrip', label: 'TV Strip', value: 100 },
+    { id: 'tv', label: 'TV', value: 100 },
+    { id: 'l1', label: 'L1', value: 400 },
+    { id: 'l2', label: 'L2', value: 400 },
+  ],
+  links: [
+    { source: 'panel', target: 'big', value: 800 },
+    { source: 'panel', target: 'strip', value: 200 },
+    { source: 'strip', target: 'pc', value: 100 },
+    { source: 'strip', target: 'outlet', value: 100 },
+    { source: 'outlet', target: 'tvstrip', value: 100 },
+    { source: 'tvstrip', target: 'tv', value: 100 },
+    { source: 'big', target: 'l1', value: 400 },
+    { source: 'big', target: 'l2', value: 400 },
+  ],
+}, 'rect');
+const chainY = (id) => Number(chain.find(x => x.attrs['data-node'] === id).attrs.y);
+for (const id of ['tvstrip', 'tv'])
+  if (Math.abs(chainY(id) - chainY('outlet')) > 2)
+    fail(`${id} sits at y=${chainY(id)}, not beside the outlet it hangs from (y=${chainY('outlet')})`);
+
 // --- The pane the diagram lives in ------------------------------------------------------------------
 // The hierarchy IS the page, so it grows to its own height: a pane capped at 74vh put a scrollbar inside
 // the page's scrollbar, and the graph read as an iframe someone had embedded (#395).

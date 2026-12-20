@@ -6300,7 +6300,9 @@ function addFlowSection(nav     , sections     ) {
       const at = attachments();
       cn.forEach((n     ) => {
         const feeds = ((outgoing[n.id] || [])         ).length > 0;
-        if (side === 'out' ? !feeds : feeds) return;
+        const ins = (incoming[n.id] || [])         ;
+        const passThrough = ins.length === 1 && (outgoing[ins[0].source] || []).length === 1;
+        if (side === 'out' ? !feeds : feeds && !passThrough) return;
         const links = ((side === 'out' ? outgoing[n.id] : incoming[n.id]) || [])
           .map((l     ) => at.get(l)).filter(Boolean);
         if (!links.length) return;
