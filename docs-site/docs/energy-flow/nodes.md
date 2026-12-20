@@ -54,7 +54,7 @@ Fields on every binding:
 
 | Field | Setting | Default |
 | --- | --- | --- |
-| Metric | `Metric`: `realpower`, `apparentpower`, `energy`, `current`, `voltage`, `frequency`, `powerfactor`, `soc`, `percent`, `temperature` | `realpower` |
+| Metric | `Metric`: `realpower`, `apparentpower`, `energy`, `current`, `current_l1`, `current_l2`, `voltage`, `frequency`, `powerfactor`, `soc`, `percent`, `temperature` | `realpower` |
 | Direction | `Direction`: `out`, `in`, `split` | `out` |
 | Unit | `Unit`, converted to W, kWh, V, A | canonical |
 | Scale | `Scale` | `1` |

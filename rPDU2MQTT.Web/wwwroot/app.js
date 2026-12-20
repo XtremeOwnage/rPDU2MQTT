@@ -1192,6 +1192,8 @@ const METRICS                                       = [
   ['apparentpower', 'Apparent power', 'VA', ['VA', 'kVA']],
   ['energy', 'Energy', 'kWh', ['Wh', 'kWh', 'MWh']],
   ['current', 'Current', 'A', ['A', 'mA']],
+  ['current_l1', 'Current L1', 'A', ['A', 'mA']],
+  ['current_l2', 'Current L2', 'A', ['A', 'mA']],
   ['voltage', 'Voltage', 'V', ['mV', 'V', 'kV']],
   ['frequency', 'Frequency', 'Hz', ['Hz']],
   ['powerfactor', 'Power factor', '', ['']],
@@ -1200,7 +1202,7 @@ const METRICS                                       = [
   ['temperature', 'Temperature', '°C', ['°C', 'K']],
 ];
 // Which metrics the flow may sum from the leaves upward. Mirrors FlowUnits.IsAdditive.
-const ADDITIVE_METRICS = new Set(['realpower', 'apparentpower', 'energy', 'energy_d', 'current']);
+const ADDITIVE_METRICS = new Set(['realpower', 'apparentpower', 'energy', 'energy_d', 'current', 'current_l1', 'current_l2']);
 const isAdditiveMetric = (key         ) => ADDITIVE_METRICS.has(key || '');
 const SOURCE_METRICS = METRICS.map(m => m[0]);
 const metricMeta = (key         ) => METRICS.find(m => m[0] === key) || METRICS[0];
@@ -1213,13 +1215,13 @@ const sourceMetricKey = (src     ) => { const m = src.Metric || 'realpower'; ret
 // What a virtual node represents — mirrors [AllowedValues] on EnergyFlowNode.Kind.
 const NODE_KINDS                               = [
   ['node', 'Virtual node', SOURCE_METRICS],
-  ['panel', 'Electrical panel', ['realpower', 'apparentpower', 'current', 'voltage', 'energy', 'powerfactor']],
-  ['breaker', 'Breaker / circuit', ['realpower', 'apparentpower', 'current', 'voltage', 'energy', 'powerfactor']],
+  ['panel', 'Electrical panel', ['realpower', 'apparentpower', 'current', 'current_l1', 'current_l2', 'voltage', 'energy', 'powerfactor']],
+  ['breaker', 'Breaker / circuit', ['realpower', 'apparentpower', 'current', 'current_l1', 'current_l2', 'voltage', 'energy', 'powerfactor']],
   ['inverter', 'Inverter', SOURCE_METRICS],
   ['battery', 'Battery', ['realpower', 'energy', 'current', 'voltage', 'soc']],
   ['solar', 'Solar / PV', ['realpower', 'energy', 'current', 'voltage']],
   ['grid', 'Grid', SOURCE_METRICS],
-  ['load', 'Load', ['realpower', 'apparentpower', 'energy', 'current', 'voltage', 'powerfactor']],
+  ['load', 'Load', ['realpower', 'apparentpower', 'energy', 'current', 'current_l1', 'current_l2', 'voltage', 'powerfactor']],
 ];
 /// A load is where power is used, so it feeds nothing; a circuit that feeds other nodes is a breaker.
 const feedsNothing = (kind         ) => kind === 'load';
@@ -5771,7 +5773,7 @@ function addFlowSection(nav     , sections     ) {
   // Which measurement the flow is drawn by — link widths follow it.
   const metricSel = el('select', { title: 'Draw the flow by this measurement.' })                     ;
   [['realpower', 'Power (W)'], ['energy_d', 'Energy (kWh)'],
-   ['apparentpower', 'Apparent (VA)'], ['current', 'Current (A)']]
+   ['apparentpower', 'Apparent (VA)'], ['current_l1', 'Current L1 (A)'], ['current_l2', 'Current L2 (A)']]
     .forEach(([v, t]) => metricSel.appendChild(el('option', { value: v, text: t })));
   const syncCostOptions = () => {
     const was = metricSel.value;

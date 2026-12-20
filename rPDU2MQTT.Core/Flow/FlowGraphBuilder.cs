@@ -55,6 +55,10 @@ public static class FlowGraphBuilder
     public static FlowGraph Build(PduData data, EnergyFlowConfig? flow, string metric = DefaultMetric, IFlowValueSource? live = null)
     {
         flow ??= new EnergyFlowConfig();
+        // A per-leg view reads current and keeps what is on that leg.
+        var view = metric;
+        var viewLeg = FlowLegs.LegOf(view);
+        if (viewLeg is not null) metric = FlowLegs.Current;
         var label = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var kind = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var tags = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
@@ -257,6 +261,10 @@ public static class FlowGraphBuilder
             if (AddEdgeSafe(n.Id, uid)) untrackedIds.Add(uid);
         }
 
+        var legMissing = viewLeg is { } onLeg
+            ? KeepLeg(onLeg, flow, view, live, label, kind, leaf, outgoing, breakers, breakerUnknown)
+            : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
         // Which feeders point into each node.
         var incoming = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
         foreach (var (from, kids) in outgoing)
@@ -331,6 +339,7 @@ public static class FlowGraphBuilder
         }
         // A breaker missing a leg's reading is unavailable.
         foreach (var id in breakerUnknown) expectsReading.Add(id);
+        foreach (var id in legMissing) expectsReading.Add(id);
         bool Unavailable(string id) => expectsReading.Contains(id);
 
         // A solar node fed only by solar nodes supplies the sum of those reporting.
@@ -619,7 +628,9 @@ public static class FlowGraphBuilder
         // Outflow a node's supply cannot account for.
         double? ImbalanceOf(string id)
         {
-            if (accountedFor.Contains(id)) return null;
+            if (accountedFor.Contains(id) || Converts(id)) return null;
+            // A supply of unknown size cannot be contradicted.
+            if (edges.Any(l => !l.Known && string.Equals(l.Target, id, StringComparison.OrdinalIgnoreCase))) return null;
             var (inflow, outflow, anyIn, anyOut) = Sides(id);
             if (!anyIn || !anyOut) return null;
 
@@ -632,13 +643,18 @@ public static class FlowGraphBuilder
         // What actually passes through a measured node, when its own reading covers less than that.
         double? ThroughputOf(string id)
         {
-            if (!leaf.TryGetValue(id, out var reading)) return null;
+            if (!leaf.TryGetValue(id, out var reading) || Converts(id)) return null;
             var (inflow, outflow, anyIn, anyOut) = Sides(id);
             if (!anyIn || !anyOut) return null;
             var throughput = Math.Max(inflow, outflow);
             var over = throughput - reading;
             return over > 1 && over > reading * 0.02 ? throughput : null;
         }
+
+        // Current is not conserved through an inverter.
+        bool Converts(string id)
+            => string.Equals(metric, FlowLegs.Current, StringComparison.OrdinalIgnoreCase)
+               && kind.TryGetValue(id, out var k) && k == "inverter";
 
         // Where a node's number came from.
         string DerivationOf(string id)
@@ -672,10 +688,103 @@ public static class FlowGraphBuilder
             .OrderBy(n => n.Id, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        return new FlowGraph(nodes, links, metric, units) { Edges = edges, Untracked = untrackedIds };
+        return new FlowGraph(nodes, links, view, units) { Edges = edges, Untracked = untrackedIds };
 
         static string BaseOf(string id) => id.EndsWith(FlowMetricKey.InSuffix, StringComparison.Ordinal) ? id[..^FlowMetricKey.InSuffix.Length] : id;
         string KindOf(string id) => kind.TryGetValue(BaseOf(id), out var bk) ? bk : kind.TryGetValue(id, out var k2) ? k2 : "node";
+    }
+
+    /// <summary>
+    /// Narrows current readings to one leg: a node's own reading for that leg, its breaker pole's, or its current
+    /// when it sits on that leg, else 0. Returns the nodes bound for this leg that have no reading.
+    /// </summary>
+    private static HashSet<string> KeepLeg(
+        int leg, EnergyFlowConfig flow, string legMetric, IFlowValueSource? live,
+        Dictionary<string, string> label, Dictionary<string, string> kind, Dictionary<string, double> leaf,
+        Dictionary<string, List<string>> outgoing, IReadOnlyList<BreakerNode> breakers, HashSet<string> breakerUnknown)
+    {
+        var bit = FlowLegs.Bit(leg);
+        var missing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var mask = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var bound = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var n in flow.Nodes)
+            if (!string.IsNullOrEmpty(n.Id) && FlowLegs.BoundMask(n) is var m && m != FlowLegs.None)
+                bound[n.Id] = mask[n.Id] = m;
+
+        var breakerIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var b in breakers)
+        {
+            if (!label.ContainsKey(b.Id)) continue;
+            breakerIds.Add(b.Id);
+            mask.TryAdd(b.Id, FlowLegs.MaskOf(b.Chain.Breaker));
+            var whole = b.Chain.Legs.Any(l => l.Clamp?.Whole == true);
+            foreach (var pole in b.Chain.Legs)
+                if (pole.Channel is { } ch && !string.Equals(ch, b.Id, StringComparison.OrdinalIgnoreCase) && !bound.ContainsKey(ch))
+                    mask[ch] = whole ? FlowLegs.MaskOf(b.Chain.Breaker) : FlowLegs.Bit(FlowLegs.BusLeg(FlowLegs.PoleSlot(b.Chain.Breaker, pole.Leg)));
+        }
+
+        var incoming = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (from, kids) in outgoing)
+            foreach (var to in kids)
+            {
+                if (!incoming.TryGetValue(to, out var fs)) incoming[to] = fs = new();
+                fs.Add(from);
+            }
+
+        // PV and batteries are DC, and so is everything feeding them.
+        var dc = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var stack = new Stack<string>(kind.Where(k => k.Value is "solar" or "battery").Select(k => k.Key));
+        while (stack.Count > 0)
+        {
+            var id = stack.Pop();
+            if (!dc.Add(id)) continue;
+            if (incoming.TryGetValue(id, out var fs)) foreach (var f in fs) stack.Push(f);
+        }
+
+        int MaskOf(string id, HashSet<string> path)
+        {
+            if (mask.TryGetValue(id, out var m)) return m;
+            if (dc.Contains(id)) return mask[id] = FlowLegs.None;
+            if (!path.Add(id)) return FlowLegs.Both;
+            var feeders = incoming.TryGetValue(id, out var fs) ? fs : new List<string>();
+            m = feeders.Count == 0 ? FlowLegs.Both : feeders.Aggregate(FlowLegs.None, (acc, f) => acc | MaskOf(f, path));
+            path.Remove(id);
+            return mask[id] = m;
+        }
+
+        foreach (var id in label.Keys.ToList())
+        {
+            var onLeg = (MaskOf(id, new HashSet<string>(StringComparer.OrdinalIgnoreCase)) & bit) != 0;
+            if (live is not null && live.TryGetValue(id, legMetric, out var own))
+                leaf[id] = Math.Max(0, own);
+            else if (bound.TryGetValue(id, out var legs) && (legs & bit) != 0)
+            {
+                leaf.Remove(id);
+                missing.Add(id);
+            }
+            else if (!onLeg)
+            {
+                if (leaf.ContainsKey(id) || breakerIds.Contains(id)) leaf[id] = 0;
+                breakerUnknown.Remove(id);
+            }
+        }
+
+        foreach (var b in breakers)
+        {
+            if (!breakerIds.Contains(b.Id) || bound.ContainsKey(b.Id) || (FlowLegs.MaskOf(b.Chain.Breaker) & bit) == 0) continue;
+            if (PanelMap.LegCurrent(b.Chain, live, leg, out var gap) is { } amps && gap == PowerGap.None)
+            {
+                leaf[b.Id] = amps;
+                breakerUnknown.Remove(b.Id);
+            }
+            else if (b.Channels.Count > 0)
+            {
+                leaf.Remove(b.Id);
+                breakerUnknown.Add(b.Id);
+            }
+        }
+        return missing;
     }
 
     /// <summary>The device's whole-unit reading for <paramref name="metric"/>: its root entity, as laid out by the PDU.</summary>

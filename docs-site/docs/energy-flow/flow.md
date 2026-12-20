@@ -24,7 +24,7 @@ title: Flow diagrams
 | --- | --- |
 | View | Sankey, Sunburst, Treemap. Sunburst and Treemap draw two charts from the hub node: Sources (what feeds it) and Destinations (what it feeds). |
 | Colours | Solar yellow, grid import red, grid export green, battery blue, in every view |
-| Metric | Power (W), Energy (kWh), Cost ($), Apparent (VA), Current (A) |
+| Metric | Power (W), Energy (kWh), Cost ($), Apparent (VA), Current L1 (A), Current L2 (A) |
 | Showing | The whole diagram, or one node and everything under it |
 | History | Show a past moment |
 | View menu | Hide small branches, ribbon style (curved, wiring, wiring rounded), hide empty, hide no data, animate flow |
@@ -45,6 +45,11 @@ Mouse:
 
 - **Energy (kWh)** is today's energy (`energy_d`). See [Totals and counters](totals.md).
 - **Cost ($)** uses `Gui.EnergyPrice`.
+- **Current L1 / L2** draw one leg of a split-phase service:
+    - A node bound to `current_l1` / `current_l2` shows that reading.
+    - A breaker's leg comes from its slot. Rows alternate L1, L2 from the top of the panel, and both columns of a row are on the same leg. A double-pole breaker is on both legs, at each pole's clamp reading.
+    - Other nodes take the legs of what feeds them. A node with no feeder is on both legs.
+    - PV and batteries are DC and on neither leg. Inverters are not marked ⚠ in amps.
 - Nodes marked **⚠** have more leaving than arriving. A banner lists sources being withheld and why.
 - **Last 7 days…** opens **History…** on the last 7 days.
 - **History…** charts the last hour, 6 hours, 24 hours, 7 days or 30 days, with what the node feeds broken out.

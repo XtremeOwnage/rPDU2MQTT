@@ -86,6 +86,8 @@ spec:
                             - apparentpower
                             - energy
                             - current
+                            - current_l1
+                            - current_l2
                             - voltage
                             - frequency
                             - powerfactor
