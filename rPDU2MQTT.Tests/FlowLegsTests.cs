@@ -137,4 +137,12 @@ public class FlowLegsTests
         Assert.Contains(g.Edges!, e => e.Target == "inv" && !e.Known);
         Assert.Null(Node(g, "inv").Imbalance);
     }
+
+    [Fact]
+    public void PlainCurrent_OfANodeMeasuredPerLeg_IsItsLargerLeg()
+    {
+        var g = Build("current");
+
+        Assert.Equal(29, Node(g, "main").Value);
+    }
 }

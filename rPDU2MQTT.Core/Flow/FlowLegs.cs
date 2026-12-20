@@ -35,6 +35,15 @@ public static class FlowLegs
         return mask;
     }
 
+    /// <summary>The larger of a node's per-leg current readings, or null when it has neither.</summary>
+    public static double? LargerLeg(IFlowValueSource live, string nodeId)
+    {
+        double? amps = null;
+        if (live.TryGetValue(nodeId, CurrentL1, out var l1)) amps = Math.Max(0, l1);
+        if (live.TryGetValue(nodeId, CurrentL2, out var l2)) amps = Math.Max(amps ?? 0, l2);
+        return amps;
+    }
+
     /// <summary>The legs a node's own sources measure.</summary>
     public static int BoundMask(EnergyFlowNode node)
     {

@@ -178,6 +178,10 @@ public static class FlowGraphBuilder
                     // A live reading is authoritative even at 0: solar at night generates nothing.
                     leaf[n.Id] = Math.Max(0, liveValue);
                 }
+                // A node measured per leg carries its larger leg as its current.
+                else if (viewLeg is null && live is not null && string.Equals(metric, FlowLegs.Current, StringComparison.OrdinalIgnoreCase)
+                         && FlowLegs.LargerLeg(live, n.Id) is { } amps)
+                    leaf[n.Id] = amps;
                 // The static Value is a power figure (watts) — the field is offered and labelled as one.
                 else if (n.Value is > 0 && string.Equals(metric, DefaultMetric, StringComparison.OrdinalIgnoreCase))
                     leaf[n.Id] = n.Value.Value;
