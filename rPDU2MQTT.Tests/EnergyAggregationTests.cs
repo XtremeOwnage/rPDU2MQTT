@@ -286,6 +286,30 @@ public class EnergyAggregationTests
     }
 
     [Fact]
+    public void ADailyCounterResettingMidDay_StillGivesTheLocalDaysTotal()
+    {
+        var live = new Fixed();
+        var svc = new EnergyAggregationService(DailyCounterConfig("solar"), live, new MemoryEnergyStore());
+        var day = new DateTime(2026, 9, 8, 0, 0, 0, DateTimeKind.Utc);
+
+        void At(double hours, double counter)
+        {
+            live.Values[("solar", "energy")] = counter;
+            svc.Sample(TimeSpan.FromMinutes(2), day.AddHours(hours));
+        }
+
+        At(-0.02, 40);
+        At(0.02, 40);
+        At(12, 46);
+        At(12.02, 0.1);
+        At(12.04, 0.2);
+        At(23, 9.2);
+
+        Assert.True(svc.TryGetValue("solar", EnergyPeriod.Metric, out var today));
+        Assert.Equal(15, today, 6);
+    }
+
+    [Fact]
     public void ADailyCountersReturnLane_GetsACumulativeTotalToo()
     {
         var live = new Fixed();
