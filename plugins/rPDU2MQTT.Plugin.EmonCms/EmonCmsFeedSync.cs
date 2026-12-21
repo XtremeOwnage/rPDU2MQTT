@@ -72,8 +72,9 @@ public sealed class EmonCmsFeedSync
         var flow = config.EmonCMS.ExportFlowNodes ? Core.Flow.FlowTiers.Graphs(merged, config, live) : null;
         var desired = EmonCmsFeedPlanner.BuildDesired(merged, config, flow, Instances());
 
-        var inputList = await GetInputs(ct);
-        var inputs = inputList.ToDictionary(i => i.Name, StringComparer.OrdinalIgnoreCase);
+        var nodes = Nodes(merged);
+        var inputs = (await GetInputs(ct)).Where(i => i.Node is not null && nodes.Contains(i.Node))
+            .GroupBy(i => i.Name, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
         var feedByName = (await GetFeeds(ct)).GroupBy(fe => fe.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
 
         int created = 0, processesSet = 0, virtuals = 0;
@@ -190,10 +191,7 @@ public sealed class EmonCmsFeedSync
             foreach (var t in Core.Flow.FlowTiers.Of(graph, e.NodeTags))
                 posted.Add(MetricsHelper.EmonCmsFlowInputName(t.Node.Id, t.Node.Label, t.Node.Kind, metric, config));
 
-        // The node inputs arrive under: the configured one, and each PDU's own when MQTT splits by device.
-        var nodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { e.Node };
-        if (e.Transport == EmonCmsTransport.Mqtt && MetricsHelper.EmonCmsSplitsByDevice(config))
-            foreach (var r in MetricsHelper.EnumerateReadings(merged)) nodes.Add(r.Device);
+        var nodes = Nodes(merged);
 
         // Every tag the plan files feeds under is this bridge's, so per-node and per-PDU tags are covered too.
         var desired = EmonCmsFeedPlanner.BuildDesired(merged, config, flow, Instances());
@@ -228,6 +226,16 @@ public sealed class EmonCmsFeedSync
         if (errors.Count > 0) msg += $" {errors.Count} failed: {string.Join(" | ", errors.Take(3))}";
         Log.Information($"EmonCMS cleanup: {msg}");
         return new(errors.Count == 0, msg, feedsDeleted);
+    }
+
+    /// <summary>The nodes this bridge's inputs arrive under: the configured one, and each PDU's own when MQTT splits by device.</summary>
+    private HashSet<string> Nodes(PduData merged)
+    {
+        var e = config.EmonCMS;
+        var nodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { e.Node };
+        if (e.Transport == EmonCmsTransport.Mqtt && MetricsHelper.EmonCmsSplitsByDevice(config))
+            foreach (var r in MetricsHelper.EnumerateReadings(merged)) nodes.Add(r.Device);
+        return nodes;
     }
 
     private async Task<bool> EnsureFeed(Dictionary<string, EmonFeed> byName, string name, string tag, int engine, int interval, int dataType, CancellationToken ct)
