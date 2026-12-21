@@ -243,10 +243,20 @@ public sealed class EmonCmsFeedSync
 
     private async Task<List<EmonInput>> GetInputs(CancellationToken ct)
     {
-        using var doc = await GetJson("input/list.json", null, ct);
+        // getinputs carries no last values, so one unencodable value elsewhere on the server cannot empty the reply.
+        using var doc = await GetJson("input/getinputs.json", null, ct);
+        return ParseInputs(doc.RootElement);
+    }
+
+    /// <summary>Inputs from input/getinputs: {node: {name: {id, processList}}}.</summary>
+    internal static List<EmonInput> ParseInputs(JsonElement root)
+    {
         var list = new List<EmonInput>();
-        foreach (var el in doc.RootElement.EnumerateArray())
-            list.Add(new EmonInput(GetInt(el, "id"), GetString(el, "name"), GetString(el, "processList"), GetString(el, "nodeid")));
+        if (root.ValueKind != JsonValueKind.Object) return list;
+        foreach (var node in root.EnumerateObject())
+            if (node.Value.ValueKind == JsonValueKind.Object)
+                foreach (var input in node.Value.EnumerateObject())
+                    list.Add(new EmonInput(GetInt(input.Value, "id"), input.Name, GetString(input.Value, "processList"), node.Name));
         return list;
     }
 
@@ -311,6 +321,8 @@ public sealed class EmonCmsFeedSync
         var body = await resp.Content.ReadAsStringAsync(ct);
         if (!resp.IsSuccessStatusCode)
             throw new Exception($"HTTP {(int)resp.StatusCode} from {path}: {body}");
+        if (string.IsNullOrWhiteSpace(body))
+            throw new Exception($"{path} returned an empty reply (HTTP {(int)resp.StatusCode}).");
         return JsonDocument.Parse(body);
     }
 
