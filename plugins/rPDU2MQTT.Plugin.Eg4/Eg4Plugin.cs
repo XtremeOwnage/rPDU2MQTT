@@ -172,7 +172,7 @@ public sealed class Eg4Plugin
         var found = 0;
 
         var live = bindings
-            .SelectMany(b => FlowMetricKey.Keys(b.Source.Metric, b.Source.Direction)
+            .SelectMany(b => FlowMetricKey.Keys(Stored(b), b.Source.Direction)
                 .Select(k => (b.NodeId, Key: k)))
             .ToHashSet();
         foreach (var stale in latest.Keys.Where(k => !live.Contains((k.Node, k.Metric))).ToList())
@@ -233,7 +233,7 @@ public sealed class Eg4Plugin
 
     private void Forget(SourceBinding b)
     {
-        foreach (var key in FlowMetricKey.Keys(b.Source.Metric, b.Source.Direction))
+        foreach (var key in FlowMetricKey.Keys(Stored(b), b.Source.Direction))
             latest.Remove(b.NodeId, key);
     }
 
@@ -298,11 +298,16 @@ public sealed class Eg4Plugin
         return null;
     }
 
-    /// <summary>Stores a reading. Daily counters are stored as counters, so resets are detected whatever the inverter clock says.</summary>
+    /// <summary>The metric a binding is stored under: daily energy goes to energy aggregation, which detects its resets whatever the inverter clock says.</summary>
+    private static string Stored(SourceBinding b)
+        => FlowMetricKey.IsPeriod(b.Source.Accumulation) && string.Equals(b.Source.Metric, "energy", StringComparison.OrdinalIgnoreCase)
+            ? FlowMetricKey.DailyCounter
+            : b.Source.Metric;
+
     private void Set(SourceBinding b, Eg4Field field, double raw, DateTime nowUtc)
     {
         var value = raw * FlowUnits.ToCanonicalFactor(b.Source.Metric, field.Unit) * b.Source.Scale;
-        foreach (var (key, x) in FlowMetricKey.Fan(b.Source.Metric, b.Source.Direction, value))
+        foreach (var (key, x) in FlowMetricKey.Fan(Stored(b), b.Source.Direction, value))
             latest.Set(b.NodeId, key, x, b.Source.StaleAfterSeconds, nowUtc);
     }
 

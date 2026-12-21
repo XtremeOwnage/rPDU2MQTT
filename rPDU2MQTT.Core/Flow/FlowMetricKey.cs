@@ -17,6 +17,9 @@ public static class FlowMetricKey
     /// <summary>The bridge's own running energy total for a node (kWh), whatever feeds it.</summary>
     public const string OwnEnergyTotal = "energy_total";
 
+    /// <summary>A device's daily energy counter (kWh), read only by energy aggregation, which detects its resets.</summary>
+    public const string DailyCounter = "energy_daycounter";
+
     /// <summary>
     /// How a return lane is named: the node's own label, plus what flowing back in means for its kind. One
     /// rule, because the graph and a history chart naming the same lane differently is a bug report.
