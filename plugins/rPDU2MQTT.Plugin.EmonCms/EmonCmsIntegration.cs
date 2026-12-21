@@ -184,7 +184,12 @@ public sealed class EmonCmsIntegration
     {
         var message = "Another instance is provisioning EmonCMS feeds.";
         await lease.RunIfOwnerAsync("emoncms:feeds",
-            async token => message = (await Feeds.ReconcileAsync(pass.Snapshot, token)).Message, ct);
+            async token =>
+            {
+                var result = await Feeds.ReconcileAsync(pass.Snapshot, token);
+                if (result.Failed > 0) throw new Exception(result.Message);
+                message = result.Message;
+            }, ct);
         return message;
     }
 

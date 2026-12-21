@@ -8,7 +8,7 @@ using rPDU2MQTT.Models.PDU;
 namespace rPDU2MQTT.Plugin.EmonCms;
 
 /// <summary>The outcome of a feed-provisioning pass, surfaced to the GUI's manual trigger.</summary>
-public sealed record EmonFeedSyncResult(bool Ok, string Message, int FeedsCreated = 0, int ProcessesSet = 0, int VirtualFeeds = 0);
+public sealed record EmonFeedSyncResult(bool Ok, string Message, int FeedsCreated = 0, int ProcessesSet = 0, int VirtualFeeds = 0, int Failed = 0);
 
 /// <summary>
 /// Reconciles EmonCMS feeds to match <c>EmonCMS.Feeds</c> (#163) — creating storage/daily/virtual feeds and
@@ -97,10 +97,10 @@ public sealed class EmonCmsFeedSync
                 name => feedByName.TryGetValue(name, out var fd) ? fd.Id : null,
                 name => inputs.TryGetValue(name, out var other) ? other.Id : null);
             if (wanted.Length == 0) continue;
-            if (!string.Equals(input.ProcessList?.Trim(), wanted, StringComparison.Ordinal))
+            if (!string.Equals(ProcessSlot.Normalize(input.ProcessList), wanted, StringComparison.Ordinal))
                 try
                 {
-                    await PostForm("input/process/set.json", new() { ["inputid"] = input.Id.ToString() }, new() { ["processlist"] = wanted }, ct);
+                    await SetProcessList("input/process/set.json", new() { ["inputid"] = input.Id.ToString() }, wanted, ct);
                     Log.Information($"EmonCMS: set processlist for input '{link.InputName}' -> {wanted}.");
                     processesSet++;
                 }
@@ -122,9 +122,9 @@ public sealed class EmonCmsFeedSync
                     Log.Information($"EmonCMS: created virtual feed '{v.Name}' (#{id}).");
                 }
                 var wanted = $"{ProcessSlot.SourceFeed}:{source.Id}";
-                if (!string.Equals(vfeed.ProcessList?.Trim(), wanted, StringComparison.Ordinal))
+                if (!string.Equals(ProcessSlot.Normalize(vfeed.ProcessList), wanted, StringComparison.Ordinal))
                 {
-                    await PostForm("feed/process/set.json", new() { ["id"] = vfeed.Id.ToString() }, new() { ["processlist"] = wanted }, ct);
+                    await SetProcessList("feed/process/set.json", new() { ["id"] = vfeed.Id.ToString() }, wanted, ct);
                     virtuals++;
                 }
             }
@@ -136,7 +136,7 @@ public sealed class EmonCmsFeedSync
             msg += $" {missingInputs} input(s) not in EmonCMS yet — check the EmonCMS export is enabled and posting.";
         if (errors.Count > 0)
             msg += $" {errors.Count} failed: {string.Join(" | ", errors.Take(3))}{(errors.Count > 3 ? " …" : "")}";
-        return new(errors.Count == 0, msg, created, processesSet, virtuals);
+        return new(errors.Count == 0, msg, created, processesSet, virtuals, errors.Count);
     }
 
     /// <summary>Delete every feed filed under rPDU2MQTT's tag(s) — the storage tag and, if different, the
@@ -321,6 +321,24 @@ public sealed class EmonCmsFeedSync
         // Answers 200 even on rejection; the failure is in the body ({"success":false,"message":...}).
         if (doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("success", out var s) && s.ValueKind == JsonValueKind.False)
             throw new Exception(doc.RootElement.TryGetProperty("message", out var m) ? (m.GetString() ?? body) : body);
+    }
+
+    private bool jsonProcessLists;
+
+    /// <summary>Sets a processlist as text, or as JSON once the server has refused text (EmonCMS 12).</summary>
+    private async Task SetProcessList(string path, Dictionary<string, string> query, string processList, CancellationToken ct)
+    {
+        if (!jsonProcessLists)
+            try
+            {
+                await PostForm(path, query, new() { ["processlist"] = processList }, ct);
+                return;
+            }
+            catch (Exception ex) when (ex.Message.StartsWith("Invalid process list format", StringComparison.Ordinal))
+            {
+                jsonProcessLists = true;
+            }
+        await PostForm(path, query, new() { ["processlist"] = ProcessSlot.ToJson(processList) }, ct);
     }
 
     private async Task<JsonDocument> GetJson(string path, Dictionary<string, string>? query, CancellationToken ct)

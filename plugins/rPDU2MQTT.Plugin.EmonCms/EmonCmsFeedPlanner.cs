@@ -326,7 +326,7 @@ public static class EmonCmsFeedPlanner
         foreach (var pair in processList.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             var parts = pair.Split(':', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            if (parts.Length == 2 && parts[0] == logToFeedProcess && int.TryParse(parts[1], out var id))
+            if (parts.Length == 2 && ProcessSlot.Normalize(parts[0]) == ProcessSlot.Normalize(logToFeedProcess) && int.TryParse(parts[1], out var id))
                 return id;
         }
         return null;
