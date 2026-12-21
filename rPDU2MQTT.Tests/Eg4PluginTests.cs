@@ -14,12 +14,14 @@ public class Eg4PluginTests
     private sealed class FakeInverter(Dictionary<int, ushort> registers) : IEg4Transport
     {
         public readonly List<(int Start, int Count)> Reads = [];
+        public int HoldingReads;
         public Exception? Fail;
         public DateTime Clock = TimeZoneInfo.ConvertTimeFromUtc(Now, EnergyPeriod.Resolve(new Config().EnergyFlow.Aggregation.PeriodTimeZone));
 
         public Task<ushort[]> ReadHoldingsAsync(int start, int count, CancellationToken ct)
         {
             if (Fail is not null) throw Fail;
+            HoldingReads++;
             Assert.Equal((12, 3), (start, count));
             return Task.FromResult(new[]
             {
@@ -128,7 +130,7 @@ public class Eg4PluginTests
         Assert.True(plugin.TryGetValue("bat", "voltage", Now, out var bat)); Assert.Equal(53.2, bat, 3);
         Assert.True(plugin.TryGetValue("load", "realpower", Now, out var load)); Assert.Equal(1200, load);
         Assert.True(plugin.TryGetValue("total", "energy", Now, out var total)); Assert.Equal((0x10000 + 0x5678) / 10.0, total, 3);
-        Assert.True(plugin.TryGetValue("today", FlowMetricKey.ForAccumulation("energy", "period"), Now, out var today)); Assert.Equal(18.4, today, 3);
+        Assert.True(plugin.TryGetValue("today", "energy", Now, out var today)); Assert.Equal(18.4, today, 3);
         Assert.True(plugin.TryGetValue("smart", "realpower", Now, out var smart)); Assert.Equal(15, smart);
         Assert.All(inverter.Reads, r => Assert.Equal(r.Start / 40, (r.Start + r.Count - 1) / 40));
         Assert.Empty(plugin.Withheld);
@@ -217,7 +219,7 @@ public class Eg4PluginTests
     }
 
     [Fact]
-    public async Task DailyCounters_AreWithheldWhenTheInverterClockIsOff()
+    public async Task DailyCounters_AreStoredAsCountersWhateverTheInverterClock()
     {
         var (plugin, inverter) = Plugin(Sample,
             ("today", Bind("pv1_energy_today", "energy", accumulation: "period")), ("pv1", Bind("pv1_power")));
@@ -225,9 +227,10 @@ public class Eg4PluginTests
 
         await plugin.PollAsync(Settings("flexboss"), Now, CancellationToken.None);
 
+        Assert.True(plugin.TryGetValue("today", "energy", Now, out _));
         Assert.False(plugin.TryGetValue("today", FlowMetricKey.ForAccumulation("energy", "period"), Now, out _));
-        Assert.True(plugin.TryGetValue("pv1", "realpower", Now, out _));
-        Assert.Contains(plugin.Withheld, w => w.Node == "today" && w.Reason.Contains("clock"));
+        Assert.Empty(plugin.Withheld);
+        Assert.Equal(0, inverter.HoldingReads);
     }
 
     [Fact]
@@ -255,9 +258,8 @@ public class Eg4PluginTests
 
         await plugin.PollAsync(Settings("flexboss"), Now, CancellationToken.None);
 
-        var daily = FlowMetricKey.ForAccumulation("energy", "period");
-        Assert.True(plugin.TryGetValue("grid", daily, Now, out var import)); Assert.Equal(0.5, import, 3);
-        Assert.True(plugin.TryGetValue("grid", daily + FlowMetricKey.InSuffix, Now, out var export)); Assert.Equal(28.0, export, 3);
+        Assert.True(plugin.TryGetValue("grid", "energy", Now, out var import)); Assert.Equal(0.5, import, 3);
+        Assert.True(plugin.TryGetValue("grid", "energy" + FlowMetricKey.InSuffix, Now, out var export)); Assert.Equal(28.0, export, 3);
     }
 
     private const string GridBossReply =

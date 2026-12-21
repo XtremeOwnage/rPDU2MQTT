@@ -50,7 +50,7 @@ Sources:
       Device: flexboss   # needed for a GridBOSS, or when more than one inverter is configured
 ```
 
-Daily energy fields need **Counter** set to `period`; totals need `lifetime`. Daily fields are withheld while the inverter clock is more than 10 minutes off local time (the counters reset at the inverter's midnight).
+Daily energy fields need **Counter** set to `period`; totals need `lifetime`. Daily fields are read as counters: the daily total starts at local midnight and resets are detected, so the inverter clock does not matter.
 
 ## Inverter fields
 
