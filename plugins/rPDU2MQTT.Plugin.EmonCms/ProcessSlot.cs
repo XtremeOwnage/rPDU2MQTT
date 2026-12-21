@@ -24,11 +24,36 @@ public static class ProcessSlot
     /// <summary>kWh to Power (21): feed-id arg; reads cumulative kWh, writes watts, passes the watts on, so it is ordered last; needs Redis.</summary>
     public const string KwhToPower = "process__kwh_to_power";
 
-    /// <summary>x input (3): input-id arg; multiplies by that input.</summary>
+    /// <summary>x input (6): input-id arg; multiplies by that input.</summary>
     public const string TimesInput = "process__times_input";
 
-    /// <summary>/ input (14): input-id arg; divides by that input.</summary>
+    /// <summary>/ input (12): input-id arg; divides by that input.</summary>
     public const string DivideInput = "process__divide_input";
+
+    private static readonly Dictionary<string, string> ByIdNum = new()
+    {
+        ["1"] = LogToFeed, ["4"] = PowerToKwh, ["5"] = PowerToKwhd, ["6"] = TimesInput,
+        ["12"] = DivideInput, ["21"] = KwhToPower, ["23"] = KwhToKwhd, ["53"] = SourceFeed,
+    };
+
+    /// <summary>A processlist with EmonCMS's numeric ids replaced by process keys, as stored lists come back numbered.</summary>
+    public static string Normalize(string? processList)
+        => string.Join(",", (processList ?? string.Empty)
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(step => step.Split(':') is var parts && ByIdNum.TryGetValue(parts[0], out var key)
+                ? string.Join(":", [key, .. parts[1..]])
+                : step));
+
+    /// <summary>A <c>key:arg,…</c> processlist in the JSON form EmonCMS 12 accepts: [{"fn":key,"args":[…]}].</summary>
+    public static string ToJson(string processList)
+        => System.Text.Json.JsonSerializer.Serialize(
+            processList.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(step => step.Split(':'))
+                .Select(parts => new
+                {
+                    fn = parts[0],
+                    args = parts[1..].Select(a => long.TryParse(a, out var n) ? (object)n : a).ToArray(),
+                }));
 
     public static string Label(string process) => process switch
     {

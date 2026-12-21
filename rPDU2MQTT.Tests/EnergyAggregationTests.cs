@@ -294,12 +294,13 @@ public class EnergyAggregationTests
 
         void At(double hours, double counter)
         {
-            live.Values[("solar", "energy")] = counter;
+            live.Values[("solar", FlowMetricKey.DailyCounter)] = counter;
             svc.Sample(TimeSpan.FromMinutes(2), day.AddHours(hours));
         }
 
         At(-0.02, 40);
         At(0.02, 40);
+        Assert.True(svc.TryGetValue("solar", "energy", out var lifetime));
         At(12, 46);
         At(12.02, 0.1);
         At(12.04, 0.2);
@@ -307,6 +308,8 @@ public class EnergyAggregationTests
 
         Assert.True(svc.TryGetValue("solar", EnergyPeriod.Metric, out var today));
         Assert.Equal(15, today, 6);
+        Assert.True(svc.TryGetValue("solar", "energy", out var after));
+        Assert.Equal(lifetime + 15, after, 6);
     }
 
     [Fact]

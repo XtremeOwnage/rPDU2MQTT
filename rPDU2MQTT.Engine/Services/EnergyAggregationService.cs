@@ -57,6 +57,7 @@ public sealed class EnergyAggregationService : BackgroundService, IFlowValueSour
 
     private static readonly string EnergyInMetric = FlowMetricKey.For(EnergyMetric, "in");
     private static readonly string PeriodInMetric = FlowMetricKey.For(EnergyPeriod.Metric, "in");
+    private static readonly string DailyCounterInMetric = FlowMetricKey.For(FlowMetricKey.DailyCounter, "in");
     private static readonly string PowerInMetric = FlowMetricKey.For(PowerMetric, "in");
     private static readonly string OwnTotalInMetric = FlowMetricKey.For(FlowMetricKey.OwnEnergyTotal, "in");
 
@@ -236,10 +237,11 @@ public sealed class EnergyAggregationService : BackgroundService, IFlowValueSour
 
             if (Periods && upstream.TryGetValue(id, EnergyMetric, out var counter))
             {
-                next[id] = Rebuild(id, ObserveLifetime(id, "energy", Resume(Prev(next, id)), counter, now, periodKey, Resets(node, false)), now);
+                next[id] = Rebuild(id, ObserveLifetime(id, "energy", Resume(Prev(next, id)), counter, now, periodKey), now);
                 sampled++;
             }
-            else if (Periods && upstream.TryGetValue(id, EnergyPeriod.Metric, out var daily))
+            else if (Periods && (upstream.TryGetValue(id, FlowMetricKey.DailyCounter, out var daily)
+                                 || upstream.TryGetValue(id, EnergyPeriod.Metric, out daily)))
             {
                 next[id] = EnergyIntegrator.Observe(Resume(Prev(next, id)), daily, now, periodKey);
                 sampled++;
@@ -253,12 +255,13 @@ public sealed class EnergyAggregationService : BackgroundService, IFlowValueSour
             var inId = id + FlowMetricKey.InSuffix;
             if (Periods && upstream.TryGetValue(id, EnergyInMetric, out var inCounter))
             {
-                next[inId] = Rebuild(inId, ObserveLifetime(id, "energy (in)", Resume(Prev(next, inId)), inCounter, now, periodKey, Resets(node, true)), now);
+                next[inId] = Rebuild(inId, ObserveLifetime(id, "energy (in)", Resume(Prev(next, inId)), inCounter, now, periodKey), now);
                 sampled++;
 
                 AuditDirection(id, next, now);
             }
-            else if (Periods && upstream.TryGetValue(id, PeriodInMetric, out var dailyIn))
+            else if (Periods && (upstream.TryGetValue(id, DailyCounterInMetric, out var dailyIn)
+                                 || upstream.TryGetValue(id, PeriodInMetric, out dailyIn)))
             {
                 next[inId] = EnergyIntegrator.Observe(Resume(Prev(next, inId)), dailyIn, now, periodKey);
                 sampled++;
@@ -315,16 +318,11 @@ public sealed class EnergyAggregationService : BackgroundService, IFlowValueSour
     private static EnergyState Resume(EnergyState prev)
         => prev.Bridged ? prev with { LastCounterKWh = null, PendingResetKWh = null, Bridged = false } : prev;
 
-    /// <summary>Whether the node's energy source on this lane is declared as a counter that resets each day.</summary>
-    private static bool Resets(Models.Config.EnergyFlowNode node, bool inLane)
-        => node.AllSources().Any(s => PeriodCounterAudit.Applies(s)
-            && (FlowMetricKey.IsSplit(s.Direction) || string.Equals(s.Direction ?? "out", inLane ? "in" : "out", StringComparison.OrdinalIgnoreCase)));
-
-    /// <summary>Fold in a counter reading, warning once if a counter not declared as resetting restarts.</summary>
-    private EnergyState ObserveLifetime(string id, string lane, EnergyState prev, double counter, DateTime now, string? periodKey, bool resets)
+    /// <summary>Fold in a reading of a counter declared <c>lifetime</c>, warning once if it restarts.</summary>
+    private EnergyState ObserveLifetime(string id, string lane, EnergyState prev, double counter, DateTime now, string? periodKey)
     {
         var observed = EnergyIntegrator.Observe(prev, counter, now, periodKey);
-        if (!resets && prev.LastCounterKWh is { } was && observed.LastCounterKWh is { } mark && mark < was
+        if (prev.LastCounterKWh is { } was && observed.LastCounterKWh is { } mark && mark < was
             && warnedReset.Add(id + "|" + lane))
             Log.Warning($"Energy-flow: the {lane} counter on node '{id}' is declared 'lifetime' but restarted — it "
                       + $"read {was:0.###} and is now {mark:0.###}. If the device zeroes it each day, set that source's "

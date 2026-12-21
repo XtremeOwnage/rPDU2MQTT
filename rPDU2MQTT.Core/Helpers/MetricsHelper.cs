@@ -152,7 +152,11 @@ public static class MetricsHelper
 
     /// <summary>The friendly (display-name) EmonCMS feed name for a flow tier's virtual feed.</summary>
     public static string EmonCmsFlowFeedName(string label, string metric, Config config)
-        => $"{label} {FriendlyTypeName(metric)}".Trim();
+        => EmonCmsSafeFeedName($"{label} {FriendlyTypeName(metric)}");
+
+    /// <summary>A feed name with the characters EmonCMS rejects (all but letters, digits, _, -, : and spaces) removed.</summary>
+    public static string EmonCmsSafeFeedName(string name)
+        => System.Text.RegularExpressions.Regex.Replace(name, @"[^\p{N}\p{L}_\s\-:]", string.Empty).Trim();
 
     /// <summary>
     /// The EmonCMS input key for a reading, applying <c>EmonCMS.InputNameTemplate</c>. Placeholders:
@@ -220,12 +224,12 @@ public static class MetricsHelper
         // Not trimmed individually: a suffix of " {type}" means the space, and the whole name is trimmed below.
         var prefix = string.IsNullOrEmpty(t.Prefix) ? string.Empty : EmonCmsFeedName(r, t.Prefix, config, trim: false);
         var suffix = string.IsNullOrEmpty(t.Suffix) ? string.Empty : EmonCmsFeedName(r, t.Suffix, config, trim: false);
-        return (prefix + body + suffix).Trim();
+        return EmonCmsSafeFeedName(prefix + body + suffix);
     }
 
     /// <summary>The friendly (display-name based) feed name used for virtual feeds.</summary>
     public static string EmonCmsVirtualFeedName(MeasurementReading r, Config config)
-        => EmonCmsFeedName(r, config.EmonCMS.Feeds.Virtual.NameTemplate, config);
+        => EmonCmsSafeFeedName(EmonCmsFeedName(r, config.EmonCMS.Feeds.Virtual.NameTemplate, config));
 
     /// <summary>True when the EmonCMS MQTT topic template splits the export per PDU (it contains {device}).</summary>
     public static bool EmonCmsSplitsByDevice(Config config)

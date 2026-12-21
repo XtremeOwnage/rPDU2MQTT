@@ -130,7 +130,7 @@ public class Eg4PluginTests
         Assert.True(plugin.TryGetValue("bat", "voltage", Now, out var bat)); Assert.Equal(53.2, bat, 3);
         Assert.True(plugin.TryGetValue("load", "realpower", Now, out var load)); Assert.Equal(1200, load);
         Assert.True(plugin.TryGetValue("total", "energy", Now, out var total)); Assert.Equal((0x10000 + 0x5678) / 10.0, total, 3);
-        Assert.True(plugin.TryGetValue("today", "energy", Now, out var today)); Assert.Equal(18.4, today, 3);
+        Assert.True(plugin.TryGetValue("today", FlowMetricKey.DailyCounter, Now, out var today)); Assert.Equal(18.4, today, 3);
         Assert.True(plugin.TryGetValue("smart", "realpower", Now, out var smart)); Assert.Equal(15, smart);
         Assert.All(inverter.Reads, r => Assert.Equal(r.Start / 40, (r.Start + r.Count - 1) / 40));
         Assert.Empty(plugin.Withheld);
@@ -227,7 +227,8 @@ public class Eg4PluginTests
 
         await plugin.PollAsync(Settings("flexboss"), Now, CancellationToken.None);
 
-        Assert.True(plugin.TryGetValue("today", "energy", Now, out _));
+        Assert.True(plugin.TryGetValue("today", FlowMetricKey.DailyCounter, Now, out _));
+        Assert.False(plugin.TryGetValue("today", "energy", Now, out _));
         Assert.False(plugin.TryGetValue("today", FlowMetricKey.ForAccumulation("energy", "period"), Now, out _));
         Assert.Empty(plugin.Withheld);
         Assert.Equal(0, inverter.HoldingReads);
@@ -258,8 +259,8 @@ public class Eg4PluginTests
 
         await plugin.PollAsync(Settings("flexboss"), Now, CancellationToken.None);
 
-        Assert.True(plugin.TryGetValue("grid", "energy", Now, out var import)); Assert.Equal(0.5, import, 3);
-        Assert.True(plugin.TryGetValue("grid", "energy" + FlowMetricKey.InSuffix, Now, out var export)); Assert.Equal(28.0, export, 3);
+        Assert.True(plugin.TryGetValue("grid", FlowMetricKey.DailyCounter, Now, out var import)); Assert.Equal(0.5, import, 3);
+        Assert.True(plugin.TryGetValue("grid", FlowMetricKey.DailyCounter + FlowMetricKey.InSuffix, Now, out var export)); Assert.Equal(28.0, export, 3);
     }
 
     private const string GridBossReply =

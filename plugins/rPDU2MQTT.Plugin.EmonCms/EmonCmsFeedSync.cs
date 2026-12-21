@@ -8,7 +8,7 @@ using rPDU2MQTT.Models.PDU;
 namespace rPDU2MQTT.Plugin.EmonCms;
 
 /// <summary>The outcome of a feed-provisioning pass, surfaced to the GUI's manual trigger.</summary>
-public sealed record EmonFeedSyncResult(bool Ok, string Message, int FeedsCreated = 0, int ProcessesSet = 0, int VirtualFeeds = 0);
+public sealed record EmonFeedSyncResult(bool Ok, string Message, int FeedsCreated = 0, int ProcessesSet = 0, int VirtualFeeds = 0, int Failed = 0);
 
 /// <summary>
 /// Reconciles EmonCMS feeds to match <c>EmonCMS.Feeds</c> (#163) — creating storage/daily/virtual feeds and
@@ -72,8 +72,9 @@ public sealed class EmonCmsFeedSync
         var flow = config.EmonCMS.ExportFlowNodes ? Core.Flow.FlowTiers.Graphs(merged, config, live) : null;
         var desired = EmonCmsFeedPlanner.BuildDesired(merged, config, flow, Instances());
 
-        var inputList = await GetInputs(ct);
-        var inputs = inputList.ToDictionary(i => i.Name, StringComparer.OrdinalIgnoreCase);
+        var nodes = Nodes(merged);
+        var inputs = (await GetInputs(ct)).Where(i => i.Node is not null && nodes.Contains(i.Node))
+            .GroupBy(i => i.Name, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
         var feedByName = (await GetFeeds(ct)).GroupBy(fe => fe.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
 
         int created = 0, processesSet = 0, virtuals = 0;
@@ -96,10 +97,10 @@ public sealed class EmonCmsFeedSync
                 name => feedByName.TryGetValue(name, out var fd) ? fd.Id : null,
                 name => inputs.TryGetValue(name, out var other) ? other.Id : null);
             if (wanted.Length == 0) continue;
-            if (!string.Equals(input.ProcessList?.Trim(), wanted, StringComparison.Ordinal))
+            if (!string.Equals(ProcessSlot.Normalize(input.ProcessList), wanted, StringComparison.Ordinal))
                 try
                 {
-                    await PostForm("input/process/set.json", new() { ["inputid"] = input.Id.ToString() }, new() { ["processlist"] = wanted }, ct);
+                    await SetProcessList("input/process/set.json", new() { ["inputid"] = input.Id.ToString() }, wanted, ct);
                     Log.Information($"EmonCMS: set processlist for input '{link.InputName}' -> {wanted}.");
                     processesSet++;
                 }
@@ -121,9 +122,9 @@ public sealed class EmonCmsFeedSync
                     Log.Information($"EmonCMS: created virtual feed '{v.Name}' (#{id}).");
                 }
                 var wanted = $"{ProcessSlot.SourceFeed}:{source.Id}";
-                if (!string.Equals(vfeed.ProcessList?.Trim(), wanted, StringComparison.Ordinal))
+                if (!string.Equals(ProcessSlot.Normalize(vfeed.ProcessList), wanted, StringComparison.Ordinal))
                 {
-                    await PostForm("feed/process/set.json", new() { ["id"] = vfeed.Id.ToString() }, new() { ["processlist"] = wanted }, ct);
+                    await SetProcessList("feed/process/set.json", new() { ["id"] = vfeed.Id.ToString() }, wanted, ct);
                     virtuals++;
                 }
             }
@@ -135,7 +136,7 @@ public sealed class EmonCmsFeedSync
             msg += $" {missingInputs} input(s) not in EmonCMS yet — check the EmonCMS export is enabled and posting.";
         if (errors.Count > 0)
             msg += $" {errors.Count} failed: {string.Join(" | ", errors.Take(3))}{(errors.Count > 3 ? " …" : "")}";
-        return new(errors.Count == 0, msg, created, processesSet, virtuals);
+        return new(errors.Count == 0, msg, created, processesSet, virtuals, errors.Count);
     }
 
     /// <summary>Delete every feed filed under rPDU2MQTT's tag(s) — the storage tag and, if different, the
@@ -190,10 +191,7 @@ public sealed class EmonCmsFeedSync
             foreach (var t in Core.Flow.FlowTiers.Of(graph, e.NodeTags))
                 posted.Add(MetricsHelper.EmonCmsFlowInputName(t.Node.Id, t.Node.Label, t.Node.Kind, metric, config));
 
-        // The node inputs arrive under: the configured one, and each PDU's own when MQTT splits by device.
-        var nodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { e.Node };
-        if (e.Transport == EmonCmsTransport.Mqtt && MetricsHelper.EmonCmsSplitsByDevice(config))
-            foreach (var r in MetricsHelper.EnumerateReadings(merged)) nodes.Add(r.Device);
+        var nodes = Nodes(merged);
 
         // Every tag the plan files feeds under is this bridge's, so per-node and per-PDU tags are covered too.
         var desired = EmonCmsFeedPlanner.BuildDesired(merged, config, flow, Instances());
@@ -230,6 +228,16 @@ public sealed class EmonCmsFeedSync
         return new(errors.Count == 0, msg, feedsDeleted);
     }
 
+    /// <summary>The nodes this bridge's inputs arrive under: the configured one, and each PDU's own when MQTT splits by device.</summary>
+    private HashSet<string> Nodes(PduData merged)
+    {
+        var e = config.EmonCMS;
+        var nodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { e.Node };
+        if (e.Transport == EmonCmsTransport.Mqtt && MetricsHelper.EmonCmsSplitsByDevice(config))
+            foreach (var r in MetricsHelper.EnumerateReadings(merged)) nodes.Add(r.Device);
+        return nodes;
+    }
+
     private async Task<bool> EnsureFeed(Dictionary<string, EmonFeed> byName, string name, string tag, int engine, int interval, int dataType, CancellationToken ct)
     {
         if (byName.ContainsKey(name)) return false;
@@ -243,10 +251,20 @@ public sealed class EmonCmsFeedSync
 
     private async Task<List<EmonInput>> GetInputs(CancellationToken ct)
     {
-        using var doc = await GetJson("input/list.json", null, ct);
+        // getinputs carries no last values, so one unencodable value elsewhere on the server cannot empty the reply.
+        using var doc = await GetJson("input/getinputs.json", null, ct);
+        return ParseInputs(doc.RootElement);
+    }
+
+    /// <summary>Inputs from input/getinputs: {node: {name: {id, processList}}}.</summary>
+    internal static List<EmonInput> ParseInputs(JsonElement root)
+    {
         var list = new List<EmonInput>();
-        foreach (var el in doc.RootElement.EnumerateArray())
-            list.Add(new EmonInput(GetInt(el, "id"), GetString(el, "name"), GetString(el, "processList"), GetString(el, "nodeid")));
+        if (root.ValueKind != JsonValueKind.Object) return list;
+        foreach (var node in root.EnumerateObject())
+            if (node.Value.ValueKind == JsonValueKind.Object)
+                foreach (var input in node.Value.EnumerateObject())
+                    list.Add(new EmonInput(GetInt(input.Value, "id"), input.Name, GetString(input.Value, "processList"), node.Name));
         return list;
     }
 
@@ -305,12 +323,32 @@ public sealed class EmonCmsFeedSync
             throw new Exception(doc.RootElement.TryGetProperty("message", out var m) ? (m.GetString() ?? body) : body);
     }
 
+    private bool jsonProcessLists;
+
+    /// <summary>Sets a processlist as text, or as JSON once the server has refused text (EmonCMS 12).</summary>
+    private async Task SetProcessList(string path, Dictionary<string, string> query, string processList, CancellationToken ct)
+    {
+        if (!jsonProcessLists)
+            try
+            {
+                await PostForm(path, query, new() { ["processlist"] = processList }, ct);
+                return;
+            }
+            catch (Exception ex) when (ex.Message.StartsWith("Invalid process list format", StringComparison.Ordinal))
+            {
+                jsonProcessLists = true;
+            }
+        await PostForm(path, query, new() { ["processlist"] = ProcessSlot.ToJson(processList) }, ct);
+    }
+
     private async Task<JsonDocument> GetJson(string path, Dictionary<string, string>? query, CancellationToken ct)
     {
         using var resp = await http.GetAsync(Url(path, query), ct);
         var body = await resp.Content.ReadAsStringAsync(ct);
         if (!resp.IsSuccessStatusCode)
             throw new Exception($"HTTP {(int)resp.StatusCode} from {path}: {body}");
+        if (string.IsNullOrWhiteSpace(body))
+            throw new Exception($"{path} returned an empty reply (HTTP {(int)resp.StatusCode}).");
         return JsonDocument.Parse(body);
     }
 
