@@ -103,10 +103,12 @@ public static class FlowGraphBuilder
                 second.TryGetValue(key, out var y);
                 var link = x ?? y!;
                 if (dc.Contains(link.Source) && dc.Contains(link.Target)) continue;
+                // DC amps into an inverter have no AC equivalent.
+                var fromDc = dc.Contains(link.Source);
                 result.Add(link with
                 {
-                    Value = (x?.Value ?? 0) + (y?.Value ?? 0),
-                    Known = (x?.Known ?? true) && (y?.Known ?? true),
+                    Value = fromDc ? 0 : (x?.Value ?? 0) + (y?.Value ?? 0),
+                    Known = !fromDc && (x?.Known ?? true) && (y?.Known ?? true),
                     Unaccounted = (x?.Unaccounted ?? false) || (y?.Unaccounted ?? false),
                 });
             }

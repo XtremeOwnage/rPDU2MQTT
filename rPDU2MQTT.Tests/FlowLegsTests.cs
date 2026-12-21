@@ -192,6 +192,7 @@ public class FlowLegsTests
         Assert.Equal(7, Node(g, "ch3").Value);
         Assert.Equal(12, Node(g, "solar").Value);
         Assert.Equal(54, Assert.Single(g.Links, l => l.Source == "inv" && l.Target == "main").Value);
+        Assert.False(Assert.Single(g.Edges!, l => l.Source == "solar" && l.Target == "inv").Known);
         Assert.Equal([25, 29], Node(g, "main").Legs!);
         Assert.Equal([5, 0], Node(g, "ch5").Legs!);
         Assert.All(g.Nodes, n => Assert.Null(n.Imbalance));
