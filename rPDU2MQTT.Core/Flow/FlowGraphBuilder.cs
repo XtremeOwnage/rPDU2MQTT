@@ -388,9 +388,11 @@ public static class FlowGraphBuilder
         // Demand a single child draws through one of its feeders, split if it has several.
         double DemandShare(string child, HashSet<string> path)
             => Need(child, path) / Math.Max(1, incoming.TryGetValue(child, out var f) ? f.Count : 1);
-        // What one feeder supplies of a child: what the others' meters leave, where they say it all.
+        // What one feeder supplies of a child: its own reading into an inverter, else what the others' meters leave.
         double ShareOf(string from, string child, HashSet<string> path)
-            => FedAlongside(from, child)
+            => Converts(child) ? Math.Max(0, leaf[from] - (outgoing.TryGetValue(from, out var siblings)
+                    ? siblings.Where(c => !string.Equals(c, child, StringComparison.OrdinalIgnoreCase) && leaf.ContainsKey(c)).Sum(c => leaf[c]) : 0))
+            : FedAlongside(from, child)
                 ? Math.Max(0, Need(child, path) - incoming[child]
                     .Where(f => !string.Equals(f, from, StringComparison.OrdinalIgnoreCase)).Sum(f => leaf[f]))
                 : DemandShare(child, path);

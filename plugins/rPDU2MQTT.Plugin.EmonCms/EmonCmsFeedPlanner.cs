@@ -208,6 +208,17 @@ public static class EmonCmsFeedPlanner
                             ? have
                             : sourced[t.Node.Id] = new HashSet<string>(StringComparer.OrdinalIgnoreCase)).Add(metric);
                 }
+            // A bound source counts whether or not it has a reading at this moment, so the plan does not flip with the live values.
+            foreach (var n in config.EnergyFlow.Nodes)
+                foreach (var src in n.AllSources())
+                    foreach (var key in Core.Flow.FlowMetricKey.Keys(src.Metric ?? "", src.Direction))
+                    {
+                        var lane = key.EndsWith(Core.Flow.FlowMetricKey.InSuffix, StringComparison.Ordinal);
+                        var id = lane ? n.Id + Core.Flow.FlowMetricKey.InSuffix : n.Id;
+                        if (string.IsNullOrEmpty(n.Id) || !tiersOf.ContainsKey(id)) continue;
+                        (sourced.TryGetValue(id, out var have) ? have : sourced[id] = new HashSet<string>(StringComparer.OrdinalIgnoreCase))
+                            .Add(lane ? key[..^Core.Flow.FlowMetricKey.InSuffix.Length] : key);
+                    }
 
             string powerMetric = Core.Flow.FlowGraphBuilder.DefaultMetric;
             string? energyMetric = flow.Select(x => x.Metric)
