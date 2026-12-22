@@ -16,6 +16,7 @@ A hierarchy of nodes: grid, solar, battery, inverter, panels, breakers, loads. P
 | **Balance** | Which nodes make up Solar, Grid, Battery and Home |
 | **Tags** | Tags for filters and exports. [Tags](nodes.md#tags) |
 | **Flow**, **Roll-up**, **Hierarchy**, **Settings** | Diagrams and the roll-up. [Flow](flow.md) |
+| **Power Map** | PDUs, outlets and connected devices. [Power Map](flow.md#power-map) |
 | **Trends**, **Node Trends**, **Node Data** | History. [Trends](trends.md) |
 | **Circuit Finder**, **Breaker Panels** | Breaker panels. [Panels and circuits](panels.md) |
 | **Floor Plans** | Rooms, items and wiring. [Floor plans](floor-plans.md) |

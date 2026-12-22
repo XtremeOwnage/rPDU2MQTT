@@ -55,6 +55,32 @@ Mouse:
 - **Last 7 days…** opens **History…** on the last 7 days.
 - **History…** charts the last hour, 6 hours, 24 hours, 7 days or 30 days, with what the node feeds broken out.
 
+## Power Map
+
+**Dashboards › Power Map**. PDUs and power strips, their outlets, and the device on each outlet.
+
+![Power Map](../assets/screenshots/power-map.webp)
+
+| Control | Options |
+| --- | --- |
+| Scope | PDUs and devices, With supply (adds what feeds the PDUs), Everything |
+| Find | Highlight cards by name or node id |
+| Hide idle | Hide unused outlets at 0 W |
+| Animate | Moving dots along cables carrying power |
+
+| Status | Meaning |
+| --- | --- |
+| On | Reporting |
+| Degraded | PDU warning, one of two feeds down, or partly reporting |
+| Alarm | PDU alarm or outlet relay failure |
+| Off | Outlet switched off |
+| No data | No reading, or the PDU stopped reporting |
+
+- Outlets with the same name are one device with several feeds. `Outlet N` names are not combined.
+- An outlet linked to another PDU on [Hierarchy](#hierarchy) is drawn as the cable to it.
+- Click a card for **Trace**, **History…** and **Edit this node**.
+- With supply and Everything combine the smaller loads of a crowded node into one card. Click it to show them all.
+
 ## Hierarchy
 
 **Energy Flow › Hierarchy**. Drag-and-drop editor for links. Energy flows left to right.

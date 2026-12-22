@@ -2988,51 +2988,37 @@ function hideNodeCard() { if (nodeCardEl) nodeCardEl.classList.remove('show'); }
 // Device templates and the panels that import them live in node-templates.ts.
 
 // ── ribbons.ts ──────────────────────────────────────────────────
-// How a link gets from one bar to the next: a curved band (the default), or a wire on a grid.
-//
-// A band is filled, with a thickness that is the value; it leaves the source bar spanning [sTop, sTop + h]
-// and arrives at the target spanning [tTop, tTop + h]. A wire leaves the middle of that slot and arrives at
-// the middle of the target's, and says the value by its stroke width. Pure functions, testable away from
-// the render.
+// Ribbon and wire paths.
 
-/// One ribbon's geometry: where it starts, where it ends, and how thick it is.
+/// Where a ribbon starts and ends, and how thick it is.
 
 const r2 = (n        ) => Math.round(n * 100) / 100;
 
-/// The closed outline of a curved ribbon, as an SVG path. The right-angle routings draw wires instead
-/// (wirePath below): a band as thick as its flow cannot turn a right angle in a column gap.
+/// The closed outline of a curved ribbon.
 function ribbonOutline(_style             , b      )         {
   return curvedBand(b);
 }
 
-/// The line a stream of particles travels down the band, at fraction `f` across it. It follows the same
-/// route as the outline, or the particles swim outside their own ribbon — the stream is clipped to the band.
+/// The line a particle follows at fraction `f` across the band.
 function lanePath(_style             , b      , f        )         {
   const sY = b.sTop + b.h * f, tY = b.tTop + b.h * f;
   const xc = (b.x1 + b.x2) / 2;
   return `M${r2(b.x1)},${r2(sY)} C${r2(xc)},${r2(sY)} ${r2(xc)},${r2(tY)} ${r2(b.x2)},${r2(tY)}`;
 }
 
-/// One smooth band from source to target.
 function curvedBand({ x1, sTop, x2, tTop, h }      )         {
   const xc = (x1 + x2) / 2;
   return `M${r2(x1)},${r2(sTop)} C${r2(xc)},${r2(sTop)} ${r2(xc)},${r2(tTop)} ${r2(x2)},${r2(tTop)} `
        + `L${r2(x2)},${r2(tTop + h)} C${r2(xc)},${r2(tTop + h)} ${r2(xc)},${r2(sTop + h)} ${r2(x1)},${r2(sTop + h)} Z`;
 }
 
-/// A polyline of right-angle turns, with each corner optionally rounded by `r`.
-///
-/// Rounding is per corner and never eats more than half of either leg, so a short run keeps a sharp turn
-/// rather than collapsing into a curve that overshoots the next one.
+/// A polyline with each corner optionally rounded by `r`.
 function polyline(pts            , r        )         {
   let d = `M${r2(pts[0][0])},${r2(pts[0][1])}`;
   for (let i = 1; i < pts.length - 1; i++) {
     const [px, py] = pts[i - 1], [cx, cy] = pts[i], [nx, ny] = pts[i + 1];
     const inLen = Math.hypot(cx - px, cy - py), outLen = Math.hypot(nx - cx, ny - cy);
-    // A leg shared with the next corner can only give up half of itself. The first and last legs end at a
-    // bar rather than at another corner, so they can give more — but not everything: a corner that eats a
-    // whole leg leaves no straight run at all and the ribbon reads as one continuous bend rather than a
-    // line with rounded corners. Three fifths keeps the curve generous and the line still a line.
+    // First and last legs can give up more to a corner than shared ones.
     const inBudget = i === 1 ? inLen * 0.6 : inLen / 2;
     const outBudget = i === pts.length - 2 ? outLen * 0.6 : outLen / 2;
     const rr = Math.min(r, inBudget, outBudget);
@@ -3045,13 +3031,7 @@ function polyline(pts            , r        )         {
   return d + ` L${r2(last[0])},${r2(last[1])}`;
 }
 
-/// A link drawn as a wire rather than a band, for the right-angle routings.
-///
-/// A band as thick as its flow cannot turn a right angle in a column gap: a 1.5 kW band is hundreds of
-/// pixels thick in a gap a third of that, so every turn became a solid block and the blocks stacked into
-/// one another. A wire keeps the one thing a right-angle layout is for — seeing which circuit goes where —
-/// and says how much by its thickness instead. It leaves the middle of its slot on the source bar, runs to
-/// its source's trunk, along the trunk, and into the middle of its slot on the target bar.
+/// A wire: out of the source, along its trunk, into the target.
 
 function wirePath(style             , w      )         {
   if (Math.abs(w.ty - w.sy) <= 0.5) return `M${r2(w.x1)},${r2(w.sy)} L${r2(w.x2)},${r2(w.ty)}`;
@@ -3060,9 +3040,332 @@ function wirePath(style             , w      )         {
   return polyline([[w.x1, w.sy], [x, w.sy], [x, w.ty], [w.x2, w.ty]], r);
 }
 
-/// How thick a wire is for a band of thickness `h`: ordered like the flows, but never a slab or a hairline.
+/// Wire thickness for a band of thickness `h`.
 function wireWidth(h        )         {
   return Math.max(1.5, Math.min(10, 1.5 + Math.sqrt(Math.max(0, h)) * 0.6));
+}
+
+// ── power-map.ts ────────────────────────────────────────────────
+// Power map: which outlet feeds which device, laid out top to bottom.
+
+const PM_FOLD_OVER = 12, PM_FOLD_KEEP = 8;
+const pmPlainOutlet = (label        ) => /^outlet[\s_#-]*\d*$/i.test(label.trim());
+const pmWorst = (all            )           => {
+  if (!all.length) return 'none';
+  if (all.includes('bad')) return 'bad';
+  if (all.every(s => s === all[0])) return all[0];
+  return 'warn';
+};
+
+/// The cards and cables for a flow graph and the outlet conditions that go with it.
+function powerMap(graph     , devices       , opts                                                           )        {
+  const outlets = new Map             (), pdus = new Map             ();
+  (devices || []).forEach((d     ) => {
+    pdus.set(d.node, d);
+    (d.outlets || []).forEach((o     ) => outlets.set(o.node, { ...o, stale: d.stale }));
+  });
+  const real = (id        ) => !String(id).includes('#');
+  const all = new Map             ((graph.nodes || []).filter((n     ) => real(n.id)).map((n     ) => [n.id, n]));
+  const links = (graph.links || []).filter((l     ) => all.has(l.source) && all.has(l.target));
+  const out = new Map               (), into = new Map               ();
+  links.forEach((l     ) => {
+    out.set(l.source, [...(out.get(l.source) || []), l]);
+    into.set(l.target, [...(into.get(l.target) || []), l]);
+  });
+
+  const reach = (from          , next                          ) => {
+    const seen = new Set(from);
+    for (let todo = [...from]; todo.length;) next(todo.pop() ).forEach(id => { if (!seen.has(id)) { seen.add(id); todo.push(id); } });
+    return seen;
+  };
+  const strips = [...all.values()].filter(n => n.kind === 'pdu').map(n => n.id);
+  let shown = new Set(all.keys());
+  if (opts.scope !== 'all' && strips.length) {
+    shown = reach(strips, id => (out.get(id) || []).map(l => l.target));
+    if (opts.scope === 'supply') reach(strips, id => (into.get(id) || []).map(l => l.source)).forEach(id => shown.add(id));
+  }
+
+  const statusOf = (n     )                                      => {
+    const o = outlets.get(n.id), d = pdus.get(n.id);
+    const held = o || d;
+    if (held?.alarm) return { status: held.alarm === 'warning' ? 'warn' : 'bad', note: held.alarm === 'warning' ? 'PDU warning' : 'PDU alarm' };
+    if (held?.stale) return { status: 'none', note: 'Not reporting' };
+    if (o?.state === 'off') return { status: 'off', note: 'Outlet off' };
+    if (n.value == null) return { status: 'none', note: 'No data' };
+    if (n.partial || n.unreported) return { status: 'warn', note: n.partial ? 'Partly reporting' : 'Own source not reporting' };
+    return { status: 'on' };
+  };
+
+  // An outlet wired on to one node is that node's cable, not a card of its own.
+  const passes = (n     ) => n.kind === 'outlet' && (into.get(n.id) || []).length === 1
+    && (out.get(n.id) || []).length === 1 && shown.has(out.get(n.id) [0].target);
+
+  const cards = new Map                (), cardOf = new Map                ();
+  shown.forEach(id => {
+    const n = all.get(id);
+    if (passes(n)) return;
+    const label = String(n.label || id);
+    // Outlets carrying the same name feed the same device.
+    const leaf = n.kind === 'outlet' && !(out.get(id) || []).length;
+    const key = leaf && !pmPlainOutlet(label) ? 'device:' + label.trim().toLowerCase() : id;
+    cardOf.set(id, key);
+    const s = statusOf(n), held = cards.get(key);
+    if (!held) { cards.set(key, { id: key, ids: [id], label, kind: n.kind || 'node', value: n.value ?? null, ...s, description: n.description }); return; }
+    held.ids.push(id);
+    held.value = held.value == null || n.value == null ? null : held.value + n.value;
+    const merged = pmWorst([held.status, s.status]);
+    const down = (x          ) => x === 'off' || x === 'none';
+    held.note = merged === 'warn' && down(held.status) !== down(s.status) ? 'One feed down' : held.note || s.note;
+    held.status = merged;
+  });
+
+  let edges           = [];
+  links.forEach((l     ) => {
+    if (!shown.has(l.source) || !shown.has(l.target)) return;
+    const s = all.get(l.source), t = all.get(l.target);
+    if (passes(t)) return;
+    const via = passes(s) ? s : t.kind === 'outlet' ? t : null;
+    const from = passes(s) ? cardOf.get(into.get(s.id) [0].source) : cardOf.get(l.source);
+    const to = cardOf.get(l.target);
+    if (!from || !to || from === to) return;
+    const o = via && outlets.get(via.id);
+    edges.push({
+      from, to, value: via ? via.value ?? null : l.known === false ? null : l.value,
+      outlet: via ? o?.number ?? (Number(/:(\d+)$/.exec(via.id)?.[1] ?? NaN) + 1 || undefined) : undefined,
+      outletId: via?.id, status: via ? statusOf(via).status : l.known === false ? 'none' : 'on',
+    });
+  });
+
+  const nodes = () => [...cards.values()];
+  let idle = 0;
+  if (opts.hideIdle) for (let again = true; again;) {
+    again = false;
+    const feeding = new Set(edges.map(e => e.from));
+    nodes().forEach(n => {
+      if (feeding.has(n.id) || n.kind === 'pdu' || n.value !== 0 || n.status === 'bad' || n.status === 'warn') return;
+      if (n.status === 'off' && !pmPlainOutlet(n.label)) return;
+      cards.delete(n.id); idle++; again = true;
+    });
+    edges = edges.filter(e => cards.has(e.from) && cards.has(e.to));
+  }
+
+  // The smaller loads under a crowded node share one card.
+  if (opts.scope !== 'devices') {
+    const feeds = new Map                (), feeding = new Set(edges.map(e => e.from));
+    edges.forEach(e => feeds.set(e.to, (feeds.get(e.to) || 0) + 1));
+    [...feeding].forEach(id => {
+      if (opts.open?.has(id)) return;
+      const ends = edges.filter(e => e.from === id && !feeding.has(e.to) && feeds.get(e.to) === 1)
+        .map(e => cards.get(e.to) ).sort((a, b) => (b.value ?? -1) - (a.value ?? -1));
+      if (ends.length <= PM_FOLD_OVER) return;
+      const small = ends.slice(PM_FOLD_KEEP), gone = new Set(small.map(n => n.id)), key = id + '#more';
+      const known = small.filter(n => n.value != null);
+      const value = known.length ? known.reduce((sum, n) => sum + n.value , 0) : null;
+      const status = small.some(n => n.status === 'bad') ? 'bad' : small.some(n => n.status === 'warn') ? 'warn' : value == null ? 'none' : 'on';
+      gone.forEach(g => cards.delete(g));
+      edges = edges.filter(e => !gone.has(e.to));
+      cards.set(key, { id: key, ids: small.flatMap(n => n.ids), label: `${small.length} more`, kind: 'more', value, status, folds: id });
+      edges.push({ from: id, to: key, value, status: value == null ? 'none' : 'on' });
+    });
+  }
+  return { nodes: nodes(), edges, idle };
+}
+
+const PM_CHAR = 7.7, PM_TEXT_W = 122;
+/// A label on at most two lines.
+function pmWrap(label        )           {
+  const max = Math.floor(PM_TEXT_W / PM_CHAR);
+  const cut = (s        ) => s.length > max ? s.slice(0, max - 1).trimEnd() + '…' : s;
+  if (label.length <= max) return [label];
+  const at = Math.max(label.lastIndexOf(' ', max), label.lastIndexOf('-', max - 1) + 1, label.lastIndexOf('_', max - 1) + 1);
+  const head = at > 0 ? label.slice(0, at).trimEnd() : label.slice(0, max);
+  return [head, cut(label.slice(head.length).trim())];
+}
+
+/// Least-squares positions in the given order, each at least its gap from the one before.
+function pmSpread(want          , gap          )           {
+  const off           = [];
+  want.forEach((_, i) => off.push(i ? off[i - 1] + gap[i] : 0));
+  const blocks                               = [];
+  want.forEach((w, i) => {
+    blocks.push({ sum: w - off[i], n: 1 });
+    while (blocks.length > 1 && blocks[blocks.length - 2].sum / blocks[blocks.length - 2].n > blocks[blocks.length - 1].sum / blocks[blocks.length - 1].n) {
+      const b = blocks.pop() , a = blocks[blocks.length - 1];
+      a.sum += b.sum; a.n += b.n;
+    }
+  });
+  const at           = [];
+  blocks.forEach(b => { for (let i = 0; i < b.n; i++) at.push(b.sum / b.n + off[at.length]); });
+  return at;
+}
+
+const PM_GAP = 28, PM_PILL_W = 128, PM_PILL_H = 22, PM_LANE = 9;
+
+/// Card positions and cable routes.
+function pmLayout(map       )           {
+
+  const box = new Map               ();
+  if (!map.nodes.length) return { width: 0, height: 0, box, routes: [] };
+  const kids = new Map                  (), feeders = new Map                  ();
+  map.edges.forEach(e => {
+    kids.set(e.from, [...(kids.get(e.from) || []), e.to]);
+    feeders.set(e.to, [...(feeders.get(e.to) || []), e.from]);
+  });
+
+  const depth = new Map                ();
+  const down = (id        , seen             )         => {
+    if (depth.has(id)) return depth.get(id) ;
+    if (seen.has(id)) return 0;
+    seen.add(id);
+    const d = Math.max(-1, ...(feeders.get(id) || []).map(f => down(f, seen))) + 1;
+    seen.delete(id);
+    depth.set(id, d);
+    return d;
+  };
+  map.nodes.forEach(n => down(n.id, new Set()));
+  // A feeder sits just above the first thing it feeds.
+  [...map.nodes].sort((a, b) => depth.get(b.id)  - depth.get(a.id) ).forEach(n => {
+    const under = (kids.get(n.id) || []).map(k => depth.get(k) );
+    if (under.length) depth.set(n.id, Math.max(depth.get(n.id) , Math.min(...under) - 1));
+  });
+
+  const layers           = Array.from({ length: Math.max(...depth.values()) + 1 }, () => []);
+  const slot = new Map              (), lines = new Map                  ();
+  const place = (n        ) => {
+    if (slot.has(n.id)) return;
+    const text = pmWrap(n.label);
+    lines.set(n.id, text);
+    const feeds = (feeders.get(n.id) || []).length;
+    const s       = { id: n.id, w: Math.max(130, Math.min(150, Math.max(...text.map(t => t.length)) * PM_CHAR + 34), feeds * 34), h: 66 + text.length * 18, x: 0, card: true };
+    slot.set(n.id, s);
+    layers[depth.get(n.id) ].push(s);
+  };
+  // Depth first, so what one node feeds starts out side by side.
+  const byId = new Map(map.nodes.map(n => [n.id, n]));
+  const walk = (id        ) => { if (slot.has(id)) return; place(byId.get(id) ); (kids.get(id) || []).forEach(walk); };
+  map.nodes.filter(n => !(feeders.get(n.id) || []).length).sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true })).forEach(n => walk(n.id));
+  map.nodes.forEach(n => walk(n.id));
+
+  const segs          = layers.map(() => []);
+  const chains = map.edges.map((e, edge) => {
+    const chain        = [];
+    let at = slot.get(e.from) ;
+    const last = depth.get(e.to) ;
+    for (let d = depth.get(e.from) ; d < last; d++) {
+      let to = slot.get(e.to) ;
+      if (d + 1 < last) { to = { id: `${edge}:${d}`, w: 10, h: 0, x: 0, card: false }; layers[d + 1].push(to); }
+      const seg = { from: at, to, edge, sx: 0, tx: 0, lane: -1 };
+      segs[d].push(seg); chain.push(seg);
+      at = to;
+    }
+    return chain;
+  });
+
+  const mean = (v          ) => v.reduce((a, b) => a + b, 0) / v.length;
+  const near = (s      , d        , up         ) => up
+    ? (segs[d - 1] || []).filter(g => g.to === s).map(g => g.from)
+    : segs[d].filter(g => g.from === s).map(g => g.to);
+  const crossings = () => segs.reduce((sum, list, d) => {
+    const a = new Map(layers[d].map((s, i) => [s, i])), b = new Map((layers[d + 1] || []).map((s, i) => [s, i]));
+    let n = 0;
+    for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++)
+      if ((a.get(list[i].from)  - a.get(list[j].from) ) * (b.get(list[i].to)  - b.get(list[j].to) ) < 0) n++;
+    return sum + n;
+  }, 0);
+  let best = layers.map(l => [...l]), fewest = crossings();
+  for (let sweep = 0; sweep < 8 && fewest; sweep++) {
+    const up = sweep % 2 === 0;
+    for (let k = 1; k < layers.length; k++) {
+      const d = up ? k : layers.length - 1 - k;
+      const other = new Map(layers[up ? d - 1 : d + 1].map((s, i) => [s, i]));
+      const key = new Map(layers[d].map((s, i) => { const n = near(s, d, up); return [s, n.length ? mean(n.map(x => other.get(x) )) : i]; }));
+      layers[d].sort((a, b) => key.get(a)  - key.get(b) );
+    }
+    const now = crossings();
+    if (now < fewest) { fewest = now; best = layers.map(l => [...l]); }
+  }
+  best.forEach((l, d) => { layers[d] = l; });
+
+  layers.forEach(l => { let x = 0; l.forEach(s => { s.x = x + s.w / 2; x += s.w + PM_GAP; }); });
+  const settle = (d        , up         ) => {
+    const l = layers[d];
+    const want = l.map(s => { const n = near(s, d, up); return n.length ? mean(n.map(x => x.x)) : s.x; });
+    pmSpread(want, l.map((s, i) => i ? (s.w + l[i - 1].w) / 2 + PM_GAP : 0)).forEach((x, i) => { l[i].x = x; });
+  };
+  for (let pass = 0; pass < 8; pass++) {
+    for (let d = layers.length - 2; d >= 0; d--) settle(d, false);
+    if (pass < 7) for (let d = 1; d < layers.length; d++) settle(d, true);
+  }
+  const all = layers.flat();
+  const left = Math.min(...all.map(s => s.x - s.w / 2)) - 40;
+  all.forEach(s => { s.x -= left; });
+  const width = Math.max(...all.map(s => s.x + s.w / 2)) + 40;
+
+  // Cables leave and arrive side by side, in the order they fan out.
+  const fan = (s      , list       , arriving         ) => {
+    if (!list.length) return;
+    list.sort((a, b) => arriving ? a.from.x - b.from.x : a.to.x - b.to.x);
+    const step = list.length < 2 ? 0 : Math.min(arriving ? 34 : 15, (s.w - 28) / (list.length - 1));
+    list.forEach((g, i) => { const x = s.x + (i - (list.length - 1) / 2) * step; if (arriving) g.tx = x; else g.sx = x; });
+  };
+  layers.forEach((l, d) => l.forEach(s => {
+    fan(s, segs[d].filter(g => g.from === s), false);
+    fan(s, (segs[d - 1] || []).filter(g => g.to === s), true);
+  }));
+
+  const routes            = map.edges.map(() => ({ d: '', x: 0, y: 0, row: 0 }));
+  const top           = [24], tall = layers.map(l => Math.max(0, ...l.map(s => s.h)));
+  const laneY             = [];
+  segs.forEach((list, d) => {
+    if (d === layers.length - 1) return;
+    list.forEach(g => {
+      const alone = list.filter(o => o.from === g.from).length === 1;
+      if (Math.abs(g.sx - g.tx) < 1 || (alone && Math.abs(g.sx - g.tx) < g.from.w / 2 - 16)) g.sx = g.tx;
+    });
+    const bent = list.filter(g => g.sx !== g.tx).sort((a, b) => Math.abs(b.sx - b.tx) - Math.abs(a.sx - a.tx));
+    const clash = (g     , o     , lane        ) => {
+      const apart = Math.max(g.sx, g.tx) + 12 < Math.min(o.sx, o.tx) || Math.max(o.sx, o.tx) + 12 < Math.min(g.sx, g.tx);
+      return (lane === o.lane && !apart) || (Math.abs(g.sx - o.tx) < 5 && lane > o.lane) || (Math.abs(g.tx - o.sx) < 5 && lane < o.lane);
+    };
+    const put        = [];
+    bent.forEach(g => {
+      let lane = 0;
+      while (lane < bent.length && put.some(o => clash(g, o, lane))) lane++;
+      g.lane = lane; put.push(g);
+    });
+    const lanes = Math.max(0, ...put.map(g => g.lane + 1));
+
+    // Pills stand above the card they feed, stacked where they would touch.
+    const ends = list.filter(g => g.to.card && map.edges[g.edge].outlet != null).sort((a, b) => a.tx - b.tx);
+    const rowEnd           = [];
+    ends.forEach(g => {
+      let row = 0;
+      while (rowEnd[row] != null && g.tx - PM_PILL_W / 2 < rowEnd[row] + 4) row++;
+      rowEnd[row] = g.tx + PM_PILL_W / 2;
+      routes[g.edge].row = row;
+    });
+    const y0 = top[d] + tall[d];
+    laneY[d] = Array.from({ length: lanes }, (_, i) => y0 + 24 + i * PM_LANE);
+    top[d + 1] = y0 + 44 + lanes * PM_LANE + (rowEnd.length ? rowEnd.length * PM_PILL_H + 10 : 0);
+  });
+
+  layers.forEach((l, d) => l.filter(s => s.card).forEach(s =>
+    box.set(s.id, { x: s.x - s.w / 2, y: top[d], w: s.w, h: s.h, lines: lines.get(s.id)  })));
+  chains.forEach((chain, i) => {
+    if (!chain.length) return;
+    const pts             = [];
+    chain.forEach((g, k) => {
+      const d = depth.get(map.edges[i].from)  + k;
+      const y1 = g.from.card ? top[d] + g.from.h : top[d];
+      pts.push([g.sx, y1]);
+      if (g.sx !== g.tx) pts.push([g.sx, laneY[d][g.lane]], [g.tx, laneY[d][g.lane]]);
+      pts.push([g.tx, top[d + 1]]);
+    });
+    const turns = pts.filter((p, k) => !k || k === pts.length - 1 || !(p[0] === pts[k - 1][0] && p[0] === pts[k + 1][0]));
+    const end = chain[chain.length - 1];
+    routes[i] = { ...routes[i], d: polyline(turns, 8), x: end.tx, y: top[depth.get(map.edges[i].to) ] - 17 - routes[i].row * PM_PILL_H };
+  });
+  return { width: Math.ceil(width), height: Math.ceil(top[layers.length - 1] + tall[layers.length - 1] + 24), box, routes };
 }
 
 // ── flow-view.ts ────────────────────────────────────────────────
@@ -5273,11 +5576,9 @@ const branchHue = (branch        ) => (branch * 57 + 205) % 360;
 const treeFill = (t          ) => `hsl(${t.hue ?? branchHue(t.branch)} ${t.hue != null ? 78 : 62}% ${Math.min(76, 44 + t.depth * 7)}%)`;
 
 // ── flow-card.ts ────────────────────────────────────────────────
-// The details card for one node in the sunburst and the treemap: the Sankey's hover card, plus where the
-// node sits in the tree those two views draw — its share of the whole and of its parent, and the path to it.
+// The node details card, and the readings it lists.
 
-/// Where a node sits in the drawn tree. A node fed from two parents is drawn once under each, so this is
-/// about the piece under the pointer, not the node as a whole.
+/// Where the piece under the pointer sits in the drawn tree.
 
 const pct = (part        , whole        ) => {
   if (!(whole > 0)) return '—';
@@ -5304,7 +5605,6 @@ function flowCardRows(n     , place           , ctx                             
     rows.push(el('div', { class: 'nh-warn', text: `${fmt(Math.abs(n.imbalance))} ${n.imbalance > 0 ? 'more leaves than arrives' : 'short of what it passes on'}` }));
   rows.push(...(ctx.readings || []));
 
-  // Shares: the question these two views answer.
   rows.push(el('div', { class: 'nh-head', text: 'Share' }));
   rows.push(el('div', { class: 'nh-row' }, el('span', { class: 'nh-name', text: 'of the total' }),
     el('span', { class: 'nh-num', text: pct(place.value, place.total) })));
@@ -5354,7 +5654,13 @@ function refreshReadings(path        )                   {
   return readingsPending;
 }
 
-/// A node's other readings, the one the diagram is drawn by left out. Nothing for a metric it lacks.
+/// One held reading of a node, or null.
+function heldReading(id        , metric        )                                          {
+  const r = readings?.byNode.get(id)?.find((x     ) => x.metric === metric);
+  return r ? { value: r.value, units: r.units || '' } : null;
+}
+
+/// A node's readings, without the one the diagram is drawn by.
 function readingRows(id        , drawn        )        {
   const held = readings?.byNode.get(id) || [];
   const rows = READINGS
@@ -7127,6 +7433,299 @@ function addFlowSection(nav     , sections     ) {
   metricSel.addEventListener('change', () => syncLive());
 
   link.onclick = () => { activate(link, sec); syncCostOptions(); syncLive(); load(); showDayNote(); };
+}
+
+// ── sections/power-map.ts ───────────────────────────────────────
+// The Power Map page: PDUs, their outlets and what each one feeds, live.
+
+const PM_STATUS                           = { on: 'On', warn: 'Degraded', bad: 'Alarm', off: 'Off', none: 'No data' };
+const PM_KINDS                         = { pdu: 'PDU', panel: 'Panel', breaker: 'Breaker', inverter: 'Inverter', battery: 'Battery', solar: 'Solar', grid: 'Grid', more: 'Loads' };
+const PM_ICONS                         = {
+  pdu: 'M13 3 6 13h5l-1 8 8-11h-6z',
+  outlet: 'M9 3v5M15 3v5M6 8h12v4a6 6 0 0 1-12 0zM12 18v3',
+  panel: 'M5 3h14v18H5zM12 3v18M8 8h1M8 12h1M8 16h1M15 8h1M15 12h1M15 16h1',
+  breaker: 'M12 3v5M12 16v5M12 16 7 9M10 8h4M10 16h4',
+  inverter: 'M3 5h18v14H3zM6 12c2-5 4-5 6 0s4 5 6 0',
+  battery: 'M4 8h14v9H4zM18 11h2v3h-2M8 10v5M12 10v5',
+  solar: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2',
+  grid: 'M9 3h6l3 18M9 3 6 21M4 8h16M7 13h10M8 8l9 5M16 8l-9 5M7 13l11 8M17 13 6 21',
+  more: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
+};
+const pmPref = (key        , fallback        ) => { try { return localStorage.getItem('rpdu-power-map-' + key) ?? fallback; } catch { return fallback; } };
+const pmKeep = (key        , value        ) => { try { localStorage.setItem('rpdu-power-map-' + key, value); } catch { /* this session only */ } };
+
+function addPowerMapSection(nav     , sections     ) {
+  const link = navLink(nav, 'Power Map', '⎇');
+  const sec = el('div', { class: 'section' }); sections.appendChild(sec);
+
+  const scopeSel = el('select', { title: 'What the map covers' })                     ;
+  ([['devices', 'PDUs and devices'], ['supply', 'With supply'], ['all', 'Everything']]                       )
+    .forEach(([v, t]) => scopeSel.appendChild(el('option', { value: v, text: t })));
+  scopeSel.value = pmPref('scope', 'devices');
+  if (!scopeSel.value) scopeSel.value = 'devices';
+  const find = el('input', { type: 'text', placeholder: 'Find…', 'aria-label': 'Find' });
+  const toggle = (label        , key        , onChange            ) => {
+    const box = el('input', { type: 'checkbox' })                    ;
+    box.checked = pmPref(key, '1') !== '0';
+    box.onchange = () => { pmKeep(key, box.checked ? '1' : '0'); onChange(); };
+    return { box, wrap: el('label', {}, box, label) };
+  };
+  const hideIdle = toggle('Hide idle', 'hide-idle', () => render());
+  const animate = toggle('Animate', 'animate', () => render());
+  const instSel = instanceSelector(() => { syncLive(); load(); });
+  const count = el('span', { class: 'ld-count' });
+  sec.appendChild(el('div', { class: 'flow-head' }, el('h2', { text: 'Power Map' }),
+    el('div', { class: 'ld-toolbar' }, scopeSel, find, hideIdle.wrap, animate.wrap, instSel.wrap, count)));
+  const wrap = el('div'); sec.appendChild(wrap);
+
+  let graph      = null, devices        = [], devicesAt = 0;
+  let map        = { nodes: [], edges: [], idle: 0 };
+  let drawn = '', stage      = null, svg      = null, zoom      = null, held = false;
+  let cardFor                = null, traced                = null;
+  const open = new Set        ();
+  const parts = { node: new Map             (), edge: []          };
+  const menu = makeMenu(() => stage, 'ctx-menu', () => { if (held) render(); });
+
+  const watts = (v               ) => v == null ? 'no data' : formatMeasure(Math.abs(v) < 10 ? Math.round(v * 10) / 10 : Math.round(v), graph?.units || 'W');
+  const feedsOf = (id        ) => map.edges.filter(e => e.to === id);
+  const fedBy = (id        ) => map.edges.filter(e => e.from === id);
+  const nameOf = (id        ) => map.nodes.find(n => n.id === id)?.label || id;
+
+  /// Under the name: what the cable's pill does not already say.
+  const subOf = (n        )         => {
+    if (n.value == null || n.status === 'none') return n.status === 'none' && n.note ? n.note : PM_STATUS.none;
+    const feeds = feedsOf(n.id);
+    if (feeds.length === 1 && feeds[0].outlet != null && n.kind === 'outlet') {
+      const today = heldReading(n.ids[0], 'energy_d');
+      return today ? `${formatMeasure(Math.round(today.value * 100) / 100, today.units)} today` : PM_STATUS[n.status];
+    }
+    return watts(n.value);
+  };
+  const pillOf = (e        ) => `Outlet ${e.outlet} · ${e.status === 'off' ? 'off' : watts(e.value)}`;
+  const cableWidth = (v               ) => v == null || v <= 0 ? 1.5 : Math.min(6, 1.5 + Math.log10(1 + v) * 0.9);
+
+  const trace = (ids                    ) => {
+    if (!svg) return;
+    svg.classList[ids ? 'add' : 'remove']('pm-focus');
+    parts.node.forEach((p, id) => p.g.classList[ids?.has(id) ? 'add' : 'remove']('on-path'));
+    parts.edge.forEach((p, i) => {
+      const e = map.edges[i], on = ids?.has(e.from) && ids.has(e.to) ? 'add' : 'remove';
+      [p.g, p.tag].forEach(g => g?.classList[on]('on-path'));
+    });
+  };
+  const lineage = (id        ) => {
+    const seen = new Set([id]);
+    const go = (at        , next                         , mine             ) => next(at).forEach(x => { if (!mine.has(x)) { mine.add(x); seen.add(x); go(x, next, mine); } });
+    go(id, x => feedsOf(x).map(e => e.from), new Set([id]));
+    go(id, x => fedBy(x).map(e => e.to), new Set([id]));
+    return seen;
+  };
+  const refocus = () => {
+    const q = String(find.value || '').trim().toLowerCase();
+    if (q) trace(new Set(map.nodes.filter(n => [n.label, ...n.ids].some(t => t.toLowerCase().includes(q))).map(n => n.id)));
+    else trace(traced && parts.node.has(traced) ? lineage(traced) : null);
+  };
+  find.oninput = refocus;
+
+  const cardRows = (n        )        => {
+    const model = devices.find((d     ) => d.node === n.id)?.model;
+    const row = (name        , value        ) => el('div', { class: 'nh-row' }, el('span', { class: 'nh-name', text: name }), el('span', { class: 'nh-num', text: value }));
+    const rows        = [el('div', { class: 'nh-title', text: n.label })];
+    if (n.kind !== 'more') rows.push(el('div', { class: 'nh-sub', text: [model, n.ids.join(' · ')].filter(Boolean).join(' · ') }));
+    if (n.description) rows.push(el('div', { class: 'nh-description', text: n.description }));
+    rows.push(el('div', { class: 'nh-value' + (n.value == null ? ' nh-unknown' : ''), text: watts(n.value) }));
+    if (n.note) rows.push(el('div', { class: 'nh-warn', text: n.note }));
+    if (n.ids.length === 1) rows.push(...readingRows(n.ids[0], 'realpower'));
+    const feeds = feedsOf(n.id);
+    if (feeds.length) rows.push(el('div', { class: 'nh-head', text: 'Fed by' }),
+      ...feeds.map(e => row(nameOf(e.from) + (e.outlet != null ? ` · outlet ${e.outlet}` : ''), e.status === 'off' ? 'off' : watts(e.value))));
+    return rows;
+  };
+  const showCard = (ev     , id        ) => {
+    const n = map.nodes.find(x => x.id === id);
+    if (!n) return;
+    cardFor = id;
+    showNodeCard(sec, ev, cardRows(n));
+    loadReadings();
+  };
+
+  const loadReadings = () => refreshReadings(withInstance('/api/flow/readings', instSel)).then(fresh => {
+    if (!fresh) return;
+    paint();
+    const n = cardFor && map.nodes.find(x => x.id === cardFor);
+    if (n) updateNodeCard(cardRows(n));
+  });
+
+  const openMenu = (e     , n        ) => {
+    e.preventDefault?.(); e.stopPropagation?.();
+    hideNodeCard();
+    if (n.folds) { open.add(n.folds); render(); return; }
+    const kids = fedBy(n.id);
+    menu.open(e, [
+      { label: n.label, head: true },
+      { label: traced === n.id ? 'Clear the trace' : 'Trace', run: () => { traced = traced === n.id ? null : n.id; find.value = ''; refocus(); } },
+      { label: 'History…', run: () => openHistorySheet({
+        title: n.label, nodes: n.ids, lineLabel: n.label, editNode: false,
+        labelOf: (id        ) => (graph?.nodes || []).find((x     ) => x.id === id)?.label || id,
+        parts: n.ids.length > 1 ? n.ids : kids.flatMap(k => k.outletId ? [k.outletId] : map.nodes.find(x => x.id === k.to)?.ids || []),
+        partsLabel: n.ids.length > 1 ? 'Feeds' : 'What it feeds',
+      }) },
+      open.has(n.id) && { label: 'Show fewer', run: () => { open.delete(n.id); render(); } },
+      (state.data?.EnergyFlow?.Nodes || []).some((x     ) => x.Id === n.id) && {
+        label: 'Edit this node', disabled: state.viewer,
+        run: () => {
+          editNodeOnNextOpen(n.id);
+          (Array.from(document.querySelectorAll('nav a'))         ).find(a => a.dataset.label === 'Nodes')?.click();
+        },
+      },
+    ]);
+  };
+
+  /// Readings and states onto what is already drawn.
+  const paint = () => {
+    map.nodes.forEach(n => {
+      const p = parts.node.get(n.id);
+      if (!p) return;
+      p.g.setAttribute('class', `pm-node is-${n.status}` + (p.g.classList.contains('on-path') ? ' on-path' : ''));
+      p.sub.textContent = subOf(n);
+      p.g.setAttribute('aria-label', `${n.label}, ${watts(n.value)}, ${n.note || PM_STATUS[n.status]}`);
+    });
+    map.edges.forEach((e, i) => {
+      const p = parts.edge[i];
+      if (!p) return;
+      const w = cableWidth(e.value), flowing = e.status !== 'off' && (e.value ?? 0) > 0;
+      p.g.setAttribute('class', `pm-cable is-${e.status}` + (p.g.classList.contains('on-path') ? ' on-path' : ''));
+      p.line.setAttribute('stroke-width', w.toFixed(2));
+      p.stream.setAttribute('visibility', flowing && animate.box.checked ? 'visible' : 'hidden');
+      p.stream.setAttribute('stroke-width', Math.max(1.2, w * 0.5).toFixed(2));
+      if (!p.text) return;
+      const text = pillOf(e), half = text.length * 3.35 + 9;
+      p.text.textContent = text;
+      p.pill.setAttribute('x', (p.x - half).toFixed(1));
+      p.pill.setAttribute('width', (half * 2).toFixed(1));
+    });
+  };
+
+  const legend = () => el('div', { class: 'pm-legend' },
+    el('span', { class: 'pm-legend-item' }, el('span', { class: 'pm-key-cable' }), 'Power cable, wider for more power'),
+    ...(Object.keys(PM_STATUS)              ).map(s => el('span', { class: 'pm-legend-item' }, el('span', { class: `pm-key is-${s}` }), PM_STATUS[s])));
+
+  const redraw = () => {
+    const view = zoom?.view?.();
+    zoom?.();
+    hideNodeCard();
+    wrap.innerHTML = '';
+    parts.node.clear(); parts.edge = [];
+    const at = pmLayout(map);
+    svg = svgEl('svg', { viewBox: `0 0 ${at.width} ${at.height}`, width: at.width, height: at.height, class: 'pm-svg' });
+    map.edges.forEach((e, i) => {
+      const r = at.routes[i];
+      const g = svgEl('g', { class: 'pm-cable', 'data-from': e.from, 'data-to': e.to });
+      const line = svgEl('path', { d: r.d, class: 'pm-line' });
+      const stream = svgEl('path', { d: r.d, class: 'pm-stream flow-stream', 'stroke-dasharray': '4 36' });
+      g.append(line, stream);
+      svg.appendChild(g);
+      parts.edge.push({ g, line, stream, x: r.x });
+    });
+    map.edges.forEach((e, i) => {
+      if (e.outlet == null) return;
+      const p = parts.edge[i], r = at.routes[i];
+      p.pill = svgEl('rect', { class: 'pm-pill', y: r.y - 9, height: 18, rx: 9 });
+      p.text = svgEl('text', { class: 'pm-pill-text', x: r.x, y: r.y + 4, 'text-anchor': 'middle' });
+      const g = svgEl('g', { class: 'pm-cable pm-tag' });
+      g.append(p.pill, p.text);
+      svg.appendChild(g);
+      p.tag = g;
+    });
+    map.nodes.forEach(n => {
+      const b = at.box.get(n.id) , cx = b.x + b.w / 2 + 3;
+      const g = svgEl('g', { class: 'pm-node', 'data-node': n.id, tabindex: 0, role: 'button' });
+      g.append(
+        svgEl('rect', { class: 'pm-card', x: b.x, y: b.y, width: b.w, height: b.h, rx: 9 }),
+        svgEl('rect', { class: 'pm-bar', x: b.x + 7, y: b.y + 7, width: 6, height: b.h - 14, rx: 3 }),
+        svgEl('rect', { class: 'pm-ring', x: cx - 16, y: b.y + 7, width: 32, height: 32, rx: 8 }),
+        svgEl('path', { class: 'pm-icon', d: PM_ICONS[n.kind] || PM_ICONS.outlet, transform: `translate(${cx - 9.6} ${b.y + 13.4}) scale(.8)` }));
+      b.lines.forEach((t, i) => {
+        const text = svgEl('text', { class: 'pm-name', x: cx, y: b.y + 55 + i * 18, 'text-anchor': 'middle' });
+        text.textContent = t;
+        g.appendChild(text);
+      });
+      const sub = svgEl('text', { class: 'pm-sub', x: cx, y: b.y + 54 + b.lines.length * 18, 'text-anchor': 'middle' });
+      g.appendChild(sub);
+      g.addEventListener('mouseenter', (e     ) => showCard(e, n.id));
+      g.addEventListener('mousemove', moveNodeCard);
+      g.addEventListener('mouseleave', () => { cardFor = null; hideNodeCard(); });
+      const now = () => map.nodes.find(x => x.id === n.id) || n;
+      g.addEventListener('click', (e     ) => openMenu(e, now()));
+      g.addEventListener('contextmenu', (e     ) => openMenu(e, now()));
+      g.addEventListener('keydown', (e     ) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        const r = g.getBoundingClientRect();
+        openMenu({ clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, preventDefault: () => e.preventDefault(), stopPropagation: () => e.stopPropagation() }, now());
+      });
+      svg.appendChild(g);
+      parts.node.set(n.id, { g, sub });
+    });
+    svg.addEventListener('click', () => { menu.close(); traced = null; refocus(); });
+
+    const scroll = el('div', { class: 'pm-scroll' }, svg);
+    const zb = (label        , title        , act            ) => { const b = btn(label); b.title = title; b.onclick = act; return b; };
+    stage = el('div', { class: 'flow-stage' }, scroll, menu.el);
+    wrap.append(stage, legend());
+    zoom = attachZoom(scroll, svg, at.width, at.height, true, undefined, (wrap.clientWidth || 0) < 700 ? 0.6 : 0.45);
+    if (view) zoom.setView(view);
+    stage.appendChild(el('div', { class: 'flow-zoom pm-zoom' },
+      zb('+', 'Zoom in', () => zoom.zoomBy(1.2)), zb('−', 'Zoom out', () => zoom.zoomBy(1 / 1.2)), zb('⤢', 'Fit to the page', () => zoom.fit())));
+  };
+
+  const render = () => {
+    if (!graph) return;
+    if (menu.isOpen()) { held = true; return; }
+    held = false;
+    const seen = hideHiddenNodes(graph.nodes || [], graph.links || []);
+    map = powerMap({ ...graph, ...seen }, devices, { scope: scopeSel.value           , hideIdle: hideIdle.box.checked, open });
+    if (!map.nodes.length) {
+      zoom?.(); zoom = null; drawn = ''; svg = null; parts.node.clear(); parts.edge = [];
+      wrap.innerHTML = '';
+      wrap.appendChild(el('div', { class: 'desc', text: 'No nodes to show.' }));
+      count.textContent = '';
+      return;
+    }
+    // Redrawn only when the shape changes, so a reading never restarts the animation or moves the page.
+    const shape = JSON.stringify([map.nodes.map(n => [n.id, n.label, n.kind]), map.edges.map(e => [e.from, e.to, e.outlet])]);
+    if (shape !== drawn) { redraw(); drawn = shape; }
+    paint();
+    refocus();
+    count.textContent = `${map.nodes.length} node(s) · ${map.edges.length} cable(s)` + (map.idle ? ` · ${map.idle} idle hidden` : '');
+  };
+  scopeSel.onchange = () => { pmKeep('scope', scopeSel.value); drawn = ''; zoom?.(); zoom = null; render(); };
+
+  const loadDevices = async () => {
+    devicesAt = Date.now();
+    const r = await api(withInstance('/api/flow/devices', instSel));
+    devices = (r.body?.ok && r.body.devices) || [];
+  };
+  const load = async () => {
+    const [r] = await Promise.all([api(withInstance('/api/flow', instSel)), loadDevices()]);
+    if (!r.body?.ok) {
+      zoom?.(); zoom = null; drawn = ''; svg = null; graph = null;
+      wrap.innerHTML = '';
+      wrap.appendChild(el('div', { class: 'desc', style: { color: 'var(--bad)' }, text: r.body?.message || 'Could not load the power map.' }));
+      return;
+    }
+    graph = r.body;
+    render();
+    loadReadings();
+  };
+  const syncLive = liveWhileActive(sec, () => 'flow:realpower' + (instSel.get() ? '|' + instSel.get() : ''), async (live     ) => {
+    if (!live?.ok) return;
+    graph = live;
+    if (Date.now() - devicesAt > 5000) { await loadDevices(); loadReadings(); }
+    render();
+  });
+  setInterval(() => { if (sec.classList.contains('active') && !realtimeLive()) load(); }, 15000);
+  link.onclick = () => { activate(link, sec); syncLive(); load(); };
+  return { link, load };
 }
 
 // ── sections/node-editor.ts ─────────────────────────────────────
@@ -14754,7 +15353,7 @@ function renderList(node     , arr       , path          ) {
 /** Anchors for the PDU tabs, in order of preference. */
 const PDU_BLOCK = ['Overrides', 'Pdus'];
 const NAV_GROUPS                                        = [
-  { title: 'Dashboards', items: [{ tool: addEnergyOverviewSection }, { tool: addFlowSection }, { tool: addLiveDataSection, pdu: true }, { tool: addTrendsSection }, { tool: addNodeTrendsSection }, { tool: addPanelScheduleSection }, { page: 'locations' }, { page: 'floor-plans' }, { page: 'solar-array' }] },
+  { title: 'Dashboards', items: [{ tool: addEnergyOverviewSection }, { tool: addFlowSection }, { tool: addPowerMapSection }, { tool: addLiveDataSection, pdu: true }, { tool: addTrendsSection }, { tool: addNodeTrendsSection }, { tool: addPanelScheduleSection }, { page: 'locations' }, { page: 'floor-plans' }, { page: 'solar-array' }] },
   { title: 'Tools', items: [{ tool: addCircuitFinderSection }, { tool: addNodeDataSection }] },
   // Flow's Hierarchy and Settings pages join this group too (see FLOW_SETUP_GROUP).
   { title: 'Energy Setup', items: [{ tool: addNodesSection }, { tool: addGroupsSection, child: true }, { tool: addBalanceSection, child: true }, { tool: addTagsSection }] },
