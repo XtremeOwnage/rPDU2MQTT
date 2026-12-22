@@ -192,6 +192,7 @@ public class FlowLegsTests
         Assert.Equal(7, Node(g, "ch3").Value);
         Assert.Equal(12, Node(g, "solar").Value);
         Assert.Equal(54, Assert.Single(g.Links, l => l.Source == "inv" && l.Target == "main").Value);
+        Assert.False(Assert.Single(g.Edges!, l => l.Source == "solar" && l.Target == "inv").Known);
         Assert.Equal([25, 29], Node(g, "main").Legs!);
         Assert.Equal([5, 0], Node(g, "ch5").Legs!);
         Assert.All(g.Nodes, n => Assert.Null(n.Imbalance));
@@ -208,7 +209,7 @@ public class FlowLegsTests
     }
 
     [Fact]
-    public void Grid_SendingMoreThanItReads_IsFlagged()
+    public void Grid_SuppliesTheInverterWhatItReads()
     {
         var readings = new Dictionary<string, double>(Readings) { ["grid|current_l1"] = 10, ["grid|current_l2"] = 29 };
         var flow = Wiring();
@@ -218,6 +219,45 @@ public class FlowLegsTests
 
         var g = Build(FlowLegs.CurrentL1, readings, flow);
 
-        Assert.Equal(25, Node(g, "grid").Throughput);
+        Assert.Equal(10, Assert.Single(g.Edges!, e => e.Source == "grid" && e.Target == "inv").Value);
+        Assert.Null(Node(g, "grid").Throughput);
+    }
+
+    [Fact]
+    public void Exporting_GridSuppliesNothing()
+    {
+        var flow = new EnergyFlowConfig
+        {
+            Nodes =
+            {
+                new() { Id = "grid", Kind = "grid", Mode = "none", CreateUntracked = true, Sources = { new() { Metric = "current", Direction = "split" },
+                    new() { Metric = "current_l1", Direction = "split" }, new() { Metric = "current_l2", Direction = "split" } } },
+                new() { Id = "inv", Kind = "inverter", CreateUntracked = true },
+                new() { Id = "solar", Kind = "solar", Sources = { new() { Metric = "realpower" } } },
+                new() { Id = "battery", Kind = "battery", Sources = { new() { Metric = "current", Direction = "split" } } },
+                new() { Id = "main", Kind = "panel", Mode = "none", Sources = { new() { Metric = "current_l1" }, new() { Metric = "current_l2" } } },
+                new() { Id = "sub", Kind = "panel", Mode = "none", Sources = { new() { Metric = "current" } } },
+            },
+            Links =
+            {
+                new() { From = "battery", To = "inv" }, new() { From = "solar", To = "inv" }, new() { From = "grid", To = "inv" },
+                new() { From = "inv", To = "main" }, new() { From = "inv", To = "sub" },
+            },
+        };
+        var readings = new Dictionary<string, double>
+        {
+            ["grid|current"] = 0, ["grid|current#in"] = 23.5,
+            ["grid|current_l1"] = 0, ["grid|current_l1#in"] = 24.3, ["grid|current_l2"] = 0, ["grid|current_l2#in"] = 23.6,
+            ["battery|current"] = 0, ["battery|current#in"] = 0,
+            ["main|current_l1"] = 8.7, ["main|current_l2"] = 8.0, ["sub|current"] = 1.0, ["solar|realpower"] = 11000,
+        };
+
+        foreach (var metric in new[] { FlowLegs.CurrentL1, FlowLegs.CurrentL2, FlowLegs.Current })
+        {
+            var g = Build(metric, readings, flow);
+            var supply = g.Links.SingleOrDefault(l => l.Source == "grid" && l.Target == "inv");
+            Assert.True(supply is null || supply.Value == 0, $"{metric}: grid -> inverter {supply?.Value}");
+            Assert.Null(Node(g, "grid").Throughput);
+        }
     }
 }

@@ -366,4 +366,23 @@ public class FlowDestinationsTests
             energy.Steps.Select(x => x.Process).ToArray());
     }
 
+
+    [Fact]
+    public void ABoundPowerSource_WithNoReadingYet_IsNotDerivedFromEnergy()
+    {
+        var c = new Config();
+        c.EnergyFlow = new EnergyFlowConfig();
+        c.EnergyFlow.Nodes.Add(new EnergyFlowNode
+        {
+            Id = "shop", Label = "Shop", Kind = "panel",
+            Sources = { new() { Metric = "realpower" }, new() { Metric = "energy", Accumulation = "period" } },
+        });
+        foreach (var t in c.EmonCMS.Feeds.Types) t.Enabled = t.Type is "realpower" or "energy" or "energy_d";
+        var live = new Fixed(new() { ["shop|energy"] = 4.4 });
+
+        var desired = EmonCmsFeedPlanner.BuildDesired(new PduData(), c, FlowTiers.Graphs(new PduData(), c, live));
+
+        var energy = Assert.Single(desired.Inputs, i => i.InputName == MetricsHelper.EmonCmsFlowInputName("shop", "Shop", "panel", "energy", c));
+        Assert.DoesNotContain(energy.Steps, s => s.Process == ProcessSlot.KwhToPower);
+    }
 }
