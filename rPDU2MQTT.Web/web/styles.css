@@ -2120,6 +2120,9 @@ button.btn-bad { border-color:var(--bad); background:var(--bad-bg); color:var(--
 .is-moving .pm-svg { will-change: transform; }
 .is-moving .pm-cards { pointer-events: none; }
 .flow-zoom.pm-zoom { display: flex; }
+.pm-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 18px; margin-top: 8px; }
+.pm-foot .pm-legend { margin: 0; }
+.pm-foot .pm-find { width: 200px; }
 :is(.pm-node, .pm-key).is-on { --pm: var(--good); }
 :is(.pm-node, .pm-key).is-warn { --pm: var(--warn); }
 :is(.pm-node, .pm-key).is-bad { --pm: var(--bad); }

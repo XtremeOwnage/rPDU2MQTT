@@ -12,7 +12,6 @@ import { addDiagnosticsSection } from './sections/diagnostics.js';
 import { addControlSection } from './sections/control.js';
 import { addLiveDataSection } from './sections/livedata.js';
 import { addFlowSection, addNodesSection, addEnergyOverviewSection, addMqttImportSection } from './sections/flow.js';
-import { addPowerMapSection } from './sections/power-map.js';
 import { addNodeDataSection } from './sections/nodedata.js';
 import { addTrendsSection } from './sections/trends.js';
 import { renderPduTags } from './sections/pdu-tags.js';
@@ -456,7 +455,7 @@ type NavItem = { schema: string, child?: boolean }
 /** Anchors for the PDU tabs, in order of preference. */
 const PDU_BLOCK = ['Overrides', 'Pdus'];
 const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
-  { title: 'Dashboards', items: [{ tool: addEnergyOverviewSection }, { tool: addFlowSection }, { tool: addPowerMapSection }, { tool: addLiveDataSection, pdu: true }, { tool: addTrendsSection }, { tool: addNodeTrendsSection }, { tool: addPanelScheduleSection }, { page: 'locations' }, { page: 'floor-plans' }, { page: 'solar-array' }] },
+  { title: 'Dashboards', items: [{ tool: addEnergyOverviewSection }, { tool: addFlowSection }, { tool: addLiveDataSection, pdu: true }, { tool: addTrendsSection }, { tool: addNodeTrendsSection }, { tool: addPanelScheduleSection }, { page: 'locations' }, { page: 'floor-plans' }, { page: 'solar-array' }] },
   { title: 'Tools', items: [{ tool: addCircuitFinderSection }, { tool: addNodeDataSection }] },
   // Flow's Hierarchy and Settings pages join this group too (see FLOW_SETUP_GROUP).
   { title: 'Energy Setup', items: [{ tool: addNodesSection }, { tool: addGroupsSection, child: true }, { tool: addBalanceSection, child: true }, { tool: addTagsSection }] },

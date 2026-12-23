@@ -17,6 +17,7 @@ import { renderNodeEditor } from './node-editor.js';
 import { makeMenu } from '../context-menu.js';
 import { openHistorySheet } from '../history-sheet.js';
 import { drawSunburst } from '../sunburst.js';
+import { makeFlowMap } from '../flow-map.js';
 import { drawTreemap } from '../treemap.js';
 import { findHub } from '../flow-tree.js';
 import { sourceColor } from '../charts.js';
@@ -110,7 +111,7 @@ export function addFlowSection(nav: any, sections: any) {
   // Filled by draw(), which knows which nodes can be drilled into.
   const drillSlot = el('span', { class: 'flow-drill-slot' });
   const modeSel = el('select', { title: 'How the flow is drawn.' }) as HTMLSelectElement;
-  const MODES = [['sankey', 'Sankey'], ['sunburst', 'Sunburst'], ['treemap', 'Treemap']];
+  const MODES = [['sankey', 'Sankey'], ['sunburst', 'Sunburst'], ['treemap', 'Treemap'], ['map', 'Map']];
   MODES.forEach(([v, t]) => modeSel.appendChild(el('option', { value: v, text: t })));
   try { const m = localStorage.getItem('rpdu-flow-mode'); modeSel.value = MODES.some(([v]) => v === m) ? m! : 'sankey'; } catch { modeSel.value = 'sankey'; }
   modeSel.onchange = () => { try { localStorage.setItem('rpdu-flow-mode', modeSel.value); } catch { /* this session only */ } refit = true; redrawBoth(); };
@@ -198,7 +199,7 @@ export function addFlowSection(nav: any, sections: any) {
   let lastGraph: any = null;
   let withheldSources: any[] = [];
 
-  const redrawBoth = () => { if (lastGraph) draw(lastGraph); renderTree(); };
+  const redrawBoth = () => { flowMap.forget(); if (lastGraph) draw(lastGraph); renderTree(); };
 
   const renderTree = async () => {
     treePanel.innerHTML = '';
@@ -269,6 +270,8 @@ export function addFlowSection(nav: any, sections: any) {
     if (held) { lastGraph = held; draw(held); }
   });
 
+  const flowMap = makeFlowMap(menu, () => sec.classList.contains('active'), () => { if (heldGraph) drawWhenStill(); });
+
   const DRILLABLE = ['panel', 'breaker', 'inverter', 'pdu', 'node'];
 
   /// One node and everything beneath it.
@@ -330,7 +333,9 @@ export function addFlowSection(nav: any, sections: any) {
     const paneW = Math.round(Number((sec as any).clientWidth) || Number((wrap as any).clientWidth) || 0);
     const paneTop = Number((wrap as any).getBoundingClientRect?.()?.top) || 0;
     const paneH = Math.round((Number((globalThis as any).innerHeight) || 0) - Math.max(0, paneTop) - 80);
-    wrap.innerHTML = '';
+    const mapped = modeSel.value === 'map';
+    if (!mapped) flowMap.drop();
+    if (!mapped || !flowMap.holds(wrap)) wrap.innerHTML = '';
     ensureGroupState();
     const whole = graph;
     if (drillTo && !(graph.nodes || []).some((n: any) => n.id === drillTo)) drillTo = null;
@@ -364,7 +369,7 @@ export function addFlowSection(nav: any, sections: any) {
     const controls = el('div');
     const links = folded.links;
     const nodes = folded.nodes;
-    if (!links.length) { wrap.innerHTML = '<div class="desc" style="color:var(--muted)">No measured power flow to display. Define an EnergyFlow hierarchy, or check that outlets report power.</div>'; count.textContent = ''; return; }
+    if (!links.length) { flowMap.drop(); wrap.innerHTML = '<div class="desc" style="color:var(--muted)">No measured power flow to display. Define an EnergyFlow hierarchy, or check that outlets report power.</div>'; count.textContent = ''; return; }
 
     if (modeSel.value === 'sunburst' || modeSel.value === 'treemap') {
       if (withheldSources.length) wrap.appendChild(withheldBanner(withheldSources));
@@ -442,6 +447,82 @@ export function addFlowSection(nav: any, sections: any) {
       return a > 0 && b > 0 && x !== y ? [`L1 ${x}`, `L2 ${y}`] : null;
     };
     const legReading = (n: any) => legLine(n)?.join(' · ') ?? formatMeasure(nodeValue(n.id), units);
+
+    const nodeHistory = (n: any, window?: string) => {
+      const named = n.label || n.id;
+      openHistorySheet({
+        title: named,
+        nodes: n.ids || [n.id],
+        lineLabel: named,
+        labelOf: (id: string) => byId[id]?.label || id,
+        metric: measured(),
+        empty: 'Nothing is measuring this node, so there is nothing to chart.',
+        parts: n.ids?.length > 1 ? n.ids : (outgoing[n.id] || []).map((l: any) => l.target),
+        partsLabel: n.ids?.length > 1 ? 'Feeds' : 'What it feeds',
+        window,
+      });
+    };
+
+    const nodeMenu = (e: any, n: any, tracing = { label: 'Trace its supply', on: () => !!focusedNode, start: () => focusPath(svg, incoming, n.id), clear: () => clearFocus(svg) }, more: any[] = []) => {
+      e.preventDefault?.();
+      e.stopPropagation?.();
+      const named = n.label || n.id;
+      menu.open(e, [
+        { label: named, head: true },
+        { label: tracing.label, run: tracing.start },
+        ...more,
+        ...(rangeSpan(currentRange()) ? [] : [{ label: 'Last 7 days…', run: () => nodeHistory(n, 'days=7&step=3600') }]),
+        { label: 'History…', run: () => nodeHistory(n) },
+        {
+          label: 'Drill into this',
+          disabled: !(outgoing[n.id] || []).length || drillTo === n.id,
+          run: () => drill(n.id),
+        },
+        ...(drillTo ? [
+          { label: 'Out one level', disabled: !(incoming[drillTo] || []).length, run: () => drill((incoming[drillTo!] || [])[0]?.source || null) },
+          { label: 'Show the whole diagram', run: () => drill(null) },
+        ] : []),
+        { label: 'Clear the trace', disabled: !tracing.on(), run: tracing.clear },
+        {
+          label: 'Edit this node',
+          disabled: state.viewer || !(state.data?.EnergyFlow?.Nodes || []).some((x: any) => x.Id === n.id),
+          run: () => {
+            editNodeOnNextOpen(n.id);
+            (Array.from(document.querySelectorAll('nav a')) as any[]).find(a => a.dataset.label === 'Nodes')?.click();
+          },
+        },
+      ]);
+    };
+
+    if (modeSel.value === 'map') {
+      const groupOf = (n: any) => flowGroups().find((g: any) => n.group ? g.Id === n.id : (g.Members || []).includes(n.id) || (g.Id === n.id && (g.Members || []).length));
+      const toggle = (g: any) => { toggleGroup(g); redrawBoth(); };
+      const map = flowMap.draw(wrap, {
+        nodes, links, pool: expanded, units, metric: measured(), live: !historyQuery(hist), animate: animateFlow(), tag: activeTag,
+        key: [drillTo || '', metricSel.value, historyQuery(hist), instSel.get()].join('\n'),
+        banner: withheldSources.length ? withheldBanner(withheldSources) : null,
+        devicesPath: withInstance('/api/flow/devices', instSel),
+        readings: (again) => { refreshReadings(withInstance('/api/flow/readings', instSel)).then(fresh => { if (fresh) again(); }); },
+        onHover: (e, n, rows) => showNodeCard(sec, e, withReadings(n.ids[0], rows)),
+        onOut: () => { if (drillTo) drill(null); },
+        onMenu: (e, n) => {
+          const g = groupOf(n.node || n);
+          if (g && n.node?.group && !n.node.expanded) { toggle(g); return; }
+          nodeMenu(e, n, { label: 'Trace', on: () => !!flowMap.traced(), start: () => flowMap.trace(n.id), clear: () => flowMap.trace(flowMap.traced()!) },
+            g ? [{ label: `Collapse ${g.Label || g.Id}`, run: () => toggle(g) }] : []);
+        },
+      });
+      stage = flowMap.stage();
+      zoom = flowMap;
+      if (refit) flowMap.fit();
+      refit = false;
+      const tagRow = tagToggles(nodes, null, () => redrawBoth());
+      if (tagRow) viewSection('Tags', tagRow);
+      count.textContent = `${map.nodes.length} node(s) · ${map.edges.length} cable(s)`
+        + (emptied.hidden ? ` · ${emptied.hidden} small hidden` : '') + (folded.hidden ? ` · ${folded.hidden} with no data hidden` : '');
+      wrap.style.minHeight = '';
+      return;
+    }
 
     // Column index = longest path from a root (a node with no incoming links).
     const colMemo: any = {};
@@ -643,51 +724,6 @@ export function addFlowSection(nav: any, sections: any) {
         { label: 'Refresh', run: () => load() },
       ]);
     });
-
-    const nodeHistory = (n: any, window?: string) => {
-      const named = n.label || n.id;
-      openHistorySheet({
-        title: named,
-        nodes: [n.id],
-        lineLabel: named,
-        labelOf: (id: string) => byId[id]?.label || id,
-        metric: measured(),
-        empty: 'Nothing is measuring this node, so there is nothing to chart.',
-        parts: (outgoing[n.id] || []).map((l: any) => l.target),
-        partsLabel: 'What it feeds',
-        window,
-      });
-    };
-
-    const nodeMenu = (e: any, n: any) => {
-      e.preventDefault?.();
-      e.stopPropagation?.();
-      const named = n.label || n.id;
-      menu.open(e, [
-        { label: named, head: true },
-        { label: 'Trace its supply', run: () => focusPath(svg, incoming, n.id) },
-        ...(rangeSpan(currentRange()) ? [] : [{ label: 'Last 7 days…', run: () => nodeHistory(n, 'days=7&step=3600') }]),
-        { label: 'History…', run: () => nodeHistory(n) },
-        {
-          label: 'Drill into this',
-          disabled: !(outgoing[n.id] || []).length || drillTo === n.id,
-          run: () => drill(n.id),
-        },
-        ...(drillTo ? [
-          { label: 'Out one level', disabled: !(incoming[drillTo] || []).length, run: () => drill((incoming[drillTo!] || [])[0]?.source || null) },
-          { label: 'Show the whole diagram', run: () => drill(null) },
-        ] : []),
-        { label: 'Clear the trace', disabled: !focusedNode, run: () => clearFocus(svg) },
-        {
-          label: 'Edit this node',
-          disabled: state.viewer || !(state.data?.EnergyFlow?.Nodes || []).some((x: any) => x.Id === n.id),
-          run: () => {
-            editNodeOnNextOpen(n.id);
-            (Array.from(document.querySelectorAll('nav a')) as any[]).find(a => a.dataset.label === 'Nodes')?.click();
-          },
-        },
-      ]);
-    };
 
     const wires = ribbonStyle !== 'curved';
     const trunkOf = new Map<string, number>();
@@ -1369,7 +1405,7 @@ export function addFlowSection(nav: any, sections: any) {
     if (past) path += (path.includes('?') ? '&' : '?') + past.slice(1);
     const [r, w] = await Promise.all([api(path), api('/api/flow/withheld')]);
     withheldSources = (w.body && w.body.ok && w.body.sources) || [];
-    if (!r.body.ok) { wrap.innerHTML = '<div class="desc" style="color:var(--bad)">' + (r.body.message || 'Could not load flow data.') + '</div>'; count.textContent = ''; lastGraph = null; redrawSubPages(); return; }
+    if (!r.body.ok) { flowMap.drop(); wrap.innerHTML = '<div class="desc" style="color:var(--bad)">' + (r.body.message || 'Could not load flow data.') + '</div>'; count.textContent = ''; lastGraph = null; redrawSubPages(); return; }
     hist.setNote(historyNote(r.body));
     lastGraph = priced(r.body);
     draw(lastGraph);

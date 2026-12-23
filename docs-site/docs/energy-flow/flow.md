@@ -20,9 +20,13 @@ title: Flow diagrams
 
     ![Treemap diagram](../assets/screenshots/flow-treemap.webp)
 
+=== "Map"
+
+    ![Map](../assets/screenshots/flow-map.webp)
+
 | Control | Options |
 | --- | --- |
-| View | Sankey, Sunburst, Treemap. Sunburst and Treemap draw two charts from the hub node: Sources (what feeds it) and Destinations (what it feeds). |
+| View | Sankey, Sunburst, Treemap, [Map](#map). Sunburst and Treemap draw two charts from the hub node: Sources (what feeds it) and Destinations (what it feeds). |
 | Colours | Solar yellow, grid import red, grid export green, battery blue, in every view |
 | Metric | Power (W), Energy (kWh), Cost ($), Apparent (VA), Current (A) |
 | Showing | The whole diagram, or one node and everything under it |
@@ -55,18 +59,9 @@ Mouse:
 - **Last 7 days…** opens **History…** on the last 7 days.
 - **History…** charts the last hour, 6 hours, 24 hours, 7 days or 30 days, with what the node feeds broken out.
 
-## Power Map
+## Map
 
-**Dashboards › Power Map**. PDUs and power strips, their outlets, and the device on each outlet.
-
-![Power Map](../assets/screenshots/power-map.webp)
-
-| Control | Options |
-| --- | --- |
-| Scope | PDUs and devices, With supply (adds what feeds the PDUs), Everything |
-| Find | Highlight cards by name or node id |
-| Hide idle | Hide unused outlets at 0 W |
-| Animate | Moving dots along cables carrying power |
+**Energy Flow › Flow**, view **Map**. A card per node, with the outlet and load on each cable. The metric, node, history and View menu work as in the other views. Ribbon style does not apply.
 
 | Status | Meaning |
 | --- | --- |
@@ -79,9 +74,10 @@ Mouse:
 - Outlets with the same name are one device with several feeds. `Outlet N` names are not combined.
 - An outlet linked to another PDU on [Hierarchy](#hierarchy) is drawn as the cable to it.
 - Scroll or pinch to zoom, drag to pan, Shift + scroll to move sideways. **⤢** fits the map to the page.
-- Click a card for **Trace**, **History…** and **Edit this node**.
-- A node with four or more loads stacks them in rows when that fits the page better.
-- With Hide idle on, a card already shown stays when its load drops to zero.
+- **Find** highlights cards by name or node id.
+- **Trace** highlights what feeds a card and what it feeds.
+- Double-click the background to leave a drilled-in node.
+- A card already shown stays when its load drops, until the view changes.
 
 ## Hierarchy
 

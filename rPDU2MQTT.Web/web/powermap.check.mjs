@@ -1,4 +1,4 @@
-// The Power Map page.
+// Flow drawn as a map.
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { makeDom, query } from './domstub.mjs';
@@ -29,18 +29,20 @@ node('panel#unmeasured', 'Unmeasured', 'node', 12); link('panel', 'panel#unmeasu
 const graph = { ok: true, metric: 'realpower', units: 'W', nodes, links };
 
 const asked = [];
-const { sandbox, getEl } = makeDom({
+const { sandbox, getEl, storage } = makeDom({
   bodies: (url) => { asked.push(url); return url.includes('/api/schema') ? schema
     : url.includes('/api/instances') ? { ok: true, instances: [] }
     : url.includes('/api/config') ? { EnergyFlow: { Nodes: [{ Id: 'panel' }], Links: [] } }
-    : url.includes('/api/flow/devices') ? { ok: true, devices }
+    : url.includes('/api/flow/devices') ? { ok: true, devices, wiring: [{ source: 'panel', target: 'pdu:strip-off' }] }
     : url.includes('/api/flow/readings') ? { ok: true, nodes: [{ node: 'outlet:rack-1:3', readings: [{ metric: 'energy_d', value: 0.274, units: 'kWh' }] }] }
     : url.includes('/api/flow') ? graph : { ok: true }; },
 });
+storage.set('rpdu-flow-mode', 'map');
+storage.set('rpdu-flow-hide-empty', '0');
 vm.createContext(sandbox);
 vm.runInContext(code, sandbox, { filename: 'app.js' });
 await wait(60);
-query(getEl('nav'), 'a', true).find(a => a.dataset.label === 'Power Map')?.click();
+query(getEl('nav'), 'a', true).find(a => a.dataset.label === 'Flow')?.click();
 await wait(150);
 const sec = query(getEl('sections'), '.section', true).find(s => s.classList.contains('active'));
 if (!sec) fail('the page did not open');
@@ -52,8 +54,6 @@ const statusOf = (id) => /is-(\w+)/.exec(card(id)?.attrs.class || '')?.[1];
 const pills = () => query(sec, '.pm-pill-text', true).map(t => t.textContent);
 const cables = () => query(sec, 'g', true).filter(g => g.attrs['data-from']).map(g => `${g.attrs['data-from']}>${g.attrs['data-to']}`);
 
-if (card('panel')) fail('the default view shows what is upstream of the PDUs');
-if (card('outlet:rack-1:0')) fail('an unused outlet is shown while idle ones are hidden');
 if (!card('device:tower')) fail('two outlets of one name are not one device');
 if (!text(card('device:tower')).includes('293 W')) fail(`a device on two feeds does not add them up: ${text(card('device:tower'))}`);
 for (const want of ['Outlet 8 · 4 W', 'Outlet 10 · 289 W', 'Outlet 12 · 60 W', 'Outlet 7 · off'])
@@ -67,7 +67,7 @@ for (const [id, want] of [['device:kube06', 'on'], ['device:old nas', 'off'], ['
 // A new reading lands on the drawing already there.
 const before = card('device:kube06');
 nodes.find(n => n.id === 'outlet:rack-1:3').value = 31;
-query(getEl('nav'), 'a', true).find(a => a.dataset.label === 'Power Map').click();
+query(getEl('nav'), 'a', true).find(a => a.dataset.label === 'Flow').click();
 await wait(150);
 if (card('device:kube06') !== before) fail('a new reading redrew the map');
 if (!pills().includes('Outlet 4 · 31 W')) fail(`the pill did not follow the reading: ${pills().join(', ')}`);
@@ -75,12 +75,11 @@ if (!pills().includes('Outlet 4 · 31 W')) fail(`the pill did not follow the rea
 // A load that drops to zero stays, and so does a link the graph leaves out at zero.
 const kube = nodes.find(n => n.id === 'outlet:rack-1:3');
 kube.value = 0;
-const reopen = async () => { query(getEl('nav'), 'a', true).find(a => a.dataset.label === 'Power Map').click(); await wait(150); };
-await reopen();
+query(getEl('nav'), 'a', true).find(a => a.dataset.label === 'Flow').click();
+await wait(150);
 if (card('device:kube06') !== before) fail('a load going idle redrew the map');
-if (sandbox.powerMap(graph, devices, { scope: 'devices', hideIdle: true }).nodes.some(n => n.id === 'device:kube06')) fail('an idle outlet is not hidden');
 kube.value = 24;
-const wired = sandbox.powerMap({ ...graph, links: links.filter(l => l.target !== 'b1') }, devices, { scope: 'all', hideIdle: false, wiring: [{ source: 'panel', target: 'b1' }] });
+const wired = sandbox.powerMap({ ...graph, links: links.filter(l => l.target !== 'b1') }, devices, [{ source: 'panel', target: 'b1' }]);
 if (!wired.edges.some(e => e.to === 'b1' && e.value === 0)) fail('a link left out at zero is not drawn');
 
 // The wheel zooms about the pointer, a drag pans, and a drag is not a click.
@@ -100,13 +99,21 @@ if (z2 !== z1 || Math.abs(x2 - x1 - 40) > 0.1 || Math.abs(y2 - y1 - 30) > 0.1) f
 taken = 0; send('click', {});
 if (!taken) fail('a drag ends in a click');
 
-const scope = query(sec, 'select', true)[0];
-scope.value = 'all'; scope.onchange();
-if (!card('panel') || !card('b13')) fail('Everything leaves out the panel or its circuits');
-if (cards().some(c => c.attrs['data-node'] === 'panel#unmeasured')) fail('an invented remainder is drawn as a node');
+// The menu drills, and the filters are Flow's own.
+card('pdu:rack-2')._on.click[0]({ clientX: 1, clientY: 1, preventDefault() { }, stopPropagation() { } });
+const item = (text) => query(sec, 'button', true).find(b => b.textContent === text);
+if (!item('Trace') || !item('History…')) fail('a card has no menu');
+item('Drill into this').click();
+await wait(50);
+if (card('panel') || !card('device:tower')) fail('drilling into a PDU does not narrow the map to it');
+const modes = query(sec, 'select', true)[0];
+modes.value = 'sankey'; modes.onchange();
+if (query(sec, '.pm-pane', true).length || !query(sec, '.sankey-svg', true).length) fail('leaving Map does not draw the Sankey');
 
 // Layout: no two cards overlap, and every cable has a route.
-const map = sandbox.powerMap(graph, devices, { scope: 'all', hideIdle: false });
+for (let i = 1; i <= 24; i++) { node(`p${i}`, `B1-${i}`, 'solar', 100); link(`p${i}`, 'string', 100); }
+node('string', 'B1', 'solar', 2400); link('string', 'panel', 2400);
+const map = sandbox.powerMap(graph, devices);
 for (const pane of [[], [900, 900], [1600, 700]]) {
 const at = sandbox.pmLayout(map, ...pane);
 const boxes = [...at.box.entries()];
