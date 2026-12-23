@@ -3048,7 +3048,6 @@ function wireWidth(h        )         {
 // ── power-map.ts ────────────────────────────────────────────────
 // Power map: which outlet feeds which device, laid out top to bottom.
 
-const PM_FOLD_OVER = 12, PM_FOLD_KEEP = 8;
 const pmPlainOutlet = (label        ) => /^outlet[\s_#-]*\d*$/i.test(label.trim());
 const pmWorst = (all            )           => {
   if (!all.length) return 'none';
@@ -3058,7 +3057,8 @@ const pmWorst = (all            )           => {
 };
 
 /// The cards and cables for a flow graph and the outlet conditions that go with it.
-function powerMap(graph     , devices       , opts                                                           )        {
+/// `wiring` has the links the graph leaves out at zero; `keep` has cards that stay when they go idle.
+function powerMap(graph     , devices       , opts                                                                           )        {
   const outlets = new Map             (), pdus = new Map             ();
   (devices || []).forEach((d     ) => {
     pdus.set(d.node, d);
@@ -3066,7 +3066,13 @@ function powerMap(graph     , devices       , opts                              
   });
   const real = (id        ) => !String(id).includes('#');
   const all = new Map             ((graph.nodes || []).filter((n     ) => real(n.id)).map((n     ) => [n.id, n]));
-  const links = (graph.links || []).filter((l     ) => all.has(l.source) && all.has(l.target));
+  const links = (graph.links || []).filter((l     ) => all.has(l.source) && all.has(l.target) && !l.unaccounted);
+  const pair = (l     ) => l.source + '\n' + l.target;
+  const linked = new Set(links.map(pair));
+  (opts.wiring || []).forEach((l     ) => {
+    if (all.has(l.source) && all.has(l.target) && !linked.has(pair(l))) links.push({ source: l.source, target: l.target, value: 0, known: true });
+  });
+  links.sort((a     , b     ) => pair(a) < pair(b) ? -1 : 1);
   const out = new Map               (), into = new Map               ();
   links.forEach((l     ) => {
     out.set(l.source, [...(out.get(l.source) || []), l]);
@@ -3142,32 +3148,13 @@ function powerMap(graph     , devices       , opts                              
     again = false;
     const feeding = new Set(edges.map(e => e.from));
     nodes().forEach(n => {
-      if (feeding.has(n.id) || n.kind === 'pdu' || n.value !== 0 || n.status === 'bad' || n.status === 'warn') return;
+      if (feeding.has(n.id) || n.kind === 'pdu' || n.value !== 0 || n.status === 'bad' || n.status === 'warn' || opts.keep?.has(n.id)) return;
       if (n.status === 'off' && !pmPlainOutlet(n.label)) return;
       cards.delete(n.id); idle++; again = true;
     });
     edges = edges.filter(e => cards.has(e.from) && cards.has(e.to));
   }
 
-  // The smaller loads under a crowded node share one card.
-  if (opts.scope !== 'devices') {
-    const feeds = new Map                (), feeding = new Set(edges.map(e => e.from));
-    edges.forEach(e => feeds.set(e.to, (feeds.get(e.to) || 0) + 1));
-    [...feeding].forEach(id => {
-      if (opts.open?.has(id)) return;
-      const ends = edges.filter(e => e.from === id && !feeding.has(e.to) && feeds.get(e.to) === 1)
-        .map(e => cards.get(e.to) ).sort((a, b) => (b.value ?? -1) - (a.value ?? -1));
-      if (ends.length <= PM_FOLD_OVER) return;
-      const small = ends.slice(PM_FOLD_KEEP), gone = new Set(small.map(n => n.id)), key = id + '#more';
-      const known = small.filter(n => n.value != null);
-      const value = known.length ? known.reduce((sum, n) => sum + n.value , 0) : null;
-      const status = small.some(n => n.status === 'bad') ? 'bad' : small.some(n => n.status === 'warn') ? 'warn' : value == null ? 'none' : 'on';
-      gone.forEach(g => cards.delete(g));
-      edges = edges.filter(e => !gone.has(e.to));
-      cards.set(key, { id: key, ids: small.flatMap(n => n.ids), label: `${small.length} more`, kind: 'more', value, status, folds: id });
-      edges.push({ from: id, to: key, value, status: value == null ? 'none' : 'on' });
-    });
-  }
   return { nodes: nodes(), edges, idle };
 }
 
@@ -3199,10 +3186,59 @@ function pmSpread(want          , gap          )           {
   return at;
 }
 
-const PM_GAP = 28, PM_PILL_W = 128, PM_PILL_H = 22, PM_LANE = 9;
+const PM_GAP = 28, PM_PILL_W = 128, PM_PILL_H = 22, PM_LANE = 7, PM_ROWS = 5;
 
-/// Card positions and cable routes.
-function pmLayout(map       )           {
+/// The map split into the parts no cable joins.
+function pmParts(map       )          {
+  const root = new Map(map.nodes.map(n => [n.id, n.id]));
+  const top = (id        )         => { while (root.get(id) !== id) id = root.get(id) ; return id; };
+  map.edges.forEach(e => root.set(top(e.from), top(e.to)));
+  const parts = new Map               ();
+  map.nodes.forEach(n => {
+    if (!parts.has(top(n.id))) parts.set(top(n.id), { nodes: [], edges: [], idle: 0 });
+    parts.get(top(n.id)) .nodes.push(n);
+  });
+  map.edges.forEach(e => parts.get(top(e.from)) .edges.push(e));
+  return [...parts.values()];
+}
+
+/// Card positions and cable routes, arranged to show the map as large as the pane allows.
+function pmLayout(map       , paneW = 0, paneH = 0)           {
+  if (!map.nodes.length) return { width: 0, height: 0, box: new Map(), routes: [] };
+  const parts = pmParts(map), scale = (w        , h        ) => paneW && paneH ? Math.min(paneW / w, paneH / h) : 1 / w;
+
+  let best              = null;
+  for (let rows = 1; rows <= (paneW && paneH ? PM_ROWS : 1); rows++) {
+    const all = parts.map(p => pmLayoutRows(p, rows));
+    const widest = Math.max(...all.map(l => l.width)), total = all.reduce((sum, l) => sum + l.width, 0);
+    for (let k = 0; k <= 12; k++) {
+      const wrapAt = widest + (total - widest) * (paneW ? k / 12 : 1) + 1;
+      const at                             = [];
+      let x = 0, y = 0, tall = 0, width = 0;
+      all.forEach(l => {
+        if (x && x + l.width > wrapAt) { x = 0; y += tall; tall = 0; }
+        at.push({ x, y });
+        x += l.width; tall = Math.max(tall, l.height); width = Math.max(width, x);
+      });
+      const height = y + tall;
+      if (!best || scale(width, height) > scale(best.width, best.height) * 1.02) best = { all, at, width, height };
+      if (parts.length === 1 || !paneW) break;
+    }
+  }
+  const plan = best , box = new Map               (), routeOf = new Map                 ();
+  parts.forEach((p, i) => {
+    const { x, y } = plan.at[i], l = plan.all[i];
+    l.box.forEach((b, id) => box.set(id, { ...b, x: b.x + x, y: b.y + y }));
+    p.edges.forEach((e, k) => {
+      const r = l.routes[k], turns = r.turns.map(([a, b]) => [a + x, b + y]);
+      routeOf.set(e, { ...r, turns, d: turns.length ? polyline(turns, 8) : '', x: r.x + x, y: r.y + y });
+    });
+  });
+  return { width: plan.width, height: plan.height, box, routes: map.edges.map(e => routeOf.get(e) ) };
+}
+
+function pmLayoutRows(map       , rows        )           {
+  /// Where one load sits in its block: `dx` is where its cable enters the block's top edge.
 
   const box = new Map               ();
   if (!map.nodes.length) return { width: 0, height: 0, box, routes: [] };
@@ -3211,6 +3247,17 @@ function pmLayout(map       )           {
     kids.set(e.from, [...(kids.get(e.from) || []), e.to]);
     feeders.set(e.to, [...(feeders.get(e.to) || []), e.from]);
   });
+
+  const byId = new Map(map.nodes.map(n => [n.id, n]));
+  const blockOf = new Map                (), blocks = new Map                  ();
+  if (rows > 1) kids.forEach((_, from) => {
+    const ends = map.edges.map((e, i) => i).filter(i => map.edges[i].from === from && !kids.has(map.edges[i].to) && feeders.get(map.edges[i].to) .length === 1);
+    if (ends.length < 4) return;
+    ends.sort((a, b) => (map.edges[a].outlet ?? 0) - (map.edges[b].outlet ?? 0));
+    blocks.set('block:' + from, ends);
+    ends.forEach(i => blockOf.set(map.edges[i].to, 'block:' + from));
+  });
+  const seat = (id        ) => blockOf.get(id) || id;
 
   const depth = new Map                ();
   const down = (id        , seen             )         => {
@@ -3231,18 +3278,38 @@ function pmLayout(map       )           {
 
   const layers           = Array.from({ length: Math.max(...depth.values()) + 1 }, () => []);
   const slot = new Map              (), lines = new Map                  ();
-  const place = (n        ) => {
-    if (slot.has(n.id)) return;
+  const sizeOf = (n        ) => {
     const text = pmWrap(n.label);
     lines.set(n.id, text);
     const feeds = (feeders.get(n.id) || []).length;
-    const s       = { id: n.id, w: Math.max(130, Math.min(150, Math.max(...text.map(t => t.length)) * PM_CHAR + 34), feeds * 34), h: 66 + text.length * 18, x: 0, card: true };
-    slot.set(n.id, s);
+    return { w: Math.max(n.kind === 'outlet' ? 168 : 138, Math.max(...text.map(t => t.length)) * PM_CHAR + 64, feeds * 34), h: 34 + text.length * 17 };
+  };
+  const stack = (ends          ) => {
+    const cells = new Map              (), sizes = ends.map(i => sizeOf(byId.get(map.edges[i].to) ));
+    const w = Math.max(...sizes.map(s => s.w)), cols = Math.ceil(ends.length / rows);
+    const width = cols * (w + PM_GAP);
+    const lead = ends.some(i => map.edges[i].outlet != null) ? 26 + PM_PILL_H : 30;
+    let y = 0;
+    for (let at = 0; at < ends.length; at += cols) {
+      const row = at / cols, h = Math.max(...sizes.slice(at, at + cols).map(s => s.h));
+      if (row) y += lead;
+      ends.slice(at, at + cols).forEach((i, c) => {
+        const x = c * (w + PM_GAP) + PM_GAP - width / 2;
+        cells.set(i, { id: map.edges[i].to, x, y, w, h: sizes[at + c].h, dx: row ? x - 5 - (row - 1) * 6 : x + w / 2, turn: row ? y - lead + 12 : 0 });
+      });
+      y += h;
+    }
+    return { w: width, h: y, cells };
+  };
+  const place = (n        ) => {
+    const id = seat(n.id), ends = blocks.get(id);
+    if (slot.has(id)) return;
+    const s       = { id, x: 0, card: true, ...(ends ? stack(ends) : sizeOf(n)) };
+    slot.set(id, s);
     layers[depth.get(n.id) ].push(s);
   };
   // Depth first, so what one node feeds starts out side by side.
-  const byId = new Map(map.nodes.map(n => [n.id, n]));
-  const walk = (id        ) => { if (slot.has(id)) return; place(byId.get(id) ); (kids.get(id) || []).forEach(walk); };
+  const walk = (id        ) => { if (slot.has(seat(id))) return; place(byId.get(id) ); (kids.get(id) || []).forEach(walk); };
   map.nodes.filter(n => !(feeders.get(n.id) || []).length).sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true })).forEach(n => walk(n.id));
   map.nodes.forEach(n => walk(n.id));
 
@@ -3250,9 +3317,9 @@ function pmLayout(map       )           {
   const chains = map.edges.map((e, edge) => {
     const chain        = [];
     let at = slot.get(e.from) ;
-    const last = depth.get(e.to) ;
+    const last = depth.get(e.to) , end = slot.get(seat(e.to)) ;
     for (let d = depth.get(e.from) ; d < last; d++) {
-      let to = slot.get(e.to) ;
+      let to = end;
       if (d + 1 < last) { to = { id: `${edge}:${d}`, w: 10, h: 0, x: 0, card: false }; layers[d + 1].push(to); }
       const seg = { from: at, to, edge, sx: 0, tx: 0, lane: -1 };
       segs[d].push(seg); chain.push(seg);
@@ -3297,14 +3364,16 @@ function pmLayout(map       )           {
     if (pass < 7) for (let d = 1; d < layers.length; d++) settle(d, true);
   }
   const all = layers.flat();
-  const left = Math.min(...all.map(s => s.x - s.w / 2)) - 40;
+  const left = Math.min(...all.map(s => s.x - s.w / 2)) - 20;
   all.forEach(s => { s.x -= left; });
-  const width = Math.max(...all.map(s => s.x + s.w / 2)) + 40;
+  const width = Math.max(...all.map(s => s.x + s.w / 2)) + 20;
 
   // Cables leave and arrive side by side, in the order they fan out.
+  const entry = (g     ) => g.to.x + (g.to.cells?.get(g.edge)?.dx ?? 0);
   const fan = (s      , list       , arriving         ) => {
     if (!list.length) return;
-    list.sort((a, b) => arriving ? a.from.x - b.from.x : a.to.x - b.to.x);
+    if (arriving && s.cells) { list.forEach(g => { g.tx = entry(g); }); return; }
+    list.sort((a, b) => arriving ? a.from.x - b.from.x : entry(a) - entry(b));
     const step = list.length < 2 ? 0 : Math.min(arriving ? 34 : 15, (s.w - 28) / (list.length - 1));
     list.forEach((g, i) => { const x = s.x + (i - (list.length - 1) / 2) * step; if (arriving) g.tx = x; else g.sx = x; });
   };
@@ -3313,59 +3382,282 @@ function pmLayout(map       )           {
     fan(s, (segs[d - 1] || []).filter(g => g.to === s), true);
   }));
 
-  const routes            = map.edges.map(() => ({ d: '', x: 0, y: 0, row: 0 }));
-  const top           = [24], tall = layers.map(l => Math.max(0, ...l.map(s => s.h)));
-  const laneY             = [];
-  segs.forEach((list, d) => {
-    if (d === layers.length - 1) return;
-    list.forEach(g => {
-      const alone = list.filter(o => o.from === g.from).length === 1;
-      if (Math.abs(g.sx - g.tx) < 1 || (alone && Math.abs(g.sx - g.tx) < g.from.w / 2 - 16)) g.sx = g.tx;
-    });
-    const bent = list.filter(g => g.sx !== g.tx).sort((a, b) => Math.abs(b.sx - b.tx) - Math.abs(a.sx - a.tx));
-    const clash = (g     , o     , lane        ) => {
-      const apart = Math.max(g.sx, g.tx) + 12 < Math.min(o.sx, o.tx) || Math.max(o.sx, o.tx) + 12 < Math.min(g.sx, g.tx);
-      return (lane === o.lane && !apart) || (Math.abs(g.sx - o.tx) < 5 && lane > o.lane) || (Math.abs(g.tx - o.sx) < 5 && lane < o.lane);
-    };
-    const put        = [];
-    bent.forEach(g => {
-      let lane = 0;
-      while (lane < bent.length && put.some(o => clash(g, o, lane))) lane++;
-      g.lane = lane; put.push(g);
-    });
-    const lanes = Math.max(0, ...put.map(g => g.lane + 1));
+  const routes            = map.edges.map(() => ({ d: '', turns: [], x: 0, y: 0, row: 0 }));
+  // A block may hang past its layer while nothing below is in its way.
+  const held = new Set      ();
+  for (;;) {
+    const top           = [24], tall = layers.map(l => Math.max(0, ...l.map(s => s.cells && !held.has(s) ? Math.max(...[...s.cells.values()].filter(c => !c.turn).map(c => c.h)) : s.h)));
+    const laneY             = [];
+    segs.forEach((list, d) => {
+      if (d === layers.length - 1) return;
+      list.forEach(g => {
+        const alone = list.filter(o => o.from === g.from).length === 1;
+        if (Math.abs(g.sx - g.tx) < 1 || (alone && Math.abs(g.sx - g.tx) < g.from.w / 2 - 16)) g.sx = g.tx;
+      });
+      const bent = list.filter(g => g.sx !== g.tx).sort((a, b) => Math.abs(b.sx - b.tx) - Math.abs(a.sx - a.tx));
+      const clash = (g     , o     , lane        ) => {
+        const apart = Math.max(g.sx, g.tx) + 12 < Math.min(o.sx, o.tx) || Math.max(o.sx, o.tx) + 12 < Math.min(g.sx, g.tx);
+        return (lane === o.lane && !apart) || (Math.abs(g.sx - o.tx) < 5 && lane > o.lane) || (Math.abs(g.tx - o.sx) < 5 && lane < o.lane);
+      };
+      const put        = [];
+      bent.forEach(g => {
+        let lane = 0;
+        while (lane < bent.length && put.some(o => clash(g, o, lane))) lane++;
+        g.lane = lane; put.push(g);
+      });
+      const lanes = Math.max(0, ...put.map(g => g.lane + 1));
 
-    // Pills stand above the card they feed, stacked where they would touch.
-    const ends = list.filter(g => g.to.card && map.edges[g.edge].outlet != null).sort((a, b) => a.tx - b.tx);
-    const rowEnd           = [];
-    ends.forEach(g => {
-      let row = 0;
-      while (rowEnd[row] != null && g.tx - PM_PILL_W / 2 < rowEnd[row] + 4) row++;
-      rowEnd[row] = g.tx + PM_PILL_W / 2;
-      routes[g.edge].row = row;
+      // Pills stand above the card they feed, stacked where they would touch.
+      const ends = list.filter(g => g.to.card && map.edges[g.edge].outlet != null && !g.to.cells?.get(g.edge)?.turn).sort((a, b) => a.tx - b.tx);
+      const rowEnd           = [];
+      ends.forEach(g => {
+        let row = 0;
+        while (rowEnd[row] != null && g.tx - PM_PILL_W / 2 < rowEnd[row] + 4) row++;
+        rowEnd[row] = g.tx + PM_PILL_W / 2;
+        routes[g.edge].row = row;
+      });
+      const y0 = top[d] + tall[d];
+      laneY[d] = Array.from({ length: lanes }, (_, i) => y0 + 18 + i * PM_LANE);
+      top[d + 1] = y0 + 34 + lanes * PM_LANE + (rowEnd.length ? rowEnd.length * PM_PILL_H + 10 : 0);
     });
-    const y0 = top[d] + tall[d];
-    laneY[d] = Array.from({ length: lanes }, (_, i) => y0 + 24 + i * PM_LANE);
-    top[d + 1] = y0 + 44 + lanes * PM_LANE + (rowEnd.length ? rowEnd.length * PM_PILL_H + 10 : 0);
-  });
 
-  layers.forEach((l, d) => l.filter(s => s.card).forEach(s =>
-    box.set(s.id, { x: s.x - s.w / 2, y: top[d], w: s.w, h: s.h, lines: lines.get(s.id)  })));
-  chains.forEach((chain, i) => {
-    if (!chain.length) return;
-    const pts             = [];
-    chain.forEach((g, k) => {
-      const d = depth.get(map.edges[i].from)  + k;
-      const y1 = g.from.card ? top[d] + g.from.h : top[d];
-      pts.push([g.sx, y1]);
-      if (g.sx !== g.tx) pts.push([g.sx, laneY[d][g.lane]], [g.tx, laneY[d][g.lane]]);
-      pts.push([g.tx, top[d + 1]]);
+    layers.forEach((l, d) => l.filter(s => s.card).forEach(s => {
+      if (s.cells) s.cells.forEach(c => box.set(c.id, { x: s.x + c.x, y: top[d] + c.y, w: c.w, h: c.h, lines: lines.get(c.id)  }));
+      else box.set(s.id, { x: s.x - s.w / 2, y: top[d], w: s.w, h: s.h, lines: lines.get(s.id)  });
+    }));
+    chains.forEach((chain, i) => {
+      if (!chain.length) return;
+      const pts             = [];
+      chain.forEach((g, k) => {
+        const d = depth.get(map.edges[i].from)  + k;
+        const y1 = g.from.card ? top[d] + g.from.h : top[d];
+        pts.push([g.sx, y1]);
+        if (g.sx !== g.tx) pts.push([g.sx, laneY[d][g.lane]], [g.tx, laneY[d][g.lane]]);
+        pts.push([g.tx, top[d + 1]]);
+      });
+      const turns = pts.filter((p, k) => !k || k === pts.length - 1 || !(p[0] === pts[k - 1][0] && p[0] === pts[k + 1][0]));
+      const end = chain[chain.length - 1], cell = end.to.cells?.get(i);
+      const b = box.get(map.edges[i].to) ;
+      if (cell?.turn) {
+        const y = b.y - cell.y + cell.turn, x = b.x + b.w / 2;
+        turns.splice(turns.length - 1, 1, [end.tx, y], [x, y], [x, b.y]);
+      }
+      routes[i] = { ...routes[i], turns, x: turns[turns.length - 1][0], y: b.y - 17 - routes[i].row * PM_PILL_H };
     });
-    const turns = pts.filter((p, k) => !k || k === pts.length - 1 || !(p[0] === pts[k - 1][0] && p[0] === pts[k + 1][0]));
-    const end = chain[chain.length - 1];
-    routes[i] = { ...routes[i], d: polyline(turns, 8), x: end.tx, y: top[depth.get(map.edges[i].to) ] - 17 - routes[i].row * PM_PILL_H };
-  });
-  return { width: Math.ceil(width), height: Math.ceil(top[layers.length - 1] + tall[layers.length - 1] + 24), box, routes };
+    const hanging = layers.flatMap((l, d) => l.filter(s => s.cells && !held.has(s) && s.h > tall[d]).map(s => ({ s, x0: s.x - s.w / 2, x1: s.x + s.w / 2, y0: top[d] + tall[d], y1: top[d] + s.h + 12 })));
+    const blocked = hanging.filter(({ s, x0, x1, y0, y1 }) => {
+      const own = new Set([...s.cells .values()].map(c => c.id));
+      const hits = (ax        , bx        , ay        , by        ) => Math.max(ax, bx) > x0 && Math.min(ax, bx) < x1 && Math.max(ay, by) > y0 && Math.min(ay, by) < y1;
+      return [...box].some(([id, b]) => !own.has(id) && hits(b.x, b.x + b.w, b.y - 40, b.y + b.h))
+        || map.edges.some((e, i) => !own.has(e.to) && routes[i].turns.some((p, k, t) => k > 0 && hits(p[0], t[k - 1][0], p[1], t[k - 1][1])));
+    });
+    if (blocked.length) { blocked.forEach(b => held.add(b.s)); continue; }
+    return { width: Math.ceil(width), height: Math.ceil(Math.max(...[...box.values()].map(b => b.y + b.h)) + 24), box, routes };
+  }
+}
+
+// ── map-view.ts ─────────────────────────────────────────────────
+// Pan and zoom for a drawing placed by a transform, and the dots that run along its lines.
+
+const PM_ZOOM_MIN = 0.1, PM_ZOOM_MAX = 4, PM_EDGE = 80;
+
+/// The view that shows all of a `w` by `h` drawing in the pane, never smaller than `floor`.
+function pmWhole(w        , h        , paneW        , paneH        , floor = 0)         {
+  if (!w || !h || !paneW || !paneH) return { z: 1, x: 0, y: 0 };
+  const z = Math.max(floor, Math.min(1.25, (paneW - 24) / w, (paneH - 24) / h));
+  return { z, x: w * z < paneW ? (paneW - w * z) / 2 : 12, y: h * z < paneH ? (paneH - h * z) / 2 : 12 };
+}
+
+/// The view scaled by `factor` with the pane point (px, py) held still.
+function pmZoomAt(v        , px        , py        , factor        )         {
+  const z = Math.min(PM_ZOOM_MAX, Math.max(PM_ZOOM_MIN, v.z * factor)), k = z / v.z;
+  return { z, x: px - (px - v.x) * k, y: py - (py - v.y) * k };
+}
+
+/// Wheel and pinch zoom, drag to pan. `draw` gets each new view, `settled` runs when a gesture ends.
+function attachMapView(pane     , w        , h        , floor        , draw                     , settled            ) {
+  let view         = { z: 1, x: 0, y: 0 }, goal = view, chosen = false, moving = false;
+  let frame = 0, last = 0, quiet      = null;
+  const raf = (globalThis       ).requestAnimationFrame;
+  const size = () => ({ w: pane.clientWidth || 0, h: pane.clientHeight || 0 });
+  const bound = (v        )         => {
+    const p = size();
+    if (!p.w || !p.h) return v;
+    return { z: v.z, x: Math.min(p.w - PM_EDGE, Math.max(PM_EDGE - w * v.z, v.x)), y: Math.min(p.h - PM_EDGE, Math.max(PM_EDGE - h * v.z, v.y)) };
+  };
+  const step = (now        ) => {
+    frame = 0;
+    const part = 1 - Math.exp(-Math.min(50, now - last) / 45);
+    last = now;
+    const mix = (a        , b        ) => a + (b - a) * part;
+    const near = Math.abs(goal.z / view.z - 1) < 0.002 && Math.hypot(goal.x - view.x, goal.y - view.y) < 0.5;
+    view = near ? goal : { z: mix(view.z, goal.z), x: mix(view.x, goal.x), y: mix(view.y, goal.y) };
+    draw(view);
+    if (near) rest(); else frame = raf(step);
+  };
+  const rest = () => {
+    clearTimeout(quiet);
+    quiet = setTimeout(() => {
+      if (pts.size || frame) return;
+      moving = false;
+      pane.classList.remove('is-moving');
+      settled();
+    }, 160);
+  };
+  const go = (v        , glide         ) => {
+    goal = bound(v);
+    if (!moving) { moving = true; pane.classList.add('is-moving'); }
+    if (!raf) { view = goal; draw(view); rest(); return; }
+    if (!glide) view = goal;
+    if (!frame) { last = performance.now() - 16; frame = raf(step); }
+  };
+  const jump = (v        ) => { view = goal = bound(v); draw(view); };
+  const whole = () => { const p = size(); return pmWhole(w, h, p.w, p.h, chosen ? 0 : floor); };
+  const local = (e     ) => { const r = pane.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+
+  const onWheel = (e     ) => {
+    e.preventDefault();
+    chosen = true;
+    const unit = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1;
+    const dx = (e.deltaX || 0) * unit, dy = (e.deltaY || 0) * unit;
+    if (!e.ctrlKey && (e.shiftKey || Math.abs(dx) > Math.abs(dy))) { go({ ...goal, x: goal.x - (dx || dy) }, true); return; }
+    const by = Math.max(-240, Math.min(240, dy));
+    const [px, py] = local(e);
+    // A trackpad pinch arrives as Ctrl + small steps.
+    go(pmZoomAt(goal, px, py, Math.exp(-by * (e.ctrlKey && Math.abs(by) < 50 ? 0.01 : 0.002))), true);
+  };
+
+  const pts = new Map                  ();
+  let start                  = null, dragged = false;
+  const onDown = (e     ) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (!pts.size) dragged = false;
+    pts.set(e.pointerId, local(e));
+    start = local(e);
+  };
+  const onMove = (e     ) => {
+    const was = pts.get(e.pointerId);
+    if (!was) return;
+    const now = local(e);
+    if (!dragged && pts.size === 1 && start && Math.hypot(now[0] - start[0], now[1] - start[1]) < 4) return;
+    if (!dragged) { dragged = true; try { pane.setPointerCapture?.(e.pointerId); } catch { /* the pointer is already up */ } }
+    chosen = true;
+    let next = { ...goal };
+    if (pts.size === 2) {
+      const other = [...pts.entries()].find(([id]) => id !== e.pointerId) [1];
+      const before = Math.hypot(was[0] - other[0], was[1] - other[1]), after = Math.hypot(now[0] - other[0], now[1] - other[1]);
+      if (before && after) next = pmZoomAt(next, (now[0] + other[0]) / 2, (now[1] + other[1]) / 2, after / before);
+      next.x += (now[0] - was[0]) / 2; next.y += (now[1] - was[1]) / 2;
+    } else { next.x += now[0] - was[0]; next.y += now[1] - was[1]; }
+    pts.set(e.pointerId, now);
+    go(next, false);
+  };
+  const onUp = (e     ) => { if (pts.delete(e.pointerId) && moving) rest(); };
+  const onClick = (e     ) => { if (dragged) { dragged = false; e.stopPropagation(); e.preventDefault(); } };
+  const onScroll = () => { pane.scrollLeft = 0; pane.scrollTop = 0; };
+
+  const on                       = [['wheel', onWheel, { passive: false }], ['pointerdown', onDown, undefined], ['pointermove', onMove, undefined],
+    ['pointerup', onUp, undefined], ['pointercancel', onUp, undefined], ['click', onClick, true], ['scroll', onScroll, undefined]];
+  on.forEach(([type, fn, opts]) => pane.addEventListener(type, fn, opts));
+  let ro      = null;
+  try {
+    ro = new (globalThis       ).ResizeObserver(() => jump(chosen ? view : whole()));
+    ro.observe(pane);
+  } catch { /* no ResizeObserver */ }
+
+  jump(whole());
+  return {
+    view: () => view,
+    chosen: () => chosen,
+    busy: () => moving || pts.size > 0,
+    fit: () => { go(whole(), true); chosen = false; },
+    zoomBy: (factor        ) => { chosen = true; const p = size(); go(pmZoomAt(goal, p.w / 2, p.h / 2, factor), true); },
+    /// Take up a view from before a redraw.
+    restore: (v        ) => { chosen = true; jump(v); },
+    /// Bring a point of the drawing into the pane.
+    reveal: (x        , y        ) => {
+      const p = size(), px = goal.x + x * goal.z, py = goal.y + y * goal.z;
+      if (px > 40 && py > 40 && px < p.w - 40 && py < p.h - 40) return;
+      chosen = true;
+      go({ z: goal.z, x: p.w / 2 - x * goal.z, y: p.h / 2 - y * goal.z }, true);
+    },
+    detach: () => {
+      on.forEach(([type, fn, opts]) => pane.removeEventListener(type, fn, opts));
+      ro?.disconnect();
+      clearTimeout(quiet);
+      if (frame) (globalThis       ).cancelAnimationFrame?.(frame);
+    },
+  };
+}
+
+/// A line as points with the distance to each, its corners rounded by `r`.
+function pmPath(turns            , r        )         {
+  const pts             = [turns[0]];
+  for (let i = 1; i < turns.length - 1; i++) {
+    const [a, c, b] = [turns[i - 1], turns[i], turns[i + 1]];
+    const inLen = Math.hypot(c[0] - a[0], c[1] - a[1]), outLen = Math.hypot(b[0] - c[0], b[1] - c[1]);
+    const rr = Math.min(r, inLen / 2, outLen / 2);
+    if (rr < 1) { pts.push(c); continue; }
+    const p = [c[0] - (c[0] - a[0]) / inLen * rr, c[1] - (c[1] - a[1]) / inLen * rr];
+    const q = [c[0] + (b[0] - c[0]) / outLen * rr, c[1] + (b[1] - c[1]) / outLen * rr];
+    for (let k = 0; k <= 4; k++) {
+      const t = k / 4, u = 1 - t;
+      pts.push([u * u * p[0] + 2 * u * t * c[0] + t * t * q[0], u * u * p[1] + 2 * u * t * c[1] + t * t * q[1]]);
+    }
+  }
+  pts.push(turns[turns.length - 1]);
+  const at = [0];
+  for (let i = 1; i < pts.length; i++) at.push(at[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  return { pts, at, length: at[at.length - 1] };
+}
+
+const PM_DOT_GAP = 48, PM_DOT_SPEED = 26, PM_DOT_MS = 33;
+
+/// Dots along the lines, on a canvas of their own so the drawing is not repainted.
+function pmDots(canvas     , live               , lines                                         , view              ) {
+  const g = canvas.getContext?.('2d'), raf = (globalThis       ).requestAnimationFrame;
+  let frame = 0, last = 0, colour = '', stopped = false;
+  const paint = (now        ) => {
+    last = now;
+    const ratio = window.devicePixelRatio || 1, cw = canvas.clientWidth, ch = canvas.clientHeight;
+    const W = Math.round(cw * ratio), H = Math.round(ch * ratio);
+    if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+    g.setTransform(ratio, 0, 0, ratio, 0, 0);
+    g.clearRect(0, 0, cw, ch);
+    if (!live()) return;
+    const v = view(), from = (now / 1000 * PM_DOT_SPEED) % PM_DOT_GAP;
+    g.fillStyle = colour;
+    g.beginPath();
+    lines().forEach(({ path, width }) => {
+      const r = Math.max(0.8, Math.min(width * 0.42, 2.4) * v.z);
+      for (let s = from, i = 1; s < path.length; s += PM_DOT_GAP) {
+        while (path.at[i] < s) i++;
+        const t = (s - path.at[i - 1]) / (path.at[i] - path.at[i - 1] || 1), a = path.pts[i - 1], b = path.pts[i];
+        const x = v.x + (a[0] + (b[0] - a[0]) * t) * v.z, y = v.y + (a[1] + (b[1] - a[1]) * t) * v.z;
+        if (x < -4 || y < -4 || x > cw + 4 || y > ch + 4) continue;
+        g.moveTo(x + r, y);
+        g.arc(x, y, r, 0, 7);
+      }
+    });
+    g.fill();
+  };
+  const tick = (now        ) => {
+    frame = 0;
+    if (stopped) return;
+    if (now - last >= PM_DOT_MS - 4) paint(now);
+    if (live()) frame = raf(tick);
+  };
+  return {
+    /// Start, or pick up a change of theme or state.
+    wake: () => {
+      if (!g || !raf || stopped) return;
+      colour = getComputedStyle(canvas).color;
+      if (!frame) frame = raf(tick);
+    },
+    /// Keep the dots on their lines while the view moves.
+    follow: () => { if (g && raf && !stopped && live()) paint(performance.now()); },
+    stop: () => { stopped = true; if (frame) (globalThis       ).cancelAnimationFrame?.(frame); },
+  };
 }
 
 // ── flow-view.ts ────────────────────────────────────────────────
@@ -7439,7 +7731,7 @@ function addFlowSection(nav     , sections     ) {
 // The Power Map page: PDUs, their outlets and what each one feeds, live.
 
 const PM_STATUS                           = { on: 'On', warn: 'Degraded', bad: 'Alarm', off: 'Off', none: 'No data' };
-const PM_KINDS                         = { pdu: 'PDU', panel: 'Panel', breaker: 'Breaker', inverter: 'Inverter', battery: 'Battery', solar: 'Solar', grid: 'Grid', more: 'Loads' };
+const PM_KINDS                         = { pdu: 'PDU', panel: 'Panel', breaker: 'Breaker', inverter: 'Inverter', battery: 'Battery', solar: 'Solar', grid: 'Grid' };
 const PM_ICONS                         = {
   pdu: 'M13 3 6 13h5l-1 8 8-11h-6z',
   outlet: 'M9 3v5M15 3v5M6 8h12v4a6 6 0 0 1-12 0zM12 18v3',
@@ -7449,7 +7741,6 @@ const PM_ICONS                         = {
   battery: 'M4 8h14v9H4zM18 11h2v3h-2M8 10v5M12 10v5',
   solar: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2',
   grid: 'M9 3h6l3 18M9 3 6 21M4 8h16M7 13h10M8 8l9 5M16 8l-9 5M7 13l11 8M17 13 6 21',
-  more: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
 };
 const pmPref = (key        , fallback        ) => { try { return localStorage.getItem('rpdu-power-map-' + key) ?? fallback; } catch { return fallback; } };
 const pmKeep = (key        , value        ) => { try { localStorage.setItem('rpdu-power-map-' + key, value); } catch { /* this session only */ } };
@@ -7470,19 +7761,21 @@ function addPowerMapSection(nav     , sections     ) {
     box.onchange = () => { pmKeep(key, box.checked ? '1' : '0'); onChange(); };
     return { box, wrap: el('label', {}, box, label) };
   };
-  const hideIdle = toggle('Hide idle', 'hide-idle', () => render());
+  const hideIdle = toggle('Hide idle', 'hide-idle', () => { kept.clear(); render(); });
   const animate = toggle('Animate', 'animate', () => render());
-  const instSel = instanceSelector(() => { syncLive(); load(); });
+  const instSel = instanceSelector(() => { kept.clear(); syncLive(); load(); });
   const count = el('span', { class: 'ld-count' });
   sec.appendChild(el('div', { class: 'flow-head' }, el('h2', { text: 'Power Map' }),
     el('div', { class: 'ld-toolbar' }, scopeSel, find, hideIdle.wrap, animate.wrap, instSel.wrap, count)));
   const wrap = el('div'); sec.appendChild(wrap);
 
-  let graph      = null, devices        = [], devicesAt = 0;
+  let graph      = null, devices        = [], wiring        = [], devicesAt = 0;
   let map        = { nodes: [], edges: [], idle: 0 };
-  let drawn = '', stage      = null, svg      = null, zoom      = null, held = false;
+  let drawn = '', stage      = null, zoom      = null, dots      = null, held = false;
+  let boxes                                     = new Map();
   let cardFor                = null, traced                = null;
-  const open = new Set        ();
+  /// Cards already shown, which stay when their load drops to zero.
+  const kept = new Set        ();
   const parts = { node: new Map             (), edge: []          };
   const menu = makeMenu(() => stage, 'ctx-menu', () => { if (held) render(); });
 
@@ -7505,8 +7798,8 @@ function addPowerMapSection(nav     , sections     ) {
   const cableWidth = (v               ) => v == null || v <= 0 ? 1.5 : Math.min(6, 1.5 + Math.log10(1 + v) * 0.9);
 
   const trace = (ids                    ) => {
-    if (!svg) return;
-    svg.classList[ids ? 'add' : 'remove']('pm-focus');
+    if (!stage) return;
+    stage.classList[ids ? 'add' : 'remove']('pm-focus');
     parts.node.forEach((p, id) => p.g.classList[ids?.has(id) ? 'add' : 'remove']('on-path'));
     parts.edge.forEach((p, i) => {
       const e = map.edges[i], on = ids?.has(e.from) && ids.has(e.to) ? 'add' : 'remove';
@@ -7522,16 +7815,18 @@ function addPowerMapSection(nav     , sections     ) {
   };
   const refocus = () => {
     const q = String(find.value || '').trim().toLowerCase();
-    if (q) trace(new Set(map.nodes.filter(n => [n.label, ...n.ids].some(t => t.toLowerCase().includes(q))).map(n => n.id)));
-    else trace(traced && parts.node.has(traced) ? lineage(traced) : null);
+    const hits = q ? map.nodes.filter(n => [n.label, ...n.ids].some(t => t.toLowerCase().includes(q))).map(n => n.id) : [];
+    trace(q ? new Set(hits) : traced && parts.node.has(traced) ? lineage(traced) : null);
+    return hits;
   };
-  find.oninput = refocus;
+  const reveal = (id        ) => { const b = boxes.get(id); if (b) zoom?.reveal(b.x + b.w / 2, b.y + b.h / 2); };
+  find.oninput = () => { const hits = refocus(); if (hits.length) reveal(hits[0]); };
 
   const cardRows = (n        )        => {
     const model = devices.find((d     ) => d.node === n.id)?.model;
     const row = (name        , value        ) => el('div', { class: 'nh-row' }, el('span', { class: 'nh-name', text: name }), el('span', { class: 'nh-num', text: value }));
     const rows        = [el('div', { class: 'nh-title', text: n.label })];
-    if (n.kind !== 'more') rows.push(el('div', { class: 'nh-sub', text: [model, n.ids.join(' · ')].filter(Boolean).join(' · ') }));
+    rows.push(el('div', { class: 'nh-sub', text: [model, n.ids.join(' · ')].filter(Boolean).join(' · ') }));
     if (n.description) rows.push(el('div', { class: 'nh-description', text: n.description }));
     rows.push(el('div', { class: 'nh-value' + (n.value == null ? ' nh-unknown' : ''), text: watts(n.value) }));
     if (n.note) rows.push(el('div', { class: 'nh-warn', text: n.note }));
@@ -7543,7 +7838,7 @@ function addPowerMapSection(nav     , sections     ) {
   };
   const showCard = (ev     , id        ) => {
     const n = map.nodes.find(x => x.id === id);
-    if (!n) return;
+    if (!n || zoom?.busy()) return;
     cardFor = id;
     showNodeCard(sec, ev, cardRows(n));
     loadReadings();
@@ -7559,7 +7854,6 @@ function addPowerMapSection(nav     , sections     ) {
   const openMenu = (e     , n        ) => {
     e.preventDefault?.(); e.stopPropagation?.();
     hideNodeCard();
-    if (n.folds) { open.add(n.folds); render(); return; }
     const kids = fedBy(n.id);
     menu.open(e, [
       { label: n.label, head: true },
@@ -7570,7 +7864,6 @@ function addPowerMapSection(nav     , sections     ) {
         parts: n.ids.length > 1 ? n.ids : kids.flatMap(k => k.outletId ? [k.outletId] : map.nodes.find(x => x.id === k.to)?.ids || []),
         partsLabel: n.ids.length > 1 ? 'Feeds' : 'What it feeds',
       }) },
-      open.has(n.id) && { label: 'Show fewer', run: () => { open.delete(n.id); render(); } },
       (state.data?.EnergyFlow?.Nodes || []).some((x     ) => x.Id === n.id) && {
         label: 'Edit this node', disabled: state.viewer,
         run: () => {
@@ -7581,51 +7874,75 @@ function addPowerMapSection(nav     , sections     ) {
     ]);
   };
 
+  const put = (g     , name        , value        ) => { if (g.getAttribute(name) !== value) g.setAttribute(name, value); };
+  const say = (g     , text        ) => { if (g.textContent !== text) g.textContent = text; };
+
   /// Readings and states onto what is already drawn.
   const paint = () => {
     map.nodes.forEach(n => {
       const p = parts.node.get(n.id);
       if (!p) return;
-      p.g.setAttribute('class', `pm-node is-${n.status}` + (p.g.classList.contains('on-path') ? ' on-path' : ''));
-      p.sub.textContent = subOf(n);
-      p.g.setAttribute('aria-label', `${n.label}, ${watts(n.value)}, ${n.note || PM_STATUS[n.status]}`);
+      put(p.g, 'class', `pm-node is-${n.status}` + (p.g.classList.contains('on-path') ? ' on-path' : ''));
+      say(p.sub, subOf(n));
+      put(p.g, 'aria-label', `${n.label}, ${watts(n.value)}, ${n.note || PM_STATUS[n.status]}`);
     });
     map.edges.forEach((e, i) => {
       const p = parts.edge[i];
       if (!p) return;
-      const w = cableWidth(e.value), flowing = e.status !== 'off' && (e.value ?? 0) > 0;
-      p.g.setAttribute('class', `pm-cable is-${e.status}` + (p.g.classList.contains('on-path') ? ' on-path' : ''));
-      p.line.setAttribute('stroke-width', w.toFixed(2));
-      p.stream.setAttribute('visibility', flowing && animate.box.checked ? 'visible' : 'hidden');
-      p.stream.setAttribute('stroke-width', Math.max(1.2, w * 0.5).toFixed(2));
+      p.width = cableWidth(e.value);
+      p.flowing = e.status !== 'off' && (e.value ?? 0) > 0;
+      put(p.g, 'class', `pm-cable is-${e.status}` + (p.g.classList.contains('on-path') ? ' on-path' : ''));
+      put(p.line, 'stroke-width', p.width.toFixed(1));
       if (!p.text) return;
       const text = pillOf(e), half = text.length * 3.35 + 9;
-      p.text.textContent = text;
-      p.pill.setAttribute('x', (p.x - half).toFixed(1));
-      p.pill.setAttribute('width', (half * 2).toFixed(1));
+      say(p.text, text);
+      put(p.pill, 'x', (p.x - half).toFixed(1));
+      put(p.pill, 'width', (half * 2).toFixed(1));
     });
+    dots?.wake();
   };
+  const still = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
+  const running = () => animate.box.checked && sec.classList.contains('active') && !still();
 
   const legend = () => el('div', { class: 'pm-legend' },
     el('span', { class: 'pm-legend-item' }, el('span', { class: 'pm-key-cable' }), 'Power cable, wider for more power'),
     ...(Object.keys(PM_STATUS)              ).map(s => el('span', { class: 'pm-legend-item' }, el('span', { class: `pm-key is-${s}` }), PM_STATUS[s])));
 
-  const redraw = () => {
-    const view = zoom?.view?.();
-    zoom?.();
-    hideNodeCard();
+  /// The card nearest the middle of the pane, to hold still over a redraw.
+  const centre = (v        , pane     , has                         ) => {
+    const x = (pane.clientWidth / 2 - v.x) / v.z, y = (pane.clientHeight / 2 - v.y) / v.z;
+    let best                = null, least = Infinity;
+    boxes.forEach((b, id) => {
+      const far = Math.hypot(b.x + b.w / 2 - x, b.y + b.h / 2 - y);
+      if (far < least && has(id)) { least = far; best = id; }
+    });
+    return best                 ;
+  };
+  const drop = () => {
+    zoom?.detach(); dots?.stop();
+    zoom = null; dots = null; stage = null; drawn = '';
+    boxes = new Map(); parts.node.clear(); parts.edge = [];
     wrap.innerHTML = '';
-    parts.node.clear(); parts.edge = [];
-    const at = pmLayout(map);
-    svg = svgEl('svg', { viewBox: `0 0 ${at.width} ${at.height}`, width: at.width, height: at.height, class: 'pm-svg' });
+  };
+
+  const redraw = () => {
+    const old = zoom?.chosen() ? { view: zoom.view()          , boxes, near: centre(zoom.view(), stage.children[0], id => map.nodes.some(n => n.id === id)) } : null;
+    hideNodeCard();
+    drop();
+    const pane = el('div', { class: 'pm-pane' });
+    stage = el('div', { class: 'flow-stage' }, pane, menu.el);
+    wrap.append(stage, legend());
+    const at = pmLayout(map, pane.clientWidth || 0, pane.clientHeight || 0);
+    boxes = at.box;
+    const sheet = (cls        ) => svgEl('svg', { viewBox: `0 0 ${at.width} ${at.height}`, width: at.width, height: at.height, class: 'pm-svg ' + cls });
+    const wires = sheet('pm-wires'), svg = sheet('pm-cards'), canvas = el('canvas', { class: 'pm-dots' });
     map.edges.forEach((e, i) => {
       const r = at.routes[i];
       const g = svgEl('g', { class: 'pm-cable', 'data-from': e.from, 'data-to': e.to });
       const line = svgEl('path', { d: r.d, class: 'pm-line' });
-      const stream = svgEl('path', { d: r.d, class: 'pm-stream flow-stream', 'stroke-dasharray': '4 36' });
-      g.append(line, stream);
-      svg.appendChild(g);
-      parts.edge.push({ g, line, stream, x: r.x });
+      g.append(line);
+      wires.appendChild(g);
+      parts.edge.push({ g, line, x: r.x, path: pmPath(r.turns, 8), width: 0, flowing: false });
     });
     map.edges.forEach((e, i) => {
       if (e.outlet == null) return;
@@ -7638,19 +7955,19 @@ function addPowerMapSection(nav     , sections     ) {
       p.tag = g;
     });
     map.nodes.forEach(n => {
-      const b = at.box.get(n.id) , cx = b.x + b.w / 2 + 3;
+      const b = at.box.get(n.id) , cy = b.y + b.h / 2, tx = b.x + 54;
       const g = svgEl('g', { class: 'pm-node', 'data-node': n.id, tabindex: 0, role: 'button' });
       g.append(
         svgEl('rect', { class: 'pm-card', x: b.x, y: b.y, width: b.w, height: b.h, rx: 9 }),
-        svgEl('rect', { class: 'pm-bar', x: b.x + 7, y: b.y + 7, width: 6, height: b.h - 14, rx: 3 }),
-        svgEl('rect', { class: 'pm-ring', x: cx - 16, y: b.y + 7, width: 32, height: 32, rx: 8 }),
-        svgEl('path', { class: 'pm-icon', d: PM_ICONS[n.kind] || PM_ICONS.outlet, transform: `translate(${cx - 9.6} ${b.y + 13.4}) scale(.8)` }));
+        svgEl('rect', { class: 'pm-bar', x: b.x + 6, y: b.y + 6, width: 5, height: b.h - 12, rx: 2.5 }),
+        svgEl('rect', { class: 'pm-ring', x: b.x + 17, y: cy - 15, width: 30, height: 30, rx: 8 }),
+        svgEl('path', { class: 'pm-icon', d: PM_ICONS[n.kind] || PM_ICONS.outlet, transform: `translate(${b.x + 22.4} ${cy - 9.6}) scale(.8)` }));
       b.lines.forEach((t, i) => {
-        const text = svgEl('text', { class: 'pm-name', x: cx, y: b.y + 55 + i * 18, 'text-anchor': 'middle' });
+        const text = svgEl('text', { class: 'pm-name', x: tx, y: b.y + 20 + i * 17 });
         text.textContent = t;
         g.appendChild(text);
       });
-      const sub = svgEl('text', { class: 'pm-sub', x: cx, y: b.y + 54 + b.lines.length * 18, 'text-anchor': 'middle' });
+      const sub = svgEl('text', { class: 'pm-sub', x: tx, y: b.y + 21 + b.lines.length * 17 });
       g.appendChild(sub);
       g.addEventListener('mouseenter', (e     ) => showCard(e, n.id));
       g.addEventListener('mousemove', moveNodeCard);
@@ -7658,6 +7975,7 @@ function addPowerMapSection(nav     , sections     ) {
       const now = () => map.nodes.find(x => x.id === n.id) || n;
       g.addEventListener('click', (e     ) => openMenu(e, now()));
       g.addEventListener('contextmenu', (e     ) => openMenu(e, now()));
+      g.addEventListener('focus', () => { if (g.matches?.(':focus-visible')) reveal(n.id); });
       g.addEventListener('keydown', (e     ) => {
         if (e.key !== 'Enter' && e.key !== ' ') return;
         const r = g.getBoundingClientRect();
@@ -7666,50 +7984,57 @@ function addPowerMapSection(nav     , sections     ) {
       svg.appendChild(g);
       parts.node.set(n.id, { g, sub });
     });
-    svg.addEventListener('click', () => { menu.close(); traced = null; refocus(); });
+    pane.addEventListener('click', () => { menu.close(); traced = null; refocus(); });
+    pane.append(wires, canvas, svg);
 
-    const scroll = el('div', { class: 'pm-scroll' }, svg);
+    dots = pmDots(canvas, running, () => parts.edge.filter(p => p.flowing && (!stage.classList.contains('pm-focus') || p.g.classList.contains('on-path'))), () => zoom.view());
+    const show = (v        ) => {
+      const t = `translate(${v.x.toFixed(2)}px,${v.y.toFixed(2)}px) scale(${v.z.toFixed(4)})`;
+      wires.style.transform = t; svg.style.transform = t;
+      if (zoom) dots.follow();
+    };
+    zoom = attachMapView(pane, at.width, at.height, (wrap.clientWidth || 0) < 700 ? 0.6 : 0, v => { if (menu.isOpen()) menu.close(); hideNodeCard(); show(v); }, () => { if (held) render(); });
+    if (old) {
+      const a = old.near && old.boxes.get(old.near), b = old.near && boxes.get(old.near), z = old.view.z;
+      zoom.restore(a && b ? { z, x: old.view.x + (a.x - b.x) * z, y: old.view.y + (a.y - b.y) * z } : old.view);
+    }
     const zb = (label        , title        , act            ) => { const b = btn(label); b.title = title; b.onclick = act; return b; };
-    stage = el('div', { class: 'flow-stage' }, scroll, menu.el);
-    wrap.append(stage, legend());
-    zoom = attachZoom(scroll, svg, at.width, at.height, true, undefined, (wrap.clientWidth || 0) < 700 ? 0.6 : 0.45);
-    if (view) zoom.setView(view);
     stage.appendChild(el('div', { class: 'flow-zoom pm-zoom' },
-      zb('+', 'Zoom in', () => zoom.zoomBy(1.2)), zb('−', 'Zoom out', () => zoom.zoomBy(1 / 1.2)), zb('⤢', 'Fit to the page', () => zoom.fit())));
+      zb('+', 'Zoom in', () => zoom.zoomBy(1.4)), zb('−', 'Zoom out', () => zoom.zoomBy(1 / 1.4)), zb('⤢', 'Fit to the page', () => zoom.fit())));
   };
 
   const render = () => {
     if (!graph) return;
-    if (menu.isOpen()) { held = true; return; }
+    if (menu.isOpen() || zoom?.busy()) { held = true; return; }
     held = false;
     const seen = hideHiddenNodes(graph.nodes || [], graph.links || []);
-    map = powerMap({ ...graph, ...seen }, devices, { scope: scopeSel.value           , hideIdle: hideIdle.box.checked, open });
+    map = powerMap({ ...graph, ...seen }, devices, { scope: scopeSel.value           , hideIdle: hideIdle.box.checked, wiring, keep: kept });
+    map.nodes.forEach(n => kept.add(n.id));
     if (!map.nodes.length) {
-      zoom?.(); zoom = null; drawn = ''; svg = null; parts.node.clear(); parts.edge = [];
-      wrap.innerHTML = '';
+      drop();
       wrap.appendChild(el('div', { class: 'desc', text: 'No nodes to show.' }));
       count.textContent = '';
       return;
     }
-    // Redrawn only when the shape changes, so a reading never restarts the animation or moves the page.
     const shape = JSON.stringify([map.nodes.map(n => [n.id, n.label, n.kind]), map.edges.map(e => [e.from, e.to, e.outlet])]);
     if (shape !== drawn) { redraw(); drawn = shape; }
     paint();
     refocus();
     count.textContent = `${map.nodes.length} node(s) · ${map.edges.length} cable(s)` + (map.idle ? ` · ${map.idle} idle hidden` : '');
   };
-  scopeSel.onchange = () => { pmKeep('scope', scopeSel.value); drawn = ''; zoom?.(); zoom = null; render(); };
+  scopeSel.onchange = () => { pmKeep('scope', scopeSel.value); kept.clear(); drop(); render(); };
 
   const loadDevices = async () => {
     devicesAt = Date.now();
     const r = await api(withInstance('/api/flow/devices', instSel));
-    devices = (r.body?.ok && r.body.devices) || [];
+    if (!r.body?.ok) return;
+    devices = r.body.devices || [];
+    wiring = r.body.wiring || [];
   };
   const load = async () => {
     const [r] = await Promise.all([api(withInstance('/api/flow', instSel)), loadDevices()]);
     if (!r.body?.ok) {
-      zoom?.(); zoom = null; drawn = ''; svg = null; graph = null;
-      wrap.innerHTML = '';
+      drop(); graph = null;
       wrap.appendChild(el('div', { class: 'desc', style: { color: 'var(--bad)' }, text: r.body?.message || 'Could not load the power map.' }));
       return;
     }

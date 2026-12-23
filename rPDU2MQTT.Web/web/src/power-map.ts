@@ -13,16 +13,13 @@ export type PmNode = {
   status: PmStatus;
   note?: string;
   description?: string;
-  /// A card standing for the smaller loads of one node.
-  folds?: string;
 };
 export type PmEdge = { from: string; to: string; value: number | null; outlet?: number; outletId?: string; status: PmStatus };
 export type PmMap = { nodes: PmNode[]; edges: PmEdge[]; idle: number };
 export type PmBox = { x: number; y: number; w: number; h: number; lines: string[] };
-export type PmRoute = { d: string; x: number; y: number; row: number };
+export type PmRoute = { d: string; turns: number[][]; x: number; y: number; row: number };
 export type PmLayout = { width: number; height: number; box: Map<string, PmBox>; routes: PmRoute[] };
 
-const PM_FOLD_OVER = 12, PM_FOLD_KEEP = 8;
 const pmPlainOutlet = (label: string) => /^outlet[\s_#-]*\d*$/i.test(label.trim());
 const pmWorst = (all: PmStatus[]): PmStatus => {
   if (!all.length) return 'none';
@@ -32,7 +29,8 @@ const pmWorst = (all: PmStatus[]): PmStatus => {
 };
 
 /// The cards and cables for a flow graph and the outlet conditions that go with it.
-export function powerMap(graph: any, devices: any[], opts: { scope: PmScope; hideIdle: boolean; open?: Set<string> }): PmMap {
+/// `wiring` has the links the graph leaves out at zero; `keep` has cards that stay when they go idle.
+export function powerMap(graph: any, devices: any[], opts: { scope: PmScope; hideIdle: boolean; wiring?: any[]; keep?: Set<string> }): PmMap {
   const outlets = new Map<string, any>(), pdus = new Map<string, any>();
   (devices || []).forEach((d: any) => {
     pdus.set(d.node, d);
@@ -40,7 +38,13 @@ export function powerMap(graph: any, devices: any[], opts: { scope: PmScope; hid
   });
   const real = (id: string) => !String(id).includes('#');
   const all = new Map<string, any>((graph.nodes || []).filter((n: any) => real(n.id)).map((n: any) => [n.id, n]));
-  const links = (graph.links || []).filter((l: any) => all.has(l.source) && all.has(l.target));
+  const links = (graph.links || []).filter((l: any) => all.has(l.source) && all.has(l.target) && !l.unaccounted);
+  const pair = (l: any) => l.source + '\n' + l.target;
+  const linked = new Set(links.map(pair));
+  (opts.wiring || []).forEach((l: any) => {
+    if (all.has(l.source) && all.has(l.target) && !linked.has(pair(l))) links.push({ source: l.source, target: l.target, value: 0, known: true });
+  });
+  links.sort((a: any, b: any) => pair(a) < pair(b) ? -1 : 1);
   const out = new Map<string, any[]>(), into = new Map<string, any[]>();
   links.forEach((l: any) => {
     out.set(l.source, [...(out.get(l.source) || []), l]);
@@ -116,32 +120,13 @@ export function powerMap(graph: any, devices: any[], opts: { scope: PmScope; hid
     again = false;
     const feeding = new Set(edges.map(e => e.from));
     nodes().forEach(n => {
-      if (feeding.has(n.id) || n.kind === 'pdu' || n.value !== 0 || n.status === 'bad' || n.status === 'warn') return;
+      if (feeding.has(n.id) || n.kind === 'pdu' || n.value !== 0 || n.status === 'bad' || n.status === 'warn' || opts.keep?.has(n.id)) return;
       if (n.status === 'off' && !pmPlainOutlet(n.label)) return;
       cards.delete(n.id); idle++; again = true;
     });
     edges = edges.filter(e => cards.has(e.from) && cards.has(e.to));
   }
 
-  // The smaller loads under a crowded node share one card.
-  if (opts.scope !== 'devices') {
-    const feeds = new Map<string, number>(), feeding = new Set(edges.map(e => e.from));
-    edges.forEach(e => feeds.set(e.to, (feeds.get(e.to) || 0) + 1));
-    [...feeding].forEach(id => {
-      if (opts.open?.has(id)) return;
-      const ends = edges.filter(e => e.from === id && !feeding.has(e.to) && feeds.get(e.to) === 1)
-        .map(e => cards.get(e.to)!).sort((a, b) => (b.value ?? -1) - (a.value ?? -1));
-      if (ends.length <= PM_FOLD_OVER) return;
-      const small = ends.slice(PM_FOLD_KEEP), gone = new Set(small.map(n => n.id)), key = id + '#more';
-      const known = small.filter(n => n.value != null);
-      const value = known.length ? known.reduce((sum, n) => sum + n.value!, 0) : null;
-      const status = small.some(n => n.status === 'bad') ? 'bad' : small.some(n => n.status === 'warn') ? 'warn' : value == null ? 'none' : 'on';
-      gone.forEach(g => cards.delete(g));
-      edges = edges.filter(e => !gone.has(e.to));
-      cards.set(key, { id: key, ids: small.flatMap(n => n.ids), label: `${small.length} more`, kind: 'more', value, status, folds: id });
-      edges.push({ from: id, to: key, value, status: value == null ? 'none' : 'on' });
-    });
-  }
   return { nodes: nodes(), edges, idle };
 }
 
@@ -173,11 +158,61 @@ function pmSpread(want: number[], gap: number[]): number[] {
   return at;
 }
 
-const PM_GAP = 28, PM_PILL_W = 128, PM_PILL_H = 22, PM_LANE = 9;
+const PM_GAP = 28, PM_PILL_W = 128, PM_PILL_H = 22, PM_LANE = 7, PM_ROWS = 5;
 
-/// Card positions and cable routes.
-export function pmLayout(map: PmMap): PmLayout {
-  type Slot = { id: string; w: number; h: number; x: number; card: boolean };
+/// The map split into the parts no cable joins.
+function pmParts(map: PmMap): PmMap[] {
+  const root = new Map(map.nodes.map(n => [n.id, n.id]));
+  const top = (id: string): string => { while (root.get(id) !== id) id = root.get(id)!; return id; };
+  map.edges.forEach(e => root.set(top(e.from), top(e.to)));
+  const parts = new Map<string, PmMap>();
+  map.nodes.forEach(n => {
+    if (!parts.has(top(n.id))) parts.set(top(n.id), { nodes: [], edges: [], idle: 0 });
+    parts.get(top(n.id))!.nodes.push(n);
+  });
+  map.edges.forEach(e => parts.get(top(e.from))!.edges.push(e));
+  return [...parts.values()];
+}
+
+/// Card positions and cable routes, arranged to show the map as large as the pane allows.
+export function pmLayout(map: PmMap, paneW = 0, paneH = 0): PmLayout {
+  if (!map.nodes.length) return { width: 0, height: 0, box: new Map(), routes: [] };
+  const parts = pmParts(map), scale = (w: number, h: number) => paneW && paneH ? Math.min(paneW / w, paneH / h) : 1 / w;
+  type Plan = { all: PmLayout[]; at: { x: number; y: number }[]; width: number; height: number };
+  let best: Plan | null = null;
+  for (let rows = 1; rows <= (paneW && paneH ? PM_ROWS : 1); rows++) {
+    const all = parts.map(p => pmLayoutRows(p, rows));
+    const widest = Math.max(...all.map(l => l.width)), total = all.reduce((sum, l) => sum + l.width, 0);
+    for (let k = 0; k <= 12; k++) {
+      const wrapAt = widest + (total - widest) * (paneW ? k / 12 : 1) + 1;
+      const at: { x: number; y: number }[] = [];
+      let x = 0, y = 0, tall = 0, width = 0;
+      all.forEach(l => {
+        if (x && x + l.width > wrapAt) { x = 0; y += tall; tall = 0; }
+        at.push({ x, y });
+        x += l.width; tall = Math.max(tall, l.height); width = Math.max(width, x);
+      });
+      const height = y + tall;
+      if (!best || scale(width, height) > scale(best.width, best.height) * 1.02) best = { all, at, width, height };
+      if (parts.length === 1 || !paneW) break;
+    }
+  }
+  const plan = best!, box = new Map<string, PmBox>(), routeOf = new Map<PmEdge, PmRoute>();
+  parts.forEach((p, i) => {
+    const { x, y } = plan.at[i], l = plan.all[i];
+    l.box.forEach((b, id) => box.set(id, { ...b, x: b.x + x, y: b.y + y }));
+    p.edges.forEach((e, k) => {
+      const r = l.routes[k], turns = r.turns.map(([a, b]) => [a + x, b + y]);
+      routeOf.set(e, { ...r, turns, d: turns.length ? polyline(turns, 8) : '', x: r.x + x, y: r.y + y });
+    });
+  });
+  return { width: plan.width, height: plan.height, box, routes: map.edges.map(e => routeOf.get(e)!) };
+}
+
+function pmLayoutRows(map: PmMap, rows: number): PmLayout {
+  /// Where one load sits in its block: `dx` is where its cable enters the block's top edge.
+  type Cell = { id: string; x: number; y: number; w: number; h: number; dx: number; turn: number };
+  type Slot = { id: string; w: number; h: number; x: number; card: boolean; cells?: Map<number, Cell> };
   type Seg = { from: Slot; to: Slot; edge: number; sx: number; tx: number; lane: number };
   const box = new Map<string, PmBox>();
   if (!map.nodes.length) return { width: 0, height: 0, box, routes: [] };
@@ -186,6 +221,17 @@ export function pmLayout(map: PmMap): PmLayout {
     kids.set(e.from, [...(kids.get(e.from) || []), e.to]);
     feeders.set(e.to, [...(feeders.get(e.to) || []), e.from]);
   });
+
+  const byId = new Map(map.nodes.map(n => [n.id, n]));
+  const blockOf = new Map<string, string>(), blocks = new Map<string, number[]>();
+  if (rows > 1) kids.forEach((_, from) => {
+    const ends = map.edges.map((e, i) => i).filter(i => map.edges[i].from === from && !kids.has(map.edges[i].to) && feeders.get(map.edges[i].to)!.length === 1);
+    if (ends.length < 4) return;
+    ends.sort((a, b) => (map.edges[a].outlet ?? 0) - (map.edges[b].outlet ?? 0));
+    blocks.set('block:' + from, ends);
+    ends.forEach(i => blockOf.set(map.edges[i].to, 'block:' + from));
+  });
+  const seat = (id: string) => blockOf.get(id) || id;
 
   const depth = new Map<string, number>();
   const down = (id: string, seen: Set<string>): number => {
@@ -206,18 +252,38 @@ export function pmLayout(map: PmMap): PmLayout {
 
   const layers: Slot[][] = Array.from({ length: Math.max(...depth.values()) + 1 }, () => []);
   const slot = new Map<string, Slot>(), lines = new Map<string, string[]>();
-  const place = (n: PmNode) => {
-    if (slot.has(n.id)) return;
+  const sizeOf = (n: PmNode) => {
     const text = pmWrap(n.label);
     lines.set(n.id, text);
     const feeds = (feeders.get(n.id) || []).length;
-    const s: Slot = { id: n.id, w: Math.max(130, Math.min(150, Math.max(...text.map(t => t.length)) * PM_CHAR + 34), feeds * 34), h: 66 + text.length * 18, x: 0, card: true };
-    slot.set(n.id, s);
+    return { w: Math.max(n.kind === 'outlet' ? 168 : 138, Math.max(...text.map(t => t.length)) * PM_CHAR + 64, feeds * 34), h: 34 + text.length * 17 };
+  };
+  const stack = (ends: number[]) => {
+    const cells = new Map<number, Cell>(), sizes = ends.map(i => sizeOf(byId.get(map.edges[i].to)!));
+    const w = Math.max(...sizes.map(s => s.w)), cols = Math.ceil(ends.length / rows);
+    const width = cols * (w + PM_GAP);
+    const lead = ends.some(i => map.edges[i].outlet != null) ? 26 + PM_PILL_H : 30;
+    let y = 0;
+    for (let at = 0; at < ends.length; at += cols) {
+      const row = at / cols, h = Math.max(...sizes.slice(at, at + cols).map(s => s.h));
+      if (row) y += lead;
+      ends.slice(at, at + cols).forEach((i, c) => {
+        const x = c * (w + PM_GAP) + PM_GAP - width / 2;
+        cells.set(i, { id: map.edges[i].to, x, y, w, h: sizes[at + c].h, dx: row ? x - 5 - (row - 1) * 6 : x + w / 2, turn: row ? y - lead + 12 : 0 });
+      });
+      y += h;
+    }
+    return { w: width, h: y, cells };
+  };
+  const place = (n: PmNode) => {
+    const id = seat(n.id), ends = blocks.get(id);
+    if (slot.has(id)) return;
+    const s: Slot = { id, x: 0, card: true, ...(ends ? stack(ends) : sizeOf(n)) };
+    slot.set(id, s);
     layers[depth.get(n.id)!].push(s);
   };
   // Depth first, so what one node feeds starts out side by side.
-  const byId = new Map(map.nodes.map(n => [n.id, n]));
-  const walk = (id: string) => { if (slot.has(id)) return; place(byId.get(id)!); (kids.get(id) || []).forEach(walk); };
+  const walk = (id: string) => { if (slot.has(seat(id))) return; place(byId.get(id)!); (kids.get(id) || []).forEach(walk); };
   map.nodes.filter(n => !(feeders.get(n.id) || []).length).sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true })).forEach(n => walk(n.id));
   map.nodes.forEach(n => walk(n.id));
 
@@ -225,9 +291,9 @@ export function pmLayout(map: PmMap): PmLayout {
   const chains = map.edges.map((e, edge) => {
     const chain: Seg[] = [];
     let at = slot.get(e.from)!;
-    const last = depth.get(e.to)!;
+    const last = depth.get(e.to)!, end = slot.get(seat(e.to))!;
     for (let d = depth.get(e.from)!; d < last; d++) {
-      let to = slot.get(e.to)!;
+      let to = end;
       if (d + 1 < last) { to = { id: `${edge}:${d}`, w: 10, h: 0, x: 0, card: false }; layers[d + 1].push(to); }
       const seg = { from: at, to, edge, sx: 0, tx: 0, lane: -1 };
       segs[d].push(seg); chain.push(seg);
@@ -272,14 +338,16 @@ export function pmLayout(map: PmMap): PmLayout {
     if (pass < 7) for (let d = 1; d < layers.length; d++) settle(d, true);
   }
   const all = layers.flat();
-  const left = Math.min(...all.map(s => s.x - s.w / 2)) - 40;
+  const left = Math.min(...all.map(s => s.x - s.w / 2)) - 20;
   all.forEach(s => { s.x -= left; });
-  const width = Math.max(...all.map(s => s.x + s.w / 2)) + 40;
+  const width = Math.max(...all.map(s => s.x + s.w / 2)) + 20;
 
   // Cables leave and arrive side by side, in the order they fan out.
+  const entry = (g: Seg) => g.to.x + (g.to.cells?.get(g.edge)?.dx ?? 0);
   const fan = (s: Slot, list: Seg[], arriving: boolean) => {
     if (!list.length) return;
-    list.sort((a, b) => arriving ? a.from.x - b.from.x : a.to.x - b.to.x);
+    if (arriving && s.cells) { list.forEach(g => { g.tx = entry(g); }); return; }
+    list.sort((a, b) => arriving ? a.from.x - b.from.x : entry(a) - entry(b));
     const step = list.length < 2 ? 0 : Math.min(arriving ? 34 : 15, (s.w - 28) / (list.length - 1));
     list.forEach((g, i) => { const x = s.x + (i - (list.length - 1) / 2) * step; if (arriving) g.tx = x; else g.sx = x; });
   };
@@ -288,57 +356,76 @@ export function pmLayout(map: PmMap): PmLayout {
     fan(s, (segs[d - 1] || []).filter(g => g.to === s), true);
   }));
 
-  const routes: PmRoute[] = map.edges.map(() => ({ d: '', x: 0, y: 0, row: 0 }));
-  const top: number[] = [24], tall = layers.map(l => Math.max(0, ...l.map(s => s.h)));
-  const laneY: number[][] = [];
-  segs.forEach((list, d) => {
-    if (d === layers.length - 1) return;
-    list.forEach(g => {
-      const alone = list.filter(o => o.from === g.from).length === 1;
-      if (Math.abs(g.sx - g.tx) < 1 || (alone && Math.abs(g.sx - g.tx) < g.from.w / 2 - 16)) g.sx = g.tx;
-    });
-    const bent = list.filter(g => g.sx !== g.tx).sort((a, b) => Math.abs(b.sx - b.tx) - Math.abs(a.sx - a.tx));
-    const clash = (g: Seg, o: Seg, lane: number) => {
-      const apart = Math.max(g.sx, g.tx) + 12 < Math.min(o.sx, o.tx) || Math.max(o.sx, o.tx) + 12 < Math.min(g.sx, g.tx);
-      return (lane === o.lane && !apart) || (Math.abs(g.sx - o.tx) < 5 && lane > o.lane) || (Math.abs(g.tx - o.sx) < 5 && lane < o.lane);
-    };
-    const put: Seg[] = [];
-    bent.forEach(g => {
-      let lane = 0;
-      while (lane < bent.length && put.some(o => clash(g, o, lane))) lane++;
-      g.lane = lane; put.push(g);
-    });
-    const lanes = Math.max(0, ...put.map(g => g.lane + 1));
+  const routes: PmRoute[] = map.edges.map(() => ({ d: '', turns: [], x: 0, y: 0, row: 0 }));
+  // A block may hang past its layer while nothing below is in its way.
+  const held = new Set<Slot>();
+  for (;;) {
+    const top: number[] = [24], tall = layers.map(l => Math.max(0, ...l.map(s => s.cells && !held.has(s) ? Math.max(...[...s.cells.values()].filter(c => !c.turn).map(c => c.h)) : s.h)));
+    const laneY: number[][] = [];
+    segs.forEach((list, d) => {
+      if (d === layers.length - 1) return;
+      list.forEach(g => {
+        const alone = list.filter(o => o.from === g.from).length === 1;
+        if (Math.abs(g.sx - g.tx) < 1 || (alone && Math.abs(g.sx - g.tx) < g.from.w / 2 - 16)) g.sx = g.tx;
+      });
+      const bent = list.filter(g => g.sx !== g.tx).sort((a, b) => Math.abs(b.sx - b.tx) - Math.abs(a.sx - a.tx));
+      const clash = (g: Seg, o: Seg, lane: number) => {
+        const apart = Math.max(g.sx, g.tx) + 12 < Math.min(o.sx, o.tx) || Math.max(o.sx, o.tx) + 12 < Math.min(g.sx, g.tx);
+        return (lane === o.lane && !apart) || (Math.abs(g.sx - o.tx) < 5 && lane > o.lane) || (Math.abs(g.tx - o.sx) < 5 && lane < o.lane);
+      };
+      const put: Seg[] = [];
+      bent.forEach(g => {
+        let lane = 0;
+        while (lane < bent.length && put.some(o => clash(g, o, lane))) lane++;
+        g.lane = lane; put.push(g);
+      });
+      const lanes = Math.max(0, ...put.map(g => g.lane + 1));
 
-    // Pills stand above the card they feed, stacked where they would touch.
-    const ends = list.filter(g => g.to.card && map.edges[g.edge].outlet != null).sort((a, b) => a.tx - b.tx);
-    const rowEnd: number[] = [];
-    ends.forEach(g => {
-      let row = 0;
-      while (rowEnd[row] != null && g.tx - PM_PILL_W / 2 < rowEnd[row] + 4) row++;
-      rowEnd[row] = g.tx + PM_PILL_W / 2;
-      routes[g.edge].row = row;
+      // Pills stand above the card they feed, stacked where they would touch.
+      const ends = list.filter(g => g.to.card && map.edges[g.edge].outlet != null && !g.to.cells?.get(g.edge)?.turn).sort((a, b) => a.tx - b.tx);
+      const rowEnd: number[] = [];
+      ends.forEach(g => {
+        let row = 0;
+        while (rowEnd[row] != null && g.tx - PM_PILL_W / 2 < rowEnd[row] + 4) row++;
+        rowEnd[row] = g.tx + PM_PILL_W / 2;
+        routes[g.edge].row = row;
+      });
+      const y0 = top[d] + tall[d];
+      laneY[d] = Array.from({ length: lanes }, (_, i) => y0 + 18 + i * PM_LANE);
+      top[d + 1] = y0 + 34 + lanes * PM_LANE + (rowEnd.length ? rowEnd.length * PM_PILL_H + 10 : 0);
     });
-    const y0 = top[d] + tall[d];
-    laneY[d] = Array.from({ length: lanes }, (_, i) => y0 + 24 + i * PM_LANE);
-    top[d + 1] = y0 + 44 + lanes * PM_LANE + (rowEnd.length ? rowEnd.length * PM_PILL_H + 10 : 0);
-  });
 
-  layers.forEach((l, d) => l.filter(s => s.card).forEach(s =>
-    box.set(s.id, { x: s.x - s.w / 2, y: top[d], w: s.w, h: s.h, lines: lines.get(s.id)! })));
-  chains.forEach((chain, i) => {
-    if (!chain.length) return;
-    const pts: number[][] = [];
-    chain.forEach((g, k) => {
-      const d = depth.get(map.edges[i].from)! + k;
-      const y1 = g.from.card ? top[d] + g.from.h : top[d];
-      pts.push([g.sx, y1]);
-      if (g.sx !== g.tx) pts.push([g.sx, laneY[d][g.lane]], [g.tx, laneY[d][g.lane]]);
-      pts.push([g.tx, top[d + 1]]);
+    layers.forEach((l, d) => l.filter(s => s.card).forEach(s => {
+      if (s.cells) s.cells.forEach(c => box.set(c.id, { x: s.x + c.x, y: top[d] + c.y, w: c.w, h: c.h, lines: lines.get(c.id)! }));
+      else box.set(s.id, { x: s.x - s.w / 2, y: top[d], w: s.w, h: s.h, lines: lines.get(s.id)! });
+    }));
+    chains.forEach((chain, i) => {
+      if (!chain.length) return;
+      const pts: number[][] = [];
+      chain.forEach((g, k) => {
+        const d = depth.get(map.edges[i].from)! + k;
+        const y1 = g.from.card ? top[d] + g.from.h : top[d];
+        pts.push([g.sx, y1]);
+        if (g.sx !== g.tx) pts.push([g.sx, laneY[d][g.lane]], [g.tx, laneY[d][g.lane]]);
+        pts.push([g.tx, top[d + 1]]);
+      });
+      const turns = pts.filter((p, k) => !k || k === pts.length - 1 || !(p[0] === pts[k - 1][0] && p[0] === pts[k + 1][0]));
+      const end = chain[chain.length - 1], cell = end.to.cells?.get(i);
+      const b = box.get(map.edges[i].to)!;
+      if (cell?.turn) {
+        const y = b.y - cell.y + cell.turn, x = b.x + b.w / 2;
+        turns.splice(turns.length - 1, 1, [end.tx, y], [x, y], [x, b.y]);
+      }
+      routes[i] = { ...routes[i], turns, x: turns[turns.length - 1][0], y: b.y - 17 - routes[i].row * PM_PILL_H };
     });
-    const turns = pts.filter((p, k) => !k || k === pts.length - 1 || !(p[0] === pts[k - 1][0] && p[0] === pts[k + 1][0]));
-    const end = chain[chain.length - 1];
-    routes[i] = { ...routes[i], d: polyline(turns, 8), x: end.tx, y: top[depth.get(map.edges[i].to)!] - 17 - routes[i].row * PM_PILL_H };
-  });
-  return { width: Math.ceil(width), height: Math.ceil(top[layers.length - 1] + tall[layers.length - 1] + 24), box, routes };
+    const hanging = layers.flatMap((l, d) => l.filter(s => s.cells && !held.has(s) && s.h > tall[d]).map(s => ({ s, x0: s.x - s.w / 2, x1: s.x + s.w / 2, y0: top[d] + tall[d], y1: top[d] + s.h + 12 })));
+    const blocked = hanging.filter(({ s, x0, x1, y0, y1 }) => {
+      const own = new Set([...s.cells!.values()].map(c => c.id));
+      const hits = (ax: number, bx: number, ay: number, by: number) => Math.max(ax, bx) > x0 && Math.min(ax, bx) < x1 && Math.max(ay, by) > y0 && Math.min(ay, by) < y1;
+      return [...box].some(([id, b]) => !own.has(id) && hits(b.x, b.x + b.w, b.y - 40, b.y + b.h))
+        || map.edges.some((e, i) => !own.has(e.to) && routes[i].turns.some((p, k, t) => k > 0 && hits(p[0], t[k - 1][0], p[1], t[k - 1][1])));
+    });
+    if (blocked.length) { blocked.forEach(b => held.add(b.s)); continue; }
+    return { width: Math.ceil(width), height: Math.ceil(Math.max(...[...box.values()].map(b => b.y + b.h)) + 24), box, routes };
+  }
 }

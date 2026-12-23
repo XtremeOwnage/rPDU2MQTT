@@ -72,19 +72,43 @@ await wait(150);
 if (card('device:kube06') !== before) fail('a new reading redrew the map');
 if (!pills().includes('Outlet 4 · 31 W')) fail(`the pill did not follow the reading: ${pills().join(', ')}`);
 
-// Everything: small loads share a card until it is opened.
+// A load that drops to zero stays, and so does a link the graph leaves out at zero.
+const kube = nodes.find(n => n.id === 'outlet:rack-1:3');
+kube.value = 0;
+const reopen = async () => { query(getEl('nav'), 'a', true).find(a => a.dataset.label === 'Power Map').click(); await wait(150); };
+await reopen();
+if (card('device:kube06') !== before) fail('a load going idle redrew the map');
+if (sandbox.powerMap(graph, devices, { scope: 'devices', hideIdle: true }).nodes.some(n => n.id === 'device:kube06')) fail('an idle outlet is not hidden');
+kube.value = 24;
+const wired = sandbox.powerMap({ ...graph, links: links.filter(l => l.target !== 'b1') }, devices, { scope: 'all', hideIdle: false, wiring: [{ source: 'panel', target: 'b1' }] });
+if (!wired.edges.some(e => e.to === 'b1' && e.value === 0)) fail('a link left out at zero is not drawn');
+
+// The wheel zooms about the pointer, a drag pans, and a drag is not a click.
+const pane = query(sec, '.pm-pane', true)[0];
+pane.clientWidth = 800; pane.clientHeight = 600;
+const at0 = () => { const m = /translate\((-?[\d.]+)px,(-?[\d.]+)px\) scale\(([\d.]+)\)/.exec(query(pane, '.pm-cards', true)[0].style.transform); return m.slice(1).map(Number); };
+let taken = 0;
+const send = (type, more) => pane._on[type].forEach(f => f({ deltaX: 0, deltaY: 0, deltaMode: 0, pointerId: 1, pointerType: 'mouse', button: 0, clientX: 100, clientY: 100, preventDefault() { taken++; }, stopPropagation() { }, ...more }));
+const [x0, , z0] = at0();
+send('wheel', { deltaY: -100 });
+const [x1, y1, z1] = at0();
+if (!taken || !(z1 > z0)) fail('the wheel did not zoom in');
+if (Math.abs((100 - x0) / z0 - (100 - x1) / z1) > 0.5) fail('the wheel did not zoom about the pointer');
+send('pointerdown', {}); send('pointermove', { clientX: 140, clientY: 130 }); send('pointerup', {});
+const [x2, y2, z2] = at0();
+if (z2 !== z1 || Math.abs(x2 - x1 - 40) > 0.1 || Math.abs(y2 - y1 - 30) > 0.1) fail(`a drag did not pan: ${x1},${y1} to ${x2},${y2}`);
+taken = 0; send('click', {});
+if (!taken) fail('a drag ends in a click');
+
 const scope = query(sec, 'select', true)[0];
 scope.value = 'all'; scope.onchange();
-if (!card('panel')) fail('Everything leaves out the panel');
+if (!card('panel') || !card('b13')) fail('Everything leaves out the panel or its circuits');
 if (cards().some(c => c.attrs['data-node'] === 'panel#unmeasured')) fail('an invented remainder is drawn as a node');
-if (!text(card('panel#more') || {}).includes('6 more')) fail('a crowded panel does not fold its small loads');
-if (!text(card('panel#more')).includes('150 W')) fail(`the fold does not add up: ${text(card('panel#more'))}`);
-card('panel#more')._on.click[0]({ clientX: 1, clientY: 1, preventDefault() { }, stopPropagation() { } });
-if (card('panel#more') || !card('b1')) fail('the fold did not open');
 
 // Layout: no two cards overlap, and every cable has a route.
 const map = sandbox.powerMap(graph, devices, { scope: 'all', hideIdle: false });
-const at = sandbox.pmLayout(map);
+for (const pane of [[], [900, 900], [1600, 700]]) {
+const at = sandbox.pmLayout(map, ...pane);
 const boxes = [...at.box.entries()];
 if (boxes.length !== map.nodes.length) fail(`${map.nodes.length} cards, ${boxes.length} placed`);
 for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
@@ -97,6 +121,16 @@ map.edges.forEach((e, i) => map.edges.forEach((f, j) => {
     fail(`the pills of outlets ${e.outlet} and ${f.outlet} overlap`);
 }));
 map.edges.forEach((e) => { if (at.box.get(e.from).y >= at.box.get(e.to).y) fail(`${e.from} is drawn below ${e.to}`); });
+// No cable runs through a card it does not belong to.
+map.edges.forEach((e, i) => at.routes[i].turns.slice(1).forEach((q, k) => {
+  const p = at.routes[i].turns[k];
+  boxes.forEach(([id, b]) => {
+    if (Math.max(p[0], q[0]) > b.x + 1 && Math.min(p[0], q[0]) < b.x + b.w - 1 && Math.max(p[1], q[1]) > b.y + 1 && Math.min(p[1], q[1]) < b.y + b.h - 1) fail(`the cable ${e.from} to ${e.to} runs through ${id}`);
+  });
+}));
+}
+const wide = sandbox.pmLayout(map), fitted = sandbox.pmLayout(map, 900, 900);
+if (!(fitted.width < wide.width)) fail('a crowded node does not stack its loads');
 
-console.log('power map: outlets, feeds, states, folding and layout');
+console.log('power map: outlets, feeds, states, idle loads, zoom, pan and layout');
 process.exit(0);

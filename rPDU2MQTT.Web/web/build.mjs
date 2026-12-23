@@ -33,6 +33,7 @@ const MODULES = [
   'flow-focus.ts',
   'ribbons.ts',
   'power-map.ts',
+  'map-view.ts',
   'flow-view.ts',
   'node-templates.ts',
   'palette.ts',

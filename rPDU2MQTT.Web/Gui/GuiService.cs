@@ -711,7 +711,11 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                 o => pdu?.ResolveOutletState(d.Key, o.Key, o.State) ?? o.State)).ToList();
             if (string.Equals(id, ResolveInstanceId(null), StringComparison.OrdinalIgnoreCase))
                 devices.AddRange(PluginDevices().Select(x => DeviceConditions.For(x.Device, Overdue(x.InstanceId, PluginPollSeconds(x.InstanceId)))));
-            return new { ok = true, devices };
+            // Every link, including those the flow graph leaves out at zero.
+            var graph = FlowGraphBuilder.Build(await ResolveData(id, pdu, cts.Token), config.EnergyFlow, FlowGraphBuilder.DefaultMetric, live);
+            var wiring = graph.Edges.Where(e => !e.Source.Contains('#') && !e.Target.Contains('#'))
+                .Select(e => new { e.Source, e.Target }).Distinct().ToList();
+            return new { ok = true, devices, wiring };
         }
         catch (Exception ex) { return new { ok = false, message = $"Could not read the devices: {ex.Message}" }; }
     }

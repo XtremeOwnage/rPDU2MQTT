@@ -2111,8 +2111,15 @@ button.btn-ok { border-color:var(--good); background:var(--good-bg); color:var(-
 button.btn-bad { border-color:var(--bad); background:var(--bad-bg); color:var(--bad); }
 
 /* --- Power map ------------------------------------------------------------------------------------- */
-.pm-scroll { overflow: auto; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); min-height: 320px; max-height: calc(100vh - 190px); }
-.pm-svg { display: block; margin: 0 auto; }
+.pm-pane { position: relative; overflow: hidden; height: calc(100vh - 190px); min-height: 340px; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); cursor: grab; touch-action: none; user-select: none; }
+@media (max-width: 700px) { .pm-pane { height: calc(100vh - 340px); } }
+.pm-pane.is-moving { cursor: grabbing; }
+.pm-svg { position: absolute; left: 0; top: 0; transform-origin: 0 0; max-width: none; }
+.pm-wires { pointer-events: none; }
+.pm-dots { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; color: var(--fg); opacity: .8; }
+.is-moving .pm-svg { will-change: transform; }
+.is-moving .pm-cards { pointer-events: none; }
+.flow-zoom.pm-zoom { display: flex; }
 :is(.pm-node, .pm-key).is-on { --pm: var(--good); }
 :is(.pm-node, .pm-key).is-warn { --pm: var(--warn); }
 :is(.pm-node, .pm-key).is-bad { --pm: var(--bad); }
@@ -2131,7 +2138,6 @@ button.btn-bad { border-color:var(--bad); background:var(--bad-bg); color:var(--
 .pm-line { fill: none; stroke: var(--series-4); stroke-linejoin: round; }
 .pm-cable.is-off .pm-line, .pm-cable.is-none .pm-line { stroke: var(--faint); }
 .pm-cable.is-none .pm-line { stroke-dasharray: 5 5; }
-.pm-stream { fill: none; stroke: var(--fg); stroke-opacity: .75; stroke-linecap: round; }
 .pm-pill { fill: var(--panel2); stroke: var(--line); }
 .pm-pill-text { fill: var(--muted); font: 11px var(--mono); }
 .pm-node, .pm-cable { transition: opacity .15s var(--ease); }

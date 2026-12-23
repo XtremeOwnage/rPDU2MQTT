@@ -78,8 +78,10 @@ Mouse:
 
 - Outlets with the same name are one device with several feeds. `Outlet N` names are not combined.
 - An outlet linked to another PDU on [Hierarchy](#hierarchy) is drawn as the cable to it.
+- Scroll or pinch to zoom, drag to pan, Shift + scroll to move sideways. **⤢** fits the map to the page.
 - Click a card for **Trace**, **History…** and **Edit this node**.
-- With supply and Everything combine the smaller loads of a crowded node into one card. Click it to show them all.
+- A node with four or more loads stacks them in rows when that fits the page better.
+- With Hide idle on, a card already shown stays when its load drops to zero.
 
 ## Hierarchy
 
