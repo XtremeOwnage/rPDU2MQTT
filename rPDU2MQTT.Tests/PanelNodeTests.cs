@@ -74,11 +74,10 @@ public class PanelNodeTests
 
         Assert.Equal(["panel", "HVAC"], Node(g, "breaker:main_panel:1,3")!.Tags);
         Assert.Equal(["Kitchen"], Node(g, "ch5")!.Tags);
-        Assert.Null(Node(g, "ch1")!.Tags);
     }
 
     [Fact]
-    public void ADoublePoleOnTwoChannels_IsATierOfItsOwn_AboveBothLegs()
+    public void ADoublePoleOnTwoChannels_IsOneNode_WithoutItsLegs()
     {
         var g = Build(Wiring(), new() { ["ch5|realpower"] = 240, ["ch1|realpower"] = 1100, ["ch2|realpower"] = 1150 });
 
@@ -87,7 +86,8 @@ public class PanelNodeTests
         Assert.Equal("breaker", range.Kind);
         Assert.Equal(2250, range.Value);
         Assert.Contains(g.Links, l => l.Source == "main" && l.Target == "breaker:main_panel:1,3");
-        Assert.Contains(g.Links, l => l.Source == "breaker:main_panel:1,3" && l.Target == "ch1");
+        Assert.Null(Node(g, "ch1"));
+        Assert.Null(Node(g, "ch2"));
     }
 
     [Fact]
@@ -95,12 +95,10 @@ public class PanelNodeTests
     {
         var flow = Wiring();
         flow.Nodes.Single(n => n.Id == "ch5").Label = "ch5";
-        flow.Nodes.Single(n => n.Id == "ch1").Label = "Range leg A";
 
         var g = Build(flow, new() { ["ch5|realpower"] = 240, ["ch1|realpower"] = 1100, ["ch2|realpower"] = 1150 });
 
         Assert.Equal("Kitchen lights", Node(g, "ch5")!.Label);
-        Assert.Equal("Range leg A", Node(g, "ch1")!.Label);
     }
 
     [Fact]

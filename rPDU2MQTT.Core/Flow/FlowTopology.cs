@@ -26,7 +26,7 @@ public sealed class FlowTopology
 
     public static FlowTopology For(PduData? data, EnergyFlowConfig? flow)
     {
-        flow ??= new EnergyFlowConfig();
+        flow = BreakerLegs.Fold(flow ?? new EnergyFlowConfig(), out var legs);
         var t = new FlowTopology();
         foreach (var n in flow.Nodes) if (!string.IsNullOrWhiteSpace(n.Id)) t.nodes.Add(n.Id);
 
@@ -61,7 +61,7 @@ public sealed class FlowTopology
         // A mapped breaker sits between its panel and its channels, as the graph builder places it.
         foreach (var b in PanelNodes.For(flow, new HashSet<string>(t.nodes, Ids)))
         {
-            foreach (var ch in b.Channels) t.Link(b.Id, ch);
+            foreach (var ch in b.Channels) if (!legs.ContainsKey(ch)) t.Link(b.Id, ch);
             if (!string.IsNullOrWhiteSpace(b.PanelNode)) t.Link(b.PanelNode, b.Id);
         }
 

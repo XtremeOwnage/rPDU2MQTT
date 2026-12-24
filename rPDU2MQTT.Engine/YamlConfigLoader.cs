@@ -160,6 +160,7 @@ internal class YamlConfigLoader
 
         Models.Config.LegacyLocations.Migrate(config);
         Core.Flow.UntrackedNode.ApplyDefaults(config.EnergyFlow);
+        Core.Flow.BreakerLegs.Migrate(config.EnergyFlow);
 
         ApplyEnvironmentOverrides(config);
 

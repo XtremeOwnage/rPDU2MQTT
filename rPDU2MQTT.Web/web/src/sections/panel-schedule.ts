@@ -8,6 +8,7 @@ import { extensionsFor, renderExtensions } from '../entity-extensions.js';
 import { integrationIds } from '../plugin-pages.js';
 import { tagInput } from '../tags.js';
 import { openNodeSheet } from './nodes.js';
+import { rewireLegs, setLegChannel } from '../breaker-legs.js';
 import { timelineStrip } from './timeline.js';
 import { stepToFit } from './trends-shared.js';
 import { followRange, rangeMoment } from '../history-control.js';
@@ -146,6 +147,9 @@ export function addPanelScheduleSection(nav: any, sections: any) {
   /// The config entry behind the drawn panel.
   const configPanel = (id: string) => panelsIn().find((p: any) => p.Id === id);
 
+  /// Every node, and the leg channels that feed a breaker instead of being one.
+  const channelsOf = (flow: any): any[] => [...(flow.nodes || []), ...(flow.legs || [])];
+
   const load = async () => {
     status.textContent = 'loading…';
     let r: any;
@@ -166,7 +170,7 @@ export function addPanelScheduleSection(nav: any, sections: any) {
     status.textContent = '';
     try {
       const f: any = await api('/api/flow');
-      if (f?.body?.ok) nodes = (f.body.nodes || [])
+      if (f?.body?.ok) nodes = channelsOf(f.body)
         .filter((n: any) => n.id && !String(n.id).includes('#'))
         .map((n: any) => ({ id: n.id, label: n.label || n.id, kind: n.kind || 'node' }));
     } catch { /* the page still draws without the picker's choices */ }
@@ -227,16 +231,8 @@ export function addPanelScheduleSection(nav: any, sections: any) {
     clampsIn().find((c: any) => c.Panel === panelId && c.Breaker === number && (c.Leg || 1) === leg) || null;
 
   /// Point a leg at a node, or at nothing.
-  const mapLeg = (panelId: string, number: string, leg: number, channel: string, wire: string, whole = false) => {
-    const existing = clampFor(panelId, number, leg);
-    if (!channel) {
-      const at = clampsIn().indexOf(existing);
-      if (at >= 0) clampsIn().splice(at, 1);
-      return;
-    }
-    if (existing) { existing.Channel = channel; existing.Whole = whole; if (wire) existing.Wire = wire; return; }
-    clampsIn().push({ Label: `${number} L${leg}`, Panel: panelId, Breaker: number, Leg: leg, Wire: wire, Channel: channel, Whole: whole });
-  };
+  const mapLeg = (panelId: string, number: string, leg: number, channel: string, wire: string, whole = false) =>
+    setLegChannel(clampsIn(), panelId, number, leg, channel, wire, whole);
 
   /// Which breaker a node is already measuring.
   const takenBy = (channel: string, panelId: string, number: string, leg: number) => {
@@ -258,7 +254,7 @@ export function addPanelScheduleSection(nav: any, sections: any) {
     const out: Record<string, number | null> = {};
     try {
       const f: any = await api('/api/flow');
-      if (f?.body?.ok) (f.body.nodes || []).forEach((n: any) => { out[n.id] = typeof n.value === 'number' ? n.value : null; });
+      if (f?.body?.ok) channelsOf(f.body).forEach((n: any) => { out[n.id] = typeof n.value === 'number' ? n.value : null; });
     } catch { /* nothing read is nothing to compare */ }
     return out;
   };
@@ -529,6 +525,7 @@ export function addPanelScheduleSection(nav: any, sections: any) {
       const whole = target.Poles === 2 && wholeBox.checked;
       pickers.forEach((sel, i) => mapLeg(panel.id, newNumber, i + 1, sel.value, target.Wire, whole && i === 0));
       if (whole || target.Poles === 1) mapLeg(panel.id, newNumber, 2, '', '');
+      rewireLegs(flowIn());
       refreshDirty();
       closeSheet();
       toast('Breaker updated. Press Save to keep it.', true);
@@ -589,7 +586,9 @@ export function addPanelScheduleSection(nav: any, sections: any) {
     const channels = b.legs.map(l => l.channel).filter(Boolean) as string[];
     openHistorySheet({
       title: `${b.number}${b.description ? ' — ' + b.description : ''}${b.amps ? ` (${b.amps} A)` : ''}`,
-      nodes: channels,
+      nodes: channels.length > 1 && b.node ? [b.node] : channels,
+      legs: channels.length > 1,
+      editNode: !(channels.length > 1 && b.derived),
       lineLabel: `${b.number}${b.description ? ' — ' + b.description : ''}`,
       labelOf,
       empty: GAPS[b.gap] || 'Nothing is measuring this breaker, so there is nothing to chart.',
@@ -640,7 +639,7 @@ export function addPanelScheduleSection(nav: any, sections: any) {
     if (!panel) { toast('Add a panel first.', false); return; }
     const body = el('div', { class: 'ps-import' });
     const text = el('textarea', { class: 'ps-paste', rows: '10', spellcheck: 'false',
-      placeholder: 'B06,W11,N30,1,5: Lights, Garage, Kitchen\nB07: Bathroom????\n1,3: AC Heat Strips\nB26.1: W21: Servers' }) as HTMLTextAreaElement;
+      placeholder: 'B06,W11,N30,1,5: Lights, Garage, Kitchen\nB07: Bathroom????\n1,3,N31,1,1,N31,2,10: Dryer\nB26.1: W21: Servers' }) as HTMLTextAreaElement;
     const file = el('input', { type: 'file', accept: '.csv,.txt,text/plain,text/csv', class: 'ps-file' }) as HTMLInputElement;
     file.onchange = async () => { const picked = file.files?.[0]; if (picked) { text.value = await picked.text(); read(); } };
     const pick = btn('Open a file…');
@@ -684,8 +683,9 @@ export function addPanelScheduleSection(nav: any, sections: any) {
           row.appendChild(el('span', { class: 'ps-row-line', text: x.line }));
           const bits = [x.number, x.poles === 2 ? 'double-pole' : x.half ? `tandem half ${x.half}` : '', x.wire, x.amps ? `${x.amps} A` : '',
             x.channel ? (x.channelKnown ? x.channel : `${x.channel} — no node with that id`) : '',
+            x.channel2 ? (x.channel2Known ? x.channel2 : `${x.channel2} — no node with that id`) : '',
             x.description || (x.state === 'unused' ? 'unused' : 'not identified')];
-          row.appendChild(el('span', { class: 'ps-row-read' + (x.channel && !x.channelKnown ? ' is-warn' : ''), text: bits.filter(Boolean).join(' · ') }));
+          row.appendChild(el('span', { class: 'ps-row-read' + ((x.channel && !x.channelKnown) || (x.channel2 && !x.channel2Known) ? ' is-warn' : ''), text: bits.filter(Boolean).join(' · ') }));
           row.appendChild(el('span', { class: 'ps-row-effect', text: x.effect === 'add' ? 'new' : x.effect === 'update' ? 'updates it' : 'slot taken' }));
         }
         out.appendChild(row);
@@ -708,7 +708,9 @@ export function addPanelScheduleSection(nav: any, sections: any) {
           Description: x.description, State: x.state,
         });
         if (x.amps) target.Amps = x.amps;
-        if (x.channel && x.channelKnown) { mapLeg(panel.id, x.number, 1, x.channel, x.wire || ''); mapped++; }
+        const legs = [x.channelKnown ? x.channel : '', x.channel2Known ? x.channel2 : ''];
+        legs.forEach((ch, i) => { if (ch) mapLeg(panel.id, x.number, i + 1, ch, x.wire || ''); });
+        if (legs.some(Boolean)) mapped++;
       });
       refreshDirty();
       closeSheet();
@@ -716,7 +718,7 @@ export function addPanelScheduleSection(nav: any, sections: any) {
         + `${clashes ? `, ${clashes} left alone because their slot is taken` : ''}. Press Save to keep it.`, true);
       load();
     };
-    body.append(el('div', { class: 'desc', text: 'Paste the directory you already keep. Each line can carry the breaker number, the wire label, the monitor channel and what it feeds, in any order; “????” marks one nobody has identified and “Unused” an empty slot.' }),
+    body.append(el('div', { class: 'desc', text: 'Paste the directory you already keep. Each line can carry the breaker number, the wire label, the monitor channel (one per leg for a double-pole) and what it feeds, in any order; “????” marks one nobody has identified and “Unused” an empty slot.' }),
       text, el('div', { class: 'ld-toolbar', style: { gap: '8px' } }, pick, file), summary, out);
     openSheet({ title: `Import into ${panel.name || panel.id}`, body, wide: true, footer: [apply] });
   };
@@ -850,8 +852,11 @@ export function addPanelScheduleSection(nav: any, sections: any) {
     const number = fits ? b.number.trim()
       : b.poles === 2 ? (b.half ? `${b.slot}.${b.half},${b.slot + 2}.${other}` : `${b.slot},${b.slot + 2}`)
         : b.half ? `${b.slot}.${b.half}` : String(b.slot);
-    const ch = /^([a-z][a-z0-9]{0,15})_(\d{1,3})(?:_(\d{1,3}))?$/i.exec(b.legs?.[0]?.channel || '');
-    const channel = ch && !/^w\d/i.test(ch[1]) ? [ch[1].toUpperCase(), ch[2], ch[3]].filter(Boolean).join(',') : '';
+    const written = (id: string | null | undefined) => {
+      const ch = /^([a-z][a-z0-9]{0,15})_(\d{1,3})(?:_(\d{1,3}))?$/i.exec(id || '');
+      return ch && !/^w\d/i.test(ch[1]) ? [ch[1].toUpperCase(), ch[2], ch[3]].filter(Boolean).join(',') : '';
+    };
+    const channel = [written(b.legs?.[0]?.channel), written(b.legs?.[0]?.channel) && written(b.legs?.[1]?.channel)].filter(Boolean).join(',');
     const labels = [number, /^[Ww]\d{1,3}[A-Za-z]?$/.test(b.wire) ? b.wire : '', b.amps ? `${b.amps}A` : '', channel];
     const words = (b.description || '').replace(/\s+/g, ' ').trim();
     const feeds = b.state === 'unused' ? 'Unused' : b.state === 'unknown' || !words ? `${words} ????`.trim() : words;

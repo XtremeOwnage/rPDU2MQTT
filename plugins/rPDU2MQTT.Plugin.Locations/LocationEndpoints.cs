@@ -20,7 +20,8 @@ internal sealed class LocationEndpoints(IPluginHost host, IPluginStore? store = 
         if (host.History is not { } history) return null;
         var zone = EnergyPeriod.Resolve(cfg.EnergyFlow.Aggregation.PeriodTimeZone);
         var ends = EnergyPeriod.RecentPeriodEnds(DateTime.UtcNow, zone, cfg.EnergyFlow.Aggregation.PeriodStartHour, days);
-        var rows = await history.SeriesAsync(nodes, EnergyPeriod.Metric, ends.Select(e => e.AtUtc).ToList(), ct);
+        var rows = await history.SeriesAsync(BreakerLegs.With(cfg.EnergyFlow, nodes), EnergyPeriod.Metric, ends.Select(e => e.AtUtc).ToList(), ct);
+        rows = [.. rows.Select(row => BreakerLegs.Fill(cfg.EnergyFlow, EnergyPeriod.Metric, row))];
         var sums = new Dictionary<string, double?>(StringComparer.OrdinalIgnoreCase);
         foreach (var n in nodes)
         {
@@ -57,7 +58,7 @@ internal sealed class LocationEndpoints(IPluginHost host, IPluginStore? store = 
         {
             if (host.History is not { } history)
                 return new { ok = false, message = "History is not enabled. Turn it on under Features to see a past moment." };
-            var ids = topology.Nodes.Concat(topology.Nodes.Select(n => n + FlowMetricKey.InSuffix)).ToList();
+            var ids = BreakerLegs.With(flow, topology.Nodes.Concat(topology.Nodes.Select(n => n + FlowMetricKey.InSuffix)));
             var power = await history.ValuesAtAsync(ids, metric, past, ct);
             var amps = await history.ValuesAtAsync(CurrentNodes(flow), CurrentMetric, past, ct);
             if (power.Count == 0 && amps.Count == 0)
@@ -91,7 +92,9 @@ internal sealed class LocationEndpoints(IPluginHost host, IPluginStore? store = 
         string Label(string id) => labels.TryGetValue(id, out var l) ? l : id;
 
         var placements = settings.Placements ?? new();
-        var circuits = Circuits.Report(flow, live, powerOf, topology, metric, placements.Select(p => (p.Node, p.Circuit)));
+        var legs = BreakerLegs.Of(flow);
+        string NodeFor(string id) => legs.TryGetValue(id, out var breaker) ? breaker.Id : id;
+        var circuits = Circuits.Report(flow, live, powerOf, topology, metric, placements.Select(p => (NodeFor(p.Node ?? ""), p.Circuit)));
         bool On(string? circuit, CircuitReport c) => Circuits.Parse(circuit) is { } p
             && string.Equals(p.Panel, c.Chain.Panel.Id, StringComparison.OrdinalIgnoreCase)
             && string.Equals(p.Breaker, c.Chain.Breaker.Number, StringComparison.OrdinalIgnoreCase);
@@ -171,7 +174,7 @@ internal sealed class LocationEndpoints(IPluginHost host, IPluginStore? store = 
             placements = placements.Select(p => new
             {
                 id = p.Id,
-                value = string.IsNullOrWhiteSpace(p.Node) ? null : powerOf(p.Node),
+                value = string.IsNullOrWhiteSpace(p.Node) ? null : powerOf(NodeFor(p.Node)),
                 circuitKnown = Circuits.Find(map, p.Circuit) is not null,
             }).ToArray(),
         };
@@ -238,7 +241,8 @@ internal sealed class LocationEndpoints(IPluginHost host, IPluginStore? store = 
         var end = DateTime.UtcNow;
         var when = SeriesWindow.Instants(end - TimeSpan.FromMinutes(minutes), end, seconds);
         var ids = inside.Concat(inside.SelectMany(n => topology.Children(n))).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        var rows = await history.SeriesAsync(ids, FlowGraphBuilder.DefaultMetric, when, ct);
+        var rows = await history.SeriesAsync(BreakerLegs.With(flow, ids), FlowGraphBuilder.DefaultMetric, when, ct);
+        rows = [.. rows.Select(row => BreakerLegs.Fill(flow, FlowGraphBuilder.DefaultMetric, row))];
         var values = rows.Select(row => LocationRollup.Total(place, inside, topology, id => row.TryGetValue(id, out var v) ? v : null).Value).ToList();
         return new
         {

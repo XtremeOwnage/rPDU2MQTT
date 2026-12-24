@@ -518,7 +518,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
     /// <summary>One value per node per day across a window.</summary>
     private async Task<object> BuildSeriesAsync(string? instance, string metric, IReadOnlyList<DateTime> when,
                                                 IReadOnlyList<string>? labels, string? partialLabel, CancellationToken ct,
-                                                int? requestedStepSeconds = null, IReadOnlyCollection<string>? only = null)
+                                                int? requestedStepSeconds = null, IReadOnlyCollection<string>? only = null, bool legs = false)
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(TimeSpan.FromSeconds(60));
@@ -533,7 +533,13 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
             var shape = FlowGraphBuilder.Build(data, config.EnergyFlow, metric, live);
             var lanes = FlowLanes.For(shape.Nodes);
             // ?nodes=a,b limits the series to those nodes, for a caller that charts only a few.
-            if (only is { Count: > 0 }) lanes = lanes.Where(l => only.Contains(l.Id, StringComparer.OrdinalIgnoreCase)).ToList();
+            // A breaker's id can hold a comma itself ("breaker:main:1,3").
+            var wanted = $",{string.Join(',', only ?? [])},";
+            if (only is { Count: > 0 }) lanes = lanes.Where(l => wanted.Contains($",{l.Id},", StringComparison.OrdinalIgnoreCase)).ToList();
+            if (legs)
+                lanes = [.. lanes, .. BreakerLegs.Of(config.EnergyFlow).Select(l => new FlowLane(l.Key,
+                    config.EnergyFlow.Nodes.FirstOrDefault(n => string.Equals(n.Id, l.Key, StringComparison.OrdinalIgnoreCase))?.Label is { Length: > 0 } text ? text : l.Key,
+                    "breaker", null))];
             if (lanes.Count == 0) return new { ok = false, message = "No nodes to chart yet." };
 
             // An untracked node's recorded counter is a difference of counters, so it is rebuilt from theirs.
@@ -542,7 +548,8 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                     .Where(p => lanes.Any(l => string.Equals(l.Id, p.Node, StringComparison.OrdinalIgnoreCase))).ToList()
                 : new List<UntrackedSeries.Plan>();
             var asked = lanes.Select(l => l.Id).Concat(UntrackedSeries.Inputs(untracked)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            var perDay = UntrackedSeries.Apply(untracked, await history.SeriesAsync(asked, metric, when, cts.Token));
+            var stored = await history.SeriesAsync(BreakerLegs.With(config.EnergyFlow, asked), metric, when, cts.Token);
+            var perDay = UntrackedSeries.Apply(untracked, [.. stored.Select(day => BreakerLegs.Fill(config.EnergyFlow, metric, day))]);
 
             var drawn = lanes
                 .Select(n => new
@@ -654,7 +661,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                 // The nodes, plus their return lanes.
                 var live_ = FlowGraphBuilder.Build(data, config.EnergyFlow, m, live).Nodes
                     .Where(n => !n.Synthetic).Select(n => n.Id).ToList();
-                var ids = live_.Concat(live_.Select(id => id + FlowMetricKey.InSuffix)).ToList();
+                var ids = BreakerLegs.With(config.EnergyFlow, live_.Concat(live_.Select(id => id + FlowMetricKey.InSuffix)));
 
                 if (spanDays > 1)
                 {
@@ -666,7 +673,8 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                     var when = EnergyPeriod.RecentPeriodEnds(at, zone, config.EnergyFlow.Aggregation.PeriodStartHour, spanDays);
                     var perDay = await history.SeriesAsync(ids, m, when.Select(w => w.AtUtc).ToList(), cts.Token);
 
-                    var (totals, covered) = FlowSpan.Fold(perDay);
+                    var (totals, covered) = FlowSpan.Fold(perDay.Select(day => BreakerLegs.Fill(config.EnergyFlow, m, day)));
+                    var legs = BreakerLegs.Of(config.EnergyFlow);
                     if (totals.Count == 0)
                         return new { ok = false, message = $"No history for the {spanDays} days to {at:u} from {history.Id}. The backend may not reach that far back, or may not hold this metric." };
 
@@ -675,7 +683,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                     {
                         ok = true, graphOverDays.Nodes, graphOverDays.Links, graphOverDays.Metric, graphOverDays.Units,
                         at = atUtc, historical = true, source = history.Id, spanDays,
-                        incomplete = FlowSpan.Incomplete(covered, spanDays).Select(x => new { node = x.Node, days = x.Days }).ToList(),
+                        incomplete = FlowSpan.Incomplete(covered, spanDays).Where(x => !legs.ContainsKey(x.Node)).Select(x => new { node = x.Node, days = x.Days }).ToList(),
                     };
                 }
 
@@ -689,6 +697,14 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
             return new
             {
                 ok = true, graph.Nodes, graph.Links, graph.Metric, graph.Units,
+                legs = BreakerLegs.Of(config.EnergyFlow).Select(l => new
+                {
+                    id = l.Key,
+                    label = config.EnergyFlow.Nodes.FirstOrDefault(n => string.Equals(n.Id, l.Key, StringComparison.OrdinalIgnoreCase))?.Label is { Length: > 0 } text ? text : l.Key,
+                    kind = "breaker",
+                    breaker = l.Value.Id,
+                    value = values is not null && values.TryGetValue(l.Key, m, out var reading) ? reading : (double?)null,
+                }).ToArray(),
                 at = atUtc, historical = atUtc is not null, source = atUtc is null ? null : history?.Id,
             };
         }
@@ -1318,7 +1334,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
 
             var ids = flow.Nodes.Select(n => n.Id)
                 .Concat(flow.Panels.Select(p => p.Node))
-                .Concat(Core.Flow.PanelMap.For(flow).Chains.SelectMany(c => c.Legs.Select(l => l.Channel)))
+                .Concat(Core.Flow.PanelMap.For(flow).Chains.SelectMany(c => c.Legs.Select(l => l.Channel).Append(Core.Flow.PanelNodes.NodeIdFor(c))))
                 .Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!)
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             var values = new Dictionary<string, IReadOnlyDictionary<string, double>>(StringComparer.OrdinalIgnoreCase);
@@ -1367,10 +1383,11 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                 var rows = Core.Flow.PanelDirectoryImport.Parse(text).Select(r => new
                 {
                     line = r.Line, number = r.Number, slot = r.Slot, poles = r.Poles, half = r.Half, wire = r.Wire,
-                    amps = r.Amps, channel = r.Channel, description = r.Description, state = r.State, note = r.Note,
+                    amps = r.Amps, channel = r.Channel, channel2 = r.Channel2, description = r.Description, state = r.State, note = r.Note,
                     effect = Core.Flow.PanelDirectoryImport.Effect(panel, r),
                     // Unknown channels are kept and flagged.
                     channelKnown = r.Channel.Length == 0 || known.Contains(r.Channel),
+                    channel2Known = r.Channel2.Length == 0 || known.Contains(r.Channel2),
                 }).ToArray();
                 return Results.Json(new { ok = true, rows }, ConfigSchema.Json);
             }
@@ -2204,6 +2221,8 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
         // One value per node per day over a window, for the Trends page.
         app.MapGet("/api/flow/series", async (HttpContext ctx) =>
         {
+            // ?legs=1 adds each two-pole breaker's leg channels.
+            var legs = ctx.Request.Query["legs"] == "1";
             var only = ctx.Request.Query["nodes"].ToString().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             DateTime end = DateTime.TryParse(ctx.Request.Query["at"].ToString(), null,
                 System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var parsed)
@@ -2218,7 +2237,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                 var stepPicked = SeriesWindow.ClampStep(int.TryParse(ctx.Request.Query["step"].ToString(), out var sp) ? sp : null, 300);
                 var metricPicked = string.IsNullOrWhiteSpace(ctx.Request.Query["metric"]) ? FlowGraphBuilder.DefaultMetric : ctx.Request.Query["metric"].ToString();
                 return Results.Json(await BuildSeriesAsync(ctx.Request.Query["instance"], metricPicked,
-                    SeriesWindow.Instants(picked.From, picked.To, stepPicked), null, null, ctx.RequestAborted, stepPicked, only), ConfigSchema.Json);
+                    SeriesWindow.Instants(picked.From, picked.To, stepPicked), null, null, ctx.RequestAborted, stepPicked, only, legs), ConfigSchema.Json);
             }
 
             if (ctx.Request.Query["today"] == "1")
@@ -2230,7 +2249,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                 var stepToday = SeriesWindow.ClampStep(int.TryParse(ctx.Request.Query["step"].ToString(), out var ts) ? ts : null, 300);
                 var metricToday = string.IsNullOrWhiteSpace(ctx.Request.Query["metric"]) ? FlowGraphBuilder.DefaultMetric : ctx.Request.Query["metric"].ToString();
                 return Results.Json(await BuildSeriesAsync(ctx.Request.Query["instance"], metricToday,
-                    SeriesWindow.Instants(began, end, stepToday), null, null, ctx.RequestAborted, stepToday, only), ConfigSchema.Json);
+                    SeriesWindow.Instants(began, end, stepToday), null, null, ctx.RequestAborted, stepToday, only, legs), ConfigSchema.Json);
             }
 
             if (int.TryParse(ctx.Request.Query["minutes"].ToString(), out var mins))
@@ -2239,7 +2258,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                 var span = TimeSpan.FromMinutes(Math.Clamp(mins, 5, SeriesWindow.MaxMinutes));
                 var metricNow = string.IsNullOrWhiteSpace(ctx.Request.Query["metric"]) ? FlowGraphBuilder.DefaultMetric : ctx.Request.Query["metric"].ToString();
                 return Results.Json(await BuildSeriesAsync(ctx.Request.Query["instance"], metricNow,
-                    SeriesWindow.Instants(end - span, end, step), null, null, ctx.RequestAborted, step, only), ConfigSchema.Json);
+                    SeriesWindow.Instants(end - span, end, step), null, null, ctx.RequestAborted, step, only, legs), ConfigSchema.Json);
             }
 
             // Up to a year.
@@ -2254,14 +2273,14 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                 var stepDays = SeriesWindow.ClampStep(sd, 3600);
                 var (from, _) = EnergyPeriod.Window(end, zone, config.EnergyFlow.Aggregation.PeriodStartHour, days - 1);
                 return Results.Json(await BuildSeriesAsync(ctx.Request.Query["instance"], metric,
-                    SeriesWindow.Instants(from, end, stepDays), null, null, ctx.RequestAborted, stepDays, only), ConfigSchema.Json);
+                    SeriesWindow.Instants(from, end, stepDays), null, null, ctx.RequestAborted, stepDays, only, legs), ConfigSchema.Json);
             }
 
             // Each day read at its own rollover.
             var periods = EnergyPeriod.RecentPeriodEnds(end, zone, config.EnergyFlow.Aggregation.PeriodStartHour, days);
             return Results.Json(await BuildSeriesAsync(ctx.Request.Query["instance"], metric,
                 periods.Select(p => p.AtUtc).ToList(), periods.Select(p => p.Day).ToList(),
-                periods[^1].Complete ? null : periods[^1].Day, ctx.RequestAborted, null, only), ConfigSchema.Json);
+                periods[^1].Complete ? null : periods[^1].Day, ctx.RequestAborted, null, only, legs), ConfigSchema.Json);
         });
 
         // Exported history metrics with units.

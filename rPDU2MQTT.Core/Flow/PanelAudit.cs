@@ -26,7 +26,7 @@ public static class PanelAudit
     public static IReadOnlyList<PanelFinding> Check(EnergyFlowConfig? flow, IFlowValueSource? live, IEnumerable<string>? channels = null,
         string metric = FlowGraphBuilder.DefaultMetric)
     {
-        var f = flow ?? new EnergyFlowConfig();
+        var f = BreakerLegs.Fold(flow ?? new EnergyFlowConfig(), out _);
         var map = PanelMap.For(f);
         var found = new List<PanelFinding>();
         var ids = StringComparer.OrdinalIgnoreCase;

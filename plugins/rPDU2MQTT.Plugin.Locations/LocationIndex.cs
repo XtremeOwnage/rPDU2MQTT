@@ -24,8 +24,9 @@ public sealed class LocationIndex
     private readonly EnergyFlowConfig flow;
     private readonly Dictionary<string, string> circuitLocation = new(Ids);
     private readonly Dictionary<string, string> nodeLocation = new(Ids);
+    private readonly IReadOnlyDictionary<string, BreakerNode> legs;
 
-    private LocationIndex(LocationSettings settings, EnergyFlowConfig flow) => (this.settings, this.flow) = (settings, flow);
+    private LocationIndex(LocationSettings settings, EnergyFlowConfig flow) => (this.settings, this.flow, legs) = (settings, flow, BreakerLegs.Of(flow));
 
     public static LocationIndex For(Config cfg) => For(LocationSettings.Of(cfg), cfg.EnergyFlow);
 
@@ -94,6 +95,21 @@ public sealed class LocationIndex
     {
         if (string.IsNullOrWhiteSpace(nodeId)) return (null, null);
 
+        // A breaker is where its legs were put, when nothing places the breaker itself.
+        string[] ids = [nodeId, .. legs.Where(l => Ids.Equals(l.Value.Id, nodeId)).Select(l => l.Key)];
+        foreach (var id in ids)
+            if (Exact(id, topology) is { Location: not null } exact) return exact;
+
+        var rules = settings.AutoLocations ?? new();
+        foreach (var id in ids)
+            if (rules.FirstOrDefault(r => r.Match.Contains('*') && AutoTags.Matches(r.Match.Trim(), id) && Contains(r.Location)) is { } pattern)
+                return (this[pattern.Location]!.Id, "rule");
+
+        return circuitLocation.TryGetValue(nodeId, out var served) ? (served, "circuit") : (null, null);
+    }
+
+    private (string? Location, string? Via) Exact(string nodeId, FlowTopology? topology)
+    {
         if (nodeLocation.TryGetValue(nodeId, out var own) && Contains(own)) return (this[own]!.Id, "own");
         if (topology?.Location(nodeId) is { } device && Contains(device)) return (this[device]!.Id, "device");
 
@@ -104,11 +120,7 @@ public sealed class LocationIndex
         // An item outside every room is on its floor: outdoors, or anywhere not drawn as a room.
         var placed = (settings.Placements ?? new()).FirstOrDefault(p => Ids.Equals(p.Node, nodeId) && (Contains(p.Room) || Contains(p.Floor)));
         if (placed is not null) return (this[Contains(placed.Room) ? placed.Room : placed.Floor]!.Id, "placement");
-
-        var pattern = rules.FirstOrDefault(r => r.Match.Contains('*') && AutoTags.Matches(r.Match.Trim(), nodeId) && Contains(r.Location));
-        if (pattern is not null) return (this[pattern.Location]!.Id, "rule");
-
-        return circuitLocation.TryGetValue(nodeId, out var served) ? (served, "circuit") : (null, null);
+        return (null, null);
     }
 
     private void Build()

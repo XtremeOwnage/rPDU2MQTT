@@ -24,6 +24,7 @@ import { findHub } from '../flow-tree.js';
 import { sourceColor } from '../charts.js';
 import { flowCardRows, readingRows, refreshReadings } from '../flow-card.js';
 import { templateHelp } from '../template-field.js';
+import { rewireLegs } from '../breaker-legs.js';
 import { COST_OF, currency, energyPrice, priceGraph } from '../cost.js';
 
 const FLOW_STRIP_POINTS = 300;
@@ -41,6 +42,7 @@ export function migrateEnergyFlow(flow: any) {
     if (n.Mqtt && n.Mqtt.length) { n.Sources = (n.Sources || []).concat(n.Mqtt.map((s: any) => ({ Type: 'mqtt', ...s }))); delete n.Mqtt; }
     if (n.Value != null && (!n.Mode || n.Mode === 'auto')) n.Mode = 'static';
   });
+  rewireLegs(flow);
 }
 
 export async function saveConfig(onSaved: () => void) {

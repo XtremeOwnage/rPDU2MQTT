@@ -39,6 +39,8 @@ export type HistoryRequest = {
   /// Nodes drawn as separate strips under the total.
   parts?: string[];
   partsLabel?: string;
+  /// The parts are a breaker's legs, which are not nodes of their own.
+  legs?: boolean;
   /// Overrides the remembered window.
   window?: string;
 };
@@ -80,7 +82,7 @@ export function openHistorySheet(o: HistoryRequest) {
     plot.innerHTML = '';
     note.textContent = 'Reading…';
     let r: any;
-    try { r = await api(`/api/flow/series?${window}&metric=${metricNow}`); }
+    try { r = await api(`/api/flow/series?${window}&metric=${metricNow}${o.legs ? '&legs=1' : ''}`); }
     catch (e: any) { r = { body: { ok: false, message: e?.message || 'the request failed' } }; }
     const body = r?.body;
     if (!body?.ok) { note.textContent = body?.message || 'Could not read the history.'; return; }
@@ -89,7 +91,9 @@ export function openHistorySheet(o: HistoryRequest) {
       body.units = tempUnit();
     }
     const all = body.series || [];
-    const series = all.filter((s: any) => nodes.includes(s.node));
+    const own = all.filter((s: any) => nodes.includes(s.node));
+    const ofLegs = o.legs ? all.filter((s: any) => parts.includes(s.node)) : [];
+    const series = !own.length && ofLegs.length === parts.length ? ofLegs : own;
     if (!series.length) { note.textContent = `The history backend holds nothing for ${nodes.join(', ')} in this window.`; return; }
     // A missing reading at any moment makes the total null.
     const at: string[] = body.at || [];

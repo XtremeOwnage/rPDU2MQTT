@@ -241,6 +241,8 @@ public sealed class HistoryCopyService(Config cfg, IReadOnlyDictionary<string, I
             var lane = n.Id + FlowMetricKey.InSuffix;
             if (!n.ReturnLane && seen.Add(lane)) nodes.Add((lane, FlowMetricKey.ReturnLabel(n.Label, n.Kind), n.Kind));
         }
+        foreach (var (leg, breaker) in BreakerLegs.Of(cfg.EnergyFlow))
+            if (seen.Add(leg)) nodes.Add((leg, $"{breaker.Label} ({leg})", "breaker"));
         return nodes;
     }
 

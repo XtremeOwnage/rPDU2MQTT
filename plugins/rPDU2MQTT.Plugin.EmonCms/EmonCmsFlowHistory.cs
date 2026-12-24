@@ -73,7 +73,8 @@ public sealed class EmonCmsFlowHistory(HttpClient http, Config cfg) : IMeasureme
         // A shelf full of feeds proves nothing if none of them is named the way the READER looks them up:
         // the lookup key comes from FlowInputNameTemplate, so changing that template leaves every feed in
         // place and every read empty. Name a node that would be asked for and say whether it is there.
-        var wanted = cfg.EnergyFlow.Nodes.Select(n => n.Id).FirstOrDefault(id => !string.IsNullOrWhiteSpace(id));
+        var legs = Core.Flow.BreakerLegs.Of(cfg.EnergyFlow);
+        var wanted = cfg.EnergyFlow.Nodes.Select(n => n.Id).FirstOrDefault(id => !string.IsNullOrWhiteSpace(id) && !legs.ContainsKey(id));
         if (wanted is null) return (true, $"{baseUrl} · {list.Count} feed(s)");
 
         var key = MetricsHelper.EmonCmsFlowInputName(wanted, wanted, "", Core.Flow.FlowGraphBuilder.DefaultMetric, cfg);

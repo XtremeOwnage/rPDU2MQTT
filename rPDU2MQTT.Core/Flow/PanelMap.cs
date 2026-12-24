@@ -75,10 +75,9 @@ public sealed class PanelMap
     public BreakerChain? ByClamp(string label) =>
         chains.FirstOrDefault(c => c.Legs.Any(l => Same(l.Clamp?.Label, label)));
 
-    /// <summary>Current and voltage take a breaker's larger leg, not the sum.</summary>
+    /// <summary>Current, voltage and frequency take a breaker's larger leg, not the sum.</summary>
     private static bool AddsUp(string metric) =>
-        !string.Equals(metric, "current", StringComparison.OrdinalIgnoreCase)
-        && !string.Equals(metric, "voltage", StringComparison.OrdinalIgnoreCase);
+        FlowUnits.IsAdditive(metric) && !string.Equals(FlowLegs.Base(metric), FlowLegs.Current, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>A breaker's reading across its legs; null when any leg has no clamp, channel or reading. Reversed clamps flip power.</summary>
     public static double? Power(BreakerChain chain, IFlowValueSource? live, string metric = FlowGraphBuilder.DefaultMetric)
@@ -91,6 +90,21 @@ public sealed class PanelMap
         var legs = chain.Legs.Any(l => l.Clamp?.Whole == true)
             ? chain.Legs.Where(l => l.Clamp?.Whole == true).ToList()
             : chain.Legs;
+
+        if (legs.Count > 1)
+        {
+            // History holds the breaker's own reading; its legs may never have been stored.
+            if (live is { Exclusive: true } && live.TryGetValue(PanelNodes.NodeIdFor(chain), metric, out var stored)) { gap = PowerGap.None; return stored; }
+            if (string.Equals(metric, "powerfactor", StringComparison.OrdinalIgnoreCase))
+            {
+                var real = Power(chain, live, FlowGraphBuilder.DefaultMetric, out gap);
+                if (real is null) return null;
+                var apparent = Power(chain, live, "apparentpower", out gap);
+                if (apparent is > 0) return Math.Abs(real.Value) / apparent;
+                if (gap == PowerGap.None) gap = PowerGap.NoReading;
+                return null;
+            }
+        }
 
         var adds = AddsUp(metric);
         double total = 0;

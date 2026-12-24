@@ -834,7 +834,7 @@ const exportAs = (label) => {
 if (exportAs('Directory text') !== 'main-panel-directory.txt') fail('the directory text is not saved under the panel\u2019s name');
 const exported = String(saves.at(-1).parts[0]);
 const lineFor = (num) => exported.split('\n').find(l => l.startsWith(num + ',') || l.startsWith(num + ':'));
-if (lineFor('1,3') !== '1,3,60A,N30,1,1: AC Heat Strips') fail(`a double-pole does not export as Import reads it: ${lineFor('1,3')}`);
+if (lineFor('1,3') !== '1,3,60A,N30,1,1,N30,1,2: AC Heat Strips') fail(`a double-pole does not export as Import reads it: ${lineFor('1,3')}`);
 // A breaker with no number of its own is written by its slot, and one nobody has identified keeps its mark.
 if (lineFor('5') !== '5: Fridge ????') fail(`an unidentified breaker exports without its mark: ${lineFor('5')}`);
 if (lineFor('B06') !== 'B06,W11,20A,N30,1,5: Kitchen lights rewritten') fail(`a breaker\u2019s wire, rating and channel do not export: ${lineFor('B06')}`);
