@@ -2109,3 +2109,44 @@ button.is-busy { position:relative; color:transparent !important; }
 button.is-busy::after { content:''; position:absolute; inset:0; margin:auto; width:14px; height:14px; border-radius:50%; border:2px solid var(--line); border-top-color:var(--accent); animation:rpdu-spin .8s linear infinite; }
 button.btn-ok { border-color:var(--good); background:var(--good-bg); color:var(--good); }
 button.btn-bad { border-color:var(--bad); background:var(--bad-bg); color:var(--bad); }
+
+/* --- Power map ------------------------------------------------------------------------------------- */
+.pm-pane { position: relative; overflow: hidden; height: calc(100vh - 190px); min-height: 340px; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); cursor: grab; touch-action: none; user-select: none; }
+@media (max-width: 700px) { .pm-pane { height: calc(100vh - 340px); } }
+.pm-pane.is-moving { cursor: grabbing; }
+.pm-svg { position: absolute; left: 0; top: 0; transform-origin: 0 0; max-width: none; }
+.pm-wires { pointer-events: none; }
+.pm-dots { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; color: var(--fg); opacity: .8; }
+.is-moving .pm-svg { will-change: transform; }
+.is-moving .pm-cards { pointer-events: none; }
+.flow-zoom.pm-zoom { display: flex; }
+.pm-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 18px; margin-top: 8px; }
+.pm-foot .pm-legend { margin: 0; }
+.pm-foot .pm-find { width: 200px; }
+:is(.pm-node, .pm-key).is-on { --pm: var(--good); }
+:is(.pm-node, .pm-key).is-warn { --pm: var(--warn); }
+:is(.pm-node, .pm-key).is-bad { --pm: var(--bad); }
+:is(.pm-node, .pm-key):is(.is-off, .is-none) { --pm: var(--faint); }
+.pm-node { cursor: pointer; outline: none; }
+.pm-card { fill: var(--panel); stroke: var(--line); }
+.pm-node:hover .pm-card, .pm-node:focus-visible .pm-card { stroke: var(--accent); }
+.pm-bar { fill: var(--pm); }
+.pm-ring { fill: color-mix(in srgb, var(--pm) 14%, var(--panel2)); stroke: var(--pm); stroke-width: 2; }
+.pm-node.is-none .pm-ring { stroke-dasharray: 4 3; }
+.pm-node.is-off .pm-bar, .pm-node.is-none .pm-bar { opacity: .45; }
+.pm-icon { fill: none; stroke: var(--series-4); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.pm-name { fill: var(--fg); font: 650 14px var(--sans); }
+.pm-node.is-off .pm-name, .pm-node.is-none .pm-name { fill: var(--muted); }
+.pm-sub { fill: var(--muted); font: 12px var(--mono); }
+.pm-line { fill: none; stroke: var(--series-4); stroke-linejoin: round; }
+.pm-cable.is-off .pm-line, .pm-cable.is-none .pm-line { stroke: var(--faint); }
+.pm-cable.is-none .pm-line { stroke-dasharray: 5 5; }
+.pm-pill { fill: var(--panel2); stroke: var(--line); }
+.pm-pill-text { fill: var(--muted); font: 11px var(--mono); }
+.pm-node, .pm-cable { transition: opacity .15s var(--ease); }
+.pm-focus .pm-node:not(.on-path), .pm-focus .pm-cable:not(.on-path) { opacity: .16; }
+.pm-legend { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 8px; font-size: 12px; color: var(--muted); }
+.pm-legend-item { display: inline-flex; align-items: center; gap: 7px; }
+.pm-key { width: 14px; height: 14px; border: 2px solid var(--pm); border-radius: 4px; }
+.pm-key.is-none { border-style: dashed; }
+.pm-key-cable { width: 28px; height: 3px; border-radius: 2px; background: var(--series-4); }

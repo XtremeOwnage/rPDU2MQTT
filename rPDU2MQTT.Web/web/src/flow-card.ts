@@ -1,10 +1,8 @@
-// The details card for one node in the sunburst and the treemap: the Sankey's hover card, plus where the
-// node sits in the tree those two views draw — its share of the whole and of its parent, and the path to it.
+// The node details card, and the readings it lists.
 import { api, el, formatMeasure } from './helpers.js';
 import { metricLabel } from './flow-vocabulary.js';
 
-/// Where a node sits in the drawn tree. A node fed from two parents is drawn once under each, so this is
-/// about the piece under the pointer, not the node as a whole.
+/// Where the piece under the pointer sits in the drawn tree.
 export type TreePlace = {
   /// This piece's value: a parent's share of the node when it has two.
   value: number;
@@ -39,7 +37,6 @@ export function flowCardRows(n: any, place: TreePlace, ctx: { units: string; met
     rows.push(el('div', { class: 'nh-warn', text: `${fmt(Math.abs(n.imbalance))} ${n.imbalance > 0 ? 'more leaves than arrives' : 'short of what it passes on'}` }));
   rows.push(...(ctx.readings || []));
 
-  // Shares: the question these two views answer.
   rows.push(el('div', { class: 'nh-head', text: 'Share' }));
   rows.push(el('div', { class: 'nh-row' }, el('span', { class: 'nh-name', text: 'of the total' }),
     el('span', { class: 'nh-num', text: pct(place.value, place.total) })));
@@ -89,7 +86,13 @@ export function refreshReadings(path: string): Promise<boolean> {
   return readingsPending;
 }
 
-/// A node's other readings, the one the diagram is drawn by left out. Nothing for a metric it lacks.
+/// One held reading of a node, or null.
+export function heldReading(id: string, metric: string): { value: number; units: string } | null {
+  const r = readings?.byNode.get(id)?.find((x: any) => x.metric === metric);
+  return r ? { value: r.value, units: r.units || '' } : null;
+}
+
+/// A node's readings, without the one the diagram is drawn by.
 export function readingRows(id: string, drawn: string): any[] {
   const held = readings?.byNode.get(id) || [];
   const rows = READINGS

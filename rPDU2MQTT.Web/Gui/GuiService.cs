@@ -698,6 +698,36 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
         }
     }
 
+    /// <summary>Each device's outlet states, alarms and whether its last poll is overdue.</summary>
+    private async Task<object> BuildConditionsAsync(string? instance, CancellationToken ct)
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(TimeSpan.FromSeconds(20));
+        try
+        {
+            var (id, pdu, cfg) = ResolveInstance(instance);
+            var own = await ResolveData(id, pdu, cts.Token, plugins: false);
+            var devices = own.Devices.Select(d => DeviceConditions.For(d, Overdue(id, cfg.PollInterval),
+                o => pdu?.ResolveOutletState(d.Key, o.Key, o.State) ?? o.State)).ToList();
+            if (string.Equals(id, ResolveInstanceId(null), StringComparison.OrdinalIgnoreCase))
+                devices.AddRange(PluginDevices().Select(x => DeviceConditions.For(x.Device, Overdue(x.InstanceId, PluginPollSeconds(x.InstanceId)))));
+            // Every link, including those the flow graph leaves out at zero.
+            var graph = FlowGraphBuilder.Build(await ResolveData(id, pdu, cts.Token), config.EnergyFlow, FlowGraphBuilder.DefaultMetric, live);
+            var wiring = graph.Edges.Where(e => !e.Source.Contains('#') && !e.Target.Contains('#'))
+                .Select(e => new { e.Source, e.Target }).Distinct().ToList();
+            return new { ok = true, devices, wiring };
+        }
+        catch (Exception ex) { return new { ok = false, message = $"Could not read the devices: {ex.Message}" }; }
+    }
+
+    private bool Overdue(string instanceId, int pollSeconds) =>
+        snapshots.Get(instanceId) is { } s && Core.SnapshotFreshness.IsStale(s.TimestampUtc, pollSeconds, DateTime.UtcNow);
+
+    private int PluginPollSeconds(string instanceId) =>
+        (integrations?.All ?? []).OfType<Core.Integrations.IDeviceSourcePlugin>()
+            .FirstOrDefault(p => string.Equals(p.InstanceId, instanceId, StringComparison.OrdinalIgnoreCase))
+            is { } plugin ? (int)Math.Ceiling(plugin.PollInterval(config).TotalSeconds) : config.Primary.PollInterval;
+
     /// <summary>Marks a request whose client address is in Gui.TrustedNetworks.</summary>
     private Task TrustedClientMiddleware(HttpContext ctx, Func<Task> next)
     {
@@ -1196,6 +1226,12 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
         app.MapGet("/api/flow/readings", async (HttpContext ctx) =>
         {
             return Results.Json(await BuildReadingsAsync(ctx.Request.Query["instance"], ctx.RequestAborted), ConfigSchema.Json);
+        });
+
+        // Outlet states and alarms by flow node, for the power map.
+        app.MapGet("/api/flow/devices", async (HttpContext ctx) =>
+        {
+            return Results.Json(await BuildConditionsAsync(ctx.Request.Query["instance"], ctx.RequestAborted), ConfigSchema.Json);
         });
 
         // Resolved panel directory: each breaker's chain to its measuring channel, and its power.

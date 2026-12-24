@@ -2988,51 +2988,37 @@ function hideNodeCard() { if (nodeCardEl) nodeCardEl.classList.remove('show'); }
 // Device templates and the panels that import them live in node-templates.ts.
 
 // ── ribbons.ts ──────────────────────────────────────────────────
-// How a link gets from one bar to the next: a curved band (the default), or a wire on a grid.
-//
-// A band is filled, with a thickness that is the value; it leaves the source bar spanning [sTop, sTop + h]
-// and arrives at the target spanning [tTop, tTop + h]. A wire leaves the middle of that slot and arrives at
-// the middle of the target's, and says the value by its stroke width. Pure functions, testable away from
-// the render.
+// Ribbon and wire paths.
 
-/// One ribbon's geometry: where it starts, where it ends, and how thick it is.
+/// Where a ribbon starts and ends, and how thick it is.
 
 const r2 = (n        ) => Math.round(n * 100) / 100;
 
-/// The closed outline of a curved ribbon, as an SVG path. The right-angle routings draw wires instead
-/// (wirePath below): a band as thick as its flow cannot turn a right angle in a column gap.
+/// The closed outline of a curved ribbon.
 function ribbonOutline(_style             , b      )         {
   return curvedBand(b);
 }
 
-/// The line a stream of particles travels down the band, at fraction `f` across it. It follows the same
-/// route as the outline, or the particles swim outside their own ribbon — the stream is clipped to the band.
+/// The line a particle follows at fraction `f` across the band.
 function lanePath(_style             , b      , f        )         {
   const sY = b.sTop + b.h * f, tY = b.tTop + b.h * f;
   const xc = (b.x1 + b.x2) / 2;
   return `M${r2(b.x1)},${r2(sY)} C${r2(xc)},${r2(sY)} ${r2(xc)},${r2(tY)} ${r2(b.x2)},${r2(tY)}`;
 }
 
-/// One smooth band from source to target.
 function curvedBand({ x1, sTop, x2, tTop, h }      )         {
   const xc = (x1 + x2) / 2;
   return `M${r2(x1)},${r2(sTop)} C${r2(xc)},${r2(sTop)} ${r2(xc)},${r2(tTop)} ${r2(x2)},${r2(tTop)} `
        + `L${r2(x2)},${r2(tTop + h)} C${r2(xc)},${r2(tTop + h)} ${r2(xc)},${r2(sTop + h)} ${r2(x1)},${r2(sTop + h)} Z`;
 }
 
-/// A polyline of right-angle turns, with each corner optionally rounded by `r`.
-///
-/// Rounding is per corner and never eats more than half of either leg, so a short run keeps a sharp turn
-/// rather than collapsing into a curve that overshoots the next one.
+/// A polyline with each corner optionally rounded by `r`.
 function polyline(pts            , r        )         {
   let d = `M${r2(pts[0][0])},${r2(pts[0][1])}`;
   for (let i = 1; i < pts.length - 1; i++) {
     const [px, py] = pts[i - 1], [cx, cy] = pts[i], [nx, ny] = pts[i + 1];
     const inLen = Math.hypot(cx - px, cy - py), outLen = Math.hypot(nx - cx, ny - cy);
-    // A leg shared with the next corner can only give up half of itself. The first and last legs end at a
-    // bar rather than at another corner, so they can give more — but not everything: a corner that eats a
-    // whole leg leaves no straight run at all and the ribbon reads as one continuous bend rather than a
-    // line with rounded corners. Three fifths keeps the curve generous and the line still a line.
+    // First and last legs can give up more to a corner than shared ones.
     const inBudget = i === 1 ? inLen * 0.6 : inLen / 2;
     const outBudget = i === pts.length - 2 ? outLen * 0.6 : outLen / 2;
     const rr = Math.min(r, inBudget, outBudget);
@@ -3045,13 +3031,7 @@ function polyline(pts            , r        )         {
   return d + ` L${r2(last[0])},${r2(last[1])}`;
 }
 
-/// A link drawn as a wire rather than a band, for the right-angle routings.
-///
-/// A band as thick as its flow cannot turn a right angle in a column gap: a 1.5 kW band is hundreds of
-/// pixels thick in a gap a third of that, so every turn became a solid block and the blocks stacked into
-/// one another. A wire keeps the one thing a right-angle layout is for — seeing which circuit goes where —
-/// and says how much by its thickness instead. It leaves the middle of its slot on the source bar, runs to
-/// its source's trunk, along the trunk, and into the middle of its slot on the target bar.
+/// A wire: out of the source, along its trunk, into the target.
 
 function wirePath(style             , w      )         {
   if (Math.abs(w.ty - w.sy) <= 0.5) return `M${r2(w.x1)},${r2(w.sy)} L${r2(w.x2)},${r2(w.ty)}`;
@@ -3060,7 +3040,7 @@ function wirePath(style             , w      )         {
   return polyline([[w.x1, w.sy], [x, w.sy], [x, w.ty], [w.x2, w.ty]], r);
 }
 
-/// How thick a wire is for a band of thickness `h`: ordered like the flows, but never a slab or a hairline.
+/// Wire thickness for a band of thickness `h`.
 function wireWidth(h        )         {
   return Math.max(1.5, Math.min(10, 1.5 + Math.sqrt(Math.max(0, h)) * 0.6));
 }
@@ -5273,11 +5253,9 @@ const branchHue = (branch        ) => (branch * 57 + 205) % 360;
 const treeFill = (t          ) => `hsl(${t.hue ?? branchHue(t.branch)} ${t.hue != null ? 78 : 62}% ${Math.min(76, 44 + t.depth * 7)}%)`;
 
 // ── flow-card.ts ────────────────────────────────────────────────
-// The details card for one node in the sunburst and the treemap: the Sankey's hover card, plus where the
-// node sits in the tree those two views draw — its share of the whole and of its parent, and the path to it.
+// The node details card, and the readings it lists.
 
-/// Where a node sits in the drawn tree. A node fed from two parents is drawn once under each, so this is
-/// about the piece under the pointer, not the node as a whole.
+/// Where the piece under the pointer sits in the drawn tree.
 
 const pct = (part        , whole        ) => {
   if (!(whole > 0)) return '—';
@@ -5304,7 +5282,6 @@ function flowCardRows(n     , place           , ctx                             
     rows.push(el('div', { class: 'nh-warn', text: `${fmt(Math.abs(n.imbalance))} ${n.imbalance > 0 ? 'more leaves than arrives' : 'short of what it passes on'}` }));
   rows.push(...(ctx.readings || []));
 
-  // Shares: the question these two views answer.
   rows.push(el('div', { class: 'nh-head', text: 'Share' }));
   rows.push(el('div', { class: 'nh-row' }, el('span', { class: 'nh-name', text: 'of the total' }),
     el('span', { class: 'nh-num', text: pct(place.value, place.total) })));
@@ -5354,7 +5331,13 @@ function refreshReadings(path        )                   {
   return readingsPending;
 }
 
-/// A node's other readings, the one the diagram is drawn by left out. Nothing for a metric it lacks.
+/// One held reading of a node, or null.
+function heldReading(id        , metric        )                                          {
+  const r = readings?.byNode.get(id)?.find((x     ) => x.metric === metric);
+  return r ? { value: r.value, units: r.units || '' } : null;
+}
+
+/// A node's readings, without the one the diagram is drawn by.
 function readingRows(id        , drawn        )        {
   const held = readings?.byNode.get(id) || [];
   const rows = READINGS
@@ -5730,6 +5713,918 @@ function drawTreemap(nodes       , links       , opts                           
   return box;
 }
 
+// ── power-map.ts ────────────────────────────────────────────────
+// Power map: which outlet feeds which device, laid out top to bottom.
+
+const pmPlainOutlet = (label        ) => /^outlet[\s_#-]*\d*$/i.test(label.trim());
+const pmWorst = (all            )           => {
+  if (!all.length) return 'none';
+  if (all.includes('bad')) return 'bad';
+  if (all.every(s => s === all[0])) return all[0];
+  return 'warn';
+};
+
+/// The cards and cables for a flow graph and the outlet conditions that go with it.
+/// `wiring` has the links the graph leaves out at zero.
+function powerMap(graph     , devices       , wiring        = [])        {
+  const outlets = new Map             (), pdus = new Map             ();
+  (devices || []).forEach((d     ) => {
+    pdus.set(d.node, d);
+    (d.outlets || []).forEach((o     ) => outlets.set(o.node, { ...o, stale: d.stale }));
+  });
+  const all = new Map             ((graph.nodes || []).map((n     ) => [n.id, n]));
+  const links = (graph.links || []).filter((l     ) => all.has(l.source) && all.has(l.target) && !l.unaccounted);
+  const pair = (l     ) => l.source + '\n' + l.target;
+  const linked = new Set(links.map(pair));
+  wiring.forEach((l     ) => {
+    if (all.has(l.source) && all.has(l.target) && !linked.has(pair(l))) links.push({ source: l.source, target: l.target, value: 0, known: true });
+  });
+  links.sort((a     , b     ) => pair(a) < pair(b) ? -1 : 1);
+  const out = new Map               (), into = new Map               ();
+  links.forEach((l     ) => {
+    out.set(l.source, [...(out.get(l.source) || []), l]);
+    into.set(l.target, [...(into.get(l.target) || []), l]);
+  });
+
+  const statusOf = (n     )                                      => {
+    const o = outlets.get(n.id), d = pdus.get(n.id);
+    const held = o || d;
+    if (held?.alarm) return { status: held.alarm === 'warning' ? 'warn' : 'bad', note: held.alarm === 'warning' ? 'PDU warning' : 'PDU alarm' };
+    if (held?.stale) return { status: 'none', note: 'Not reporting' };
+    if (o?.state === 'off') return { status: 'off', note: 'Outlet off' };
+    if (n.value == null) return { status: 'none', note: 'No data' };
+    if (n.partial || n.unreported) return { status: 'warn', note: n.partial ? 'Partly reporting' : 'Own source not reporting' };
+    return { status: 'on' };
+  };
+
+  // An outlet wired on to one node is that node's cable, not a card of its own.
+  const passes = (n     ) => n.kind === 'outlet' && (into.get(n.id) || []).length === 1
+    && (out.get(n.id) || []).length === 1;
+
+  const cards = new Map                (), cardOf = new Map                ();
+  all.forEach((n, id) => {
+    if (passes(n)) return;
+    const label = String(n.label || id);
+    // Outlets carrying the same name feed the same device.
+    const leaf = n.kind === 'outlet' && !(out.get(id) || []).length;
+    const key = leaf && !pmPlainOutlet(label) ? 'device:' + label.trim().toLowerCase() : id;
+    cardOf.set(id, key);
+    const s = statusOf(n), held = cards.get(key);
+    if (!held) { cards.set(key, { id: key, ids: [id], label, kind: n.kind || 'node', value: n.value ?? null, ...s, description: n.description, node: n }); return; }
+    held.ids.push(id);
+    held.value = held.value == null || n.value == null ? null : held.value + n.value;
+    const merged = pmWorst([held.status, s.status]);
+    const down = (x          ) => x === 'off' || x === 'none';
+    held.note = merged === 'warn' && down(held.status) !== down(s.status) ? 'One feed down' : held.note || s.note;
+    held.status = merged;
+  });
+
+  const edges           = [];
+  links.forEach((l     ) => {
+    const s = all.get(l.source), t = all.get(l.target);
+    if (passes(t)) return;
+    const via = passes(s) ? s : t.kind === 'outlet' ? t : null;
+    const from = passes(s) ? cardOf.get(into.get(s.id) [0].source) : cardOf.get(l.source);
+    const to = cardOf.get(l.target);
+    if (!from || !to || from === to) return;
+    const o = via && outlets.get(via.id);
+    edges.push({
+      from, to, value: via ? via.value ?? null : l.known === false ? null : l.value,
+      outlet: via ? o?.number ?? (Number(/:(\d+)$/.exec(via.id)?.[1] ?? NaN) + 1 || undefined) : undefined,
+      outletId: via?.id, status: via ? statusOf(via).status : l.known === false ? 'none' : 'on',
+    });
+  });
+
+  return { nodes: [...cards.values()], edges };
+}
+
+const PM_CHAR = 7.7, PM_TEXT_W = 122;
+/// A label on at most two lines.
+function pmWrap(label        )           {
+  const max = Math.floor(PM_TEXT_W / PM_CHAR);
+  const cut = (s        ) => s.length > max ? s.slice(0, max - 1).trimEnd() + '…' : s;
+  if (label.length <= max) return [label];
+  const at = Math.max(label.lastIndexOf(' ', max), label.lastIndexOf('-', max - 1) + 1, label.lastIndexOf('_', max - 1) + 1);
+  const head = at > 0 ? label.slice(0, at).trimEnd() : label.slice(0, max);
+  return [head, cut(label.slice(head.length).trim())];
+}
+
+/// Least-squares positions in the given order, each at least its gap from the one before.
+function pmSpread(want          , gap          )           {
+  const off           = [];
+  want.forEach((_, i) => off.push(i ? off[i - 1] + gap[i] : 0));
+  const blocks                               = [];
+  want.forEach((w, i) => {
+    blocks.push({ sum: w - off[i], n: 1 });
+    while (blocks.length > 1 && blocks[blocks.length - 2].sum / blocks[blocks.length - 2].n > blocks[blocks.length - 1].sum / blocks[blocks.length - 1].n) {
+      const b = blocks.pop() , a = blocks[blocks.length - 1];
+      a.sum += b.sum; a.n += b.n;
+    }
+  });
+  const at           = [];
+  blocks.forEach(b => { for (let i = 0; i < b.n; i++) at.push(b.sum / b.n + off[at.length]); });
+  return at;
+}
+
+const PM_GAP = 28, PM_PILL_W = 128, PM_PILL_H = 22, PM_LANE = 7, PM_ROWS = 5;
+
+/// The map split into the parts no cable joins.
+function pmParts(map       )          {
+  const root = new Map(map.nodes.map(n => [n.id, n.id]));
+  const top = (id        )         => { while (root.get(id) !== id) id = root.get(id) ; return id; };
+  map.edges.forEach(e => root.set(top(e.from), top(e.to)));
+  const parts = new Map               ();
+  map.nodes.forEach(n => {
+    if (!parts.has(top(n.id))) parts.set(top(n.id), { nodes: [], edges: [] });
+    parts.get(top(n.id)) .nodes.push(n);
+  });
+  map.edges.forEach(e => parts.get(top(e.from)) .edges.push(e));
+  return [...parts.values()];
+}
+
+/// Card positions and cable routes, arranged to show the map as large as the pane allows.
+function pmLayout(map       , paneW = 0, paneH = 0)           {
+  if (!map.nodes.length) return { width: 0, height: 0, box: new Map(), routes: [] };
+  const parts = pmParts(map), scale = (w        , h        ) => paneW && paneH ? Math.min(paneW / w, paneH / h) : 1 / w;
+
+  let best              = null;
+  for (let rows = 1; rows <= (paneW && paneH ? PM_ROWS : 1); rows++) {
+    const all = parts.map(p => pmLayoutRows(p, rows));
+    const widest = Math.max(...all.map(l => l.width)), total = all.reduce((sum, l) => sum + l.width, 0);
+    for (let k = 0; k <= 12; k++) {
+      const wrapAt = widest + (total - widest) * (paneW ? k / 12 : 1) + 1;
+      const at                             = [];
+      let x = 0, y = 0, tall = 0, width = 0;
+      all.forEach(l => {
+        if (x && x + l.width > wrapAt) { x = 0; y += tall; tall = 0; }
+        at.push({ x, y });
+        x += l.width; tall = Math.max(tall, l.height); width = Math.max(width, x);
+      });
+      const height = y + tall;
+      if (!best || scale(width, height) > scale(best.width, best.height) * 1.02) best = { all, at, width, height };
+      if (parts.length === 1 || !paneW) break;
+    }
+  }
+  const plan = best , box = new Map               (), routeOf = new Map                 ();
+  parts.forEach((p, i) => {
+    const { x, y } = plan.at[i], l = plan.all[i];
+    l.box.forEach((b, id) => box.set(id, { ...b, x: b.x + x, y: b.y + y }));
+    p.edges.forEach((e, k) => {
+      const r = l.routes[k], turns = r.turns.map(([a, b]) => [a + x, b + y]);
+      routeOf.set(e, { ...r, turns, d: turns.length ? polyline(turns, 8) : '', x: r.x + x, y: r.y + y });
+    });
+  });
+  return { width: plan.width, height: plan.height, box, routes: map.edges.map(e => routeOf.get(e) ) };
+}
+
+function pmLayoutRows(map       , rows        )           {
+  /// Where one load sits in its block: `dx` is where its cable enters the block's top edge.
+
+  const box = new Map               ();
+  if (!map.nodes.length) return { width: 0, height: 0, box, routes: [] };
+  const kids = new Map                  (), feeders = new Map                  ();
+  map.edges.forEach(e => {
+    kids.set(e.from, [...(kids.get(e.from) || []), e.to]);
+    feeders.set(e.to, [...(feeders.get(e.to) || []), e.from]);
+  });
+
+  const byId = new Map(map.nodes.map(n => [n.id, n]));
+  const blockOf = new Map                (), blocks = new Map                  ();
+  if (rows > 1) kids.forEach((_, from) => {
+    const ends = map.edges.map((e, i) => i).filter(i => map.edges[i].from === from && !kids.has(map.edges[i].to) && feeders.get(map.edges[i].to) .length === 1);
+    if (ends.length < 4) return;
+    ends.sort((a, b) => (map.edges[a].outlet ?? 0) - (map.edges[b].outlet ?? 0));
+    blocks.set('block:' + from, ends);
+    ends.forEach(i => blockOf.set(map.edges[i].to, 'block:' + from));
+  });
+  // The sources of one node stack above it the same way.
+  if (rows > 1) feeders.forEach((_, to) => {
+    const ends = map.edges.map((e, i) => i).filter(i => map.edges[i].to === to && !feeders.has(map.edges[i].from) && kids.get(map.edges[i].from) .length === 1);
+    if (ends.length < 4) return;
+    const name = (i        ) => byId.get(map.edges[i].from) .label;
+    ends.sort((a, b) => name(a).localeCompare(name(b), undefined, { numeric: true }));
+    blocks.set('above:' + to, ends);
+    ends.forEach(i => blockOf.set(map.edges[i].from, 'above:' + to));
+  });
+  const seat = (id        ) => blockOf.get(id) || id;
+
+  const depth = new Map                ();
+  const down = (id        , seen             )         => {
+    if (depth.has(id)) return depth.get(id) ;
+    if (seen.has(id)) return 0;
+    seen.add(id);
+    const d = Math.max(-1, ...(feeders.get(id) || []).map(f => down(f, seen))) + 1;
+    seen.delete(id);
+    depth.set(id, d);
+    return d;
+  };
+  map.nodes.forEach(n => down(n.id, new Set()));
+  // A feeder sits just above the first thing it feeds.
+  [...map.nodes].sort((a, b) => depth.get(b.id)  - depth.get(a.id) ).forEach(n => {
+    const under = (kids.get(n.id) || []).map(k => depth.get(k) );
+    if (under.length) depth.set(n.id, Math.max(depth.get(n.id) , Math.min(...under) - 1));
+  });
+
+  const layers           = Array.from({ length: Math.max(...depth.values()) + 1 }, () => []);
+  const slot = new Map              (), lines = new Map                  ();
+  const sizeOf = (n        ) => {
+    const text = pmWrap(n.label);
+    lines.set(n.id, text);
+    const feeds = (feeders.get(n.id) || []).length;
+    return { w: Math.max(n.kind === 'outlet' ? 168 : 138, Math.max(...text.map(t => t.length)) * PM_CHAR + 64, Math.min(feeds * 34, 272)), h: 34 + text.length * 17 };
+  };
+  const stack = (ends          ) => {
+    const cells = new Map              (), sizes = ends.map(i => sizeOf(byId.get(map.edges[i].to) ));
+    const w = Math.max(...sizes.map(s => s.w)), cols = Math.ceil(ends.length / rows);
+    const width = cols * (w + PM_GAP);
+    const lead = ends.some(i => map.edges[i].outlet != null) ? 26 + PM_PILL_H : 30;
+    let y = 0;
+    for (let at = 0; at < ends.length; at += cols) {
+      const row = at / cols, h = Math.max(...sizes.slice(at, at + cols).map(s => s.h));
+      if (row) y += lead;
+      ends.slice(at, at + cols).forEach((i, c) => {
+        const x = c * (w + PM_GAP) + PM_GAP - width / 2;
+        cells.set(i, { id: map.edges[i].to, x, y, w, h: sizes[at + c].h, dx: row ? x - 5 - (row - 1) * 6 : x + w / 2, turn: row ? y - lead + 12 : 0 });
+      });
+      y += h;
+    }
+    return { w: width, h: y, cells };
+  };
+  const stackAbove = (ends          ) => {
+    const outs = new Map              (), sizes = ends.map(i => sizeOf(byId.get(map.edges[i].from) ));
+    const w = Math.max(...sizes.map(s => s.w)), h = Math.max(...sizes.map(s => s.h)), cols = Math.ceil(ends.length / rows);
+    const width = cols * (w + PM_GAP), count = Math.ceil(ends.length / cols);
+    ends.forEach((i, k) => {
+      const row = Math.floor(k / cols), up = count - 1 - row, x = (k % cols) * (w + PM_GAP) + PM_GAP - width / 2, y = row * (h + 24);
+      outs.set(i, { id: map.edges[i].from, x, y, w, h, dx: up ? x - 5 - (up - 1) * 6 : x + w / 2, turn: up ? y + h + 10 : 0 });
+    });
+    return { w: width, h: count * h + (count - 1) * 24, outs };
+  };
+  const place = (n        ) => {
+    const id = seat(n.id), ends = blocks.get(id);
+    if (slot.has(id)) return;
+    const s       = { id, x: 0, card: true, ...(!ends ? sizeOf(n) : id.startsWith('above:') ? stackAbove(ends) : stack(ends)) };
+    slot.set(id, s);
+    layers[depth.get(n.id) ].push(s);
+  };
+  // Depth first, so what one node feeds starts out side by side.
+  const walk = (id        ) => { if (slot.has(seat(id))) return; place(byId.get(id) ); (kids.get(id) || []).forEach(walk); };
+  map.nodes.filter(n => !(feeders.get(n.id) || []).length).sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true })).forEach(n => walk(n.id));
+  map.nodes.forEach(n => walk(n.id));
+
+  const segs          = layers.map(() => []);
+  const chains = map.edges.map((e, edge) => {
+    const chain        = [];
+    let at = slot.get(seat(e.from)) ;
+    const last = depth.get(e.to) , end = slot.get(seat(e.to)) ;
+    for (let d = depth.get(e.from) ; d < last; d++) {
+      let to = end;
+      if (d + 1 < last) { to = { id: `${edge}:${d}`, w: 10, h: 0, x: 0, card: false }; layers[d + 1].push(to); }
+      const seg = { from: at, to, edge, sx: 0, tx: 0, lane: -1 };
+      segs[d].push(seg); chain.push(seg);
+      at = to;
+    }
+    return chain;
+  });
+
+  const mean = (v          ) => v.reduce((a, b) => a + b, 0) / v.length;
+  const near = (s      , d        , up         ) => up
+    ? (segs[d - 1] || []).filter(g => g.to === s).map(g => g.from)
+    : segs[d].filter(g => g.from === s).map(g => g.to);
+  const crossings = () => segs.reduce((sum, list, d) => {
+    const a = new Map(layers[d].map((s, i) => [s, i])), b = new Map((layers[d + 1] || []).map((s, i) => [s, i]));
+    let n = 0;
+    for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++)
+      if ((a.get(list[i].from)  - a.get(list[j].from) ) * (b.get(list[i].to)  - b.get(list[j].to) ) < 0) n++;
+    return sum + n;
+  }, 0);
+  let best = layers.map(l => [...l]), fewest = crossings();
+  for (let sweep = 0; sweep < 8 && fewest; sweep++) {
+    const up = sweep % 2 === 0;
+    for (let k = 1; k < layers.length; k++) {
+      const d = up ? k : layers.length - 1 - k;
+      const other = new Map(layers[up ? d - 1 : d + 1].map((s, i) => [s, i]));
+      const key = new Map(layers[d].map((s, i) => { const n = near(s, d, up); return [s, n.length ? mean(n.map(x => other.get(x) )) : i]; }));
+      layers[d].sort((a, b) => key.get(a)  - key.get(b) );
+    }
+    const now = crossings();
+    if (now < fewest) { fewest = now; best = layers.map(l => [...l]); }
+  }
+  best.forEach((l, d) => { layers[d] = l; });
+
+  layers.forEach(l => { let x = 0; l.forEach(s => { s.x = x + s.w / 2; x += s.w + PM_GAP; }); });
+  const settle = (d        , up         ) => {
+    const l = layers[d];
+    const want = l.map(s => { const n = near(s, d, up); return n.length ? mean(n.map(x => x.x)) : s.x; });
+    pmSpread(want, l.map((s, i) => i ? (s.w + l[i - 1].w) / 2 + PM_GAP : 0)).forEach((x, i) => { l[i].x = x; });
+  };
+  for (let pass = 0; pass < 8; pass++) {
+    for (let d = layers.length - 2; d >= 0; d--) settle(d, false);
+    if (pass < 7) for (let d = 1; d < layers.length; d++) settle(d, true);
+  }
+  const all = layers.flat();
+  const left = Math.min(...all.map(s => s.x - s.w / 2)) - 20;
+  all.forEach(s => { s.x -= left; });
+  const width = Math.max(...all.map(s => s.x + s.w / 2)) + 20;
+
+  // Cables leave and arrive side by side, in the order they fan out.
+  const entry = (g     ) => g.to.x + (g.to.cells?.get(g.edge)?.dx ?? 0);
+  const leave = (g     ) => g.from.x + (g.from.outs?.get(g.edge)?.dx ?? 0);
+  const fan = (s      , list       , arriving         ) => {
+    if (!list.length) return;
+    if (!arriving && s.outs) { list.forEach(g => { g.sx = leave(g); }); return; }
+    if (arriving && s.cells) { list.forEach(g => { g.tx = entry(g); }); return; }
+    list.sort((a, b) => arriving ? leave(a) - leave(b) : entry(a) - entry(b));
+    const step = list.length < 2 ? 0 : Math.min(arriving ? 34 : 15, (s.w - 28) / (list.length - 1));
+    list.forEach((g, i) => { const x = s.x + (i - (list.length - 1) / 2) * step; if (arriving) g.tx = x; else g.sx = x; });
+  };
+  layers.forEach((l, d) => l.forEach(s => {
+    fan(s, segs[d].filter(g => g.from === s), false);
+    fan(s, (segs[d - 1] || []).filter(g => g.to === s), true);
+  }));
+
+  const routes            = map.edges.map(() => ({ d: '', turns: [], x: 0, y: 0, row: 0 }));
+  // A block may hang past its layer while nothing below is in its way.
+  const held = new Set      ();
+  for (;;) {
+    const top           = [24], tall = layers.map(l => Math.max(0, ...l.map(s => s.cells && !held.has(s) ? Math.max(...[...s.cells.values()].filter(c => !c.turn).map(c => c.h)) : s.h)));
+    const laneY             = [];
+    segs.forEach((list, d) => {
+      if (d === layers.length - 1) return;
+      list.forEach(g => {
+        const alone = list.filter(o => o.from === g.from).length === 1;
+        if (Math.abs(g.sx - g.tx) < 1 || (alone && Math.abs(g.sx - g.tx) < g.from.w / 2 - 16)) g.sx = g.tx;
+      });
+      const bent = list.filter(g => g.sx !== g.tx).sort((a, b) => Math.abs(b.sx - b.tx) - Math.abs(a.sx - a.tx));
+      const clash = (g     , o     , lane        ) => {
+        const apart = Math.max(g.sx, g.tx) + 12 < Math.min(o.sx, o.tx) || Math.max(o.sx, o.tx) + 12 < Math.min(g.sx, g.tx);
+        return (lane === o.lane && !apart) || (Math.abs(g.sx - o.tx) < 5 && lane > o.lane) || (Math.abs(g.tx - o.sx) < 5 && lane < o.lane);
+      };
+      const put        = [];
+      bent.forEach(g => {
+        let lane = 0;
+        while (lane < bent.length && put.some(o => clash(g, o, lane))) lane++;
+        g.lane = lane; put.push(g);
+      });
+      const lanes = Math.max(0, ...put.map(g => g.lane + 1));
+
+      // Pills stand above the card they feed, stacked where they would touch.
+      const ends = list.filter(g => g.to.card && map.edges[g.edge].outlet != null && !g.to.cells?.get(g.edge)?.turn).sort((a, b) => a.tx - b.tx);
+      const rowEnd           = [];
+      ends.forEach(g => {
+        let row = 0;
+        while (rowEnd[row] != null && g.tx - PM_PILL_W / 2 < rowEnd[row] + 4) row++;
+        rowEnd[row] = g.tx + PM_PILL_W / 2;
+        routes[g.edge].row = row;
+      });
+      const y0 = top[d] + tall[d];
+      laneY[d] = Array.from({ length: lanes }, (_, i) => y0 + 18 + i * PM_LANE);
+      top[d + 1] = y0 + 34 + lanes * PM_LANE + (rowEnd.length ? rowEnd.length * PM_PILL_H + 10 : 0);
+    });
+
+    layers.forEach((l, d) => l.filter(s => s.card).forEach(s => {
+      const cells = s.cells || s.outs;
+      if (cells) cells.forEach(c => box.set(c.id, { x: s.x + c.x, y: top[d] + c.y, w: c.w, h: c.h, lines: lines.get(c.id)  }));
+      else box.set(s.id, { x: s.x - s.w / 2, y: top[d], w: s.w, h: s.h, lines: lines.get(s.id)  });
+    }));
+    chains.forEach((chain, i) => {
+      if (!chain.length) return;
+      const pts             = [];
+      chain.forEach((g, k) => {
+        const d = depth.get(map.edges[i].from)  + k;
+        const y1 = g.from.card ? top[d] + g.from.h : top[d];
+        pts.push([g.sx, y1]);
+        if (g.sx !== g.tx) pts.push([g.sx, laneY[d][g.lane]], [g.tx, laneY[d][g.lane]]);
+        pts.push([g.tx, top[d + 1]]);
+      });
+      const turns = pts.filter((p, k) => !k || k === pts.length - 1 || !(p[0] === pts[k - 1][0] && p[0] === pts[k + 1][0]));
+      const exit = chain[0].from.outs?.get(i);
+      if (exit) {
+        const c = box.get(exit.id) , x = c.x + c.w / 2, y = c.y - exit.y + exit.turn;
+        turns.splice(0, 1, [x, c.y + c.h], ...(exit.turn ? [[x, y], [chain[0].sx, y]] : []));
+      }
+      const end = chain[chain.length - 1], cell = end.to.cells?.get(i);
+      const b = box.get(map.edges[i].to) ;
+      if (cell?.turn) {
+        const y = b.y - cell.y + cell.turn, x = b.x + b.w / 2;
+        turns.splice(turns.length - 1, 1, [end.tx, y], [x, y], [x, b.y]);
+      }
+      routes[i] = { ...routes[i], turns, x: turns[turns.length - 1][0], y: b.y - 17 - routes[i].row * PM_PILL_H };
+    });
+    const hanging = layers.flatMap((l, d) => l.filter(s => s.cells && !held.has(s) && s.h > tall[d]).map(s => ({ s, x0: s.x - s.w / 2, x1: s.x + s.w / 2, y0: top[d] + tall[d], y1: top[d] + s.h + 12 })));
+    const blocked = hanging.filter(({ s, x0, x1, y0, y1 }) => {
+      const own = new Set([...s.cells .values()].map(c => c.id));
+      const hits = (ax        , bx        , ay        , by        ) => Math.max(ax, bx) > x0 && Math.min(ax, bx) < x1 && Math.max(ay, by) > y0 && Math.min(ay, by) < y1;
+      return [...box].some(([id, b]) => !own.has(id) && hits(b.x, b.x + b.w, b.y - 40, b.y + b.h))
+        || map.edges.some((e, i) => !own.has(e.to) && routes[i].turns.some((p, k, t) => k > 0 && hits(p[0], t[k - 1][0], p[1], t[k - 1][1])));
+    });
+    if (blocked.length) { blocked.forEach(b => held.add(b.s)); continue; }
+    return { width: Math.ceil(width), height: Math.ceil(Math.max(...[...box.values()].map(b => b.y + b.h)) + 24), box, routes };
+  }
+}
+
+// ── map-view.ts ─────────────────────────────────────────────────
+// Pan and zoom for a drawing placed by a transform, and the dots that run along its lines.
+
+const PM_ZOOM_MIN = 0.1, PM_ZOOM_MAX = 4, PM_EDGE = 80;
+
+/// The view that shows all of a `w` by `h` drawing in the pane, never smaller than `floor`; when it does not fit, `lead` is its left edge.
+function pmWhole(w        , h        , paneW        , paneH        , floor = 0, lead = 0)         {
+  if (!w || !h || !paneW || !paneH) return { z: 1, x: 0, y: 0 };
+  const z = Math.max(floor, Math.min(1.25, (paneW - 24) / w, (paneH - 24) / h));
+  return { z, x: w * z < paneW ? (paneW - w * z) / 2 : 12 - lead * z, y: h * z < paneH ? (paneH - h * z) / 2 : 12 };
+}
+
+/// The view scaled by `factor` with the pane point (px, py) held still.
+function pmZoomAt(v        , px        , py        , factor        )         {
+  const z = Math.min(PM_ZOOM_MAX, Math.max(PM_ZOOM_MIN, v.z * factor)), k = z / v.z;
+  return { z, x: px - (px - v.x) * k, y: py - (py - v.y) * k };
+}
+
+/// Wheel and pinch zoom, drag to pan. `draw` gets each new view, `settled` runs when a gesture ends.
+function attachMapView(pane     , w        , h        , floor        , lead        , draw                     , settled            ) {
+  let view         = { z: 1, x: 0, y: 0 }, goal = view, chosen = false, moving = false;
+  let frame = 0, last = 0, quiet      = null;
+  const raf = (globalThis       ).requestAnimationFrame;
+  const size = () => ({ w: pane.clientWidth || 0, h: pane.clientHeight || 0 });
+  const bound = (v        )         => {
+    const p = size();
+    if (!p.w || !p.h) return v;
+    return { z: v.z, x: Math.min(p.w - PM_EDGE, Math.max(PM_EDGE - w * v.z, v.x)), y: Math.min(p.h - PM_EDGE, Math.max(PM_EDGE - h * v.z, v.y)) };
+  };
+  const step = (now        ) => {
+    frame = 0;
+    const part = 1 - Math.exp(-Math.min(50, now - last) / 45);
+    last = now;
+    const mix = (a        , b        ) => a + (b - a) * part;
+    const near = Math.abs(goal.z / view.z - 1) < 0.002 && Math.hypot(goal.x - view.x, goal.y - view.y) < 0.5;
+    view = near ? goal : { z: mix(view.z, goal.z), x: mix(view.x, goal.x), y: mix(view.y, goal.y) };
+    draw(view);
+    if (near) rest(); else frame = raf(step);
+  };
+  const rest = () => {
+    clearTimeout(quiet);
+    quiet = setTimeout(() => {
+      if (pts.size || frame) return;
+      moving = false;
+      pane.classList.remove('is-moving');
+      settled();
+    }, 160);
+  };
+  const go = (v        , glide         ) => {
+    goal = bound(v);
+    if (!moving) { moving = true; pane.classList.add('is-moving'); }
+    if (!raf) { view = goal; draw(view); rest(); return; }
+    if (!glide) view = goal;
+    if (!frame) { last = performance.now() - 16; frame = raf(step); }
+  };
+  const jump = (v        ) => { view = goal = bound(v); draw(view); };
+  const whole = () => { const p = size(); return pmWhole(w, h, p.w, p.h, chosen ? 0 : floor, lead); };
+  const local = (e     ) => { const r = pane.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+
+  const onWheel = (e     ) => {
+    e.preventDefault();
+    chosen = true;
+    const unit = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1;
+    const dx = (e.deltaX || 0) * unit, dy = (e.deltaY || 0) * unit;
+    if (!e.ctrlKey && (e.shiftKey || Math.abs(dx) > Math.abs(dy))) { go({ ...goal, x: goal.x - (dx || dy) }, true); return; }
+    const by = Math.max(-240, Math.min(240, dy));
+    const [px, py] = local(e);
+    // A trackpad pinch arrives as Ctrl + small steps.
+    go(pmZoomAt(goal, px, py, Math.exp(-by * (e.ctrlKey && Math.abs(by) < 50 ? 0.01 : 0.002))), true);
+  };
+
+  const pts = new Map                  ();
+  let start                  = null, dragged = false;
+  const onDown = (e     ) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (!pts.size) dragged = false;
+    pts.set(e.pointerId, local(e));
+    start = local(e);
+  };
+  const onMove = (e     ) => {
+    const was = pts.get(e.pointerId);
+    if (!was) return;
+    const now = local(e);
+    if (!dragged && pts.size === 1 && start && Math.hypot(now[0] - start[0], now[1] - start[1]) < 4) return;
+    if (!dragged) { dragged = true; try { pane.setPointerCapture?.(e.pointerId); } catch { /* the pointer is already up */ } }
+    chosen = true;
+    let next = { ...goal };
+    if (pts.size === 2) {
+      const other = [...pts.entries()].find(([id]) => id !== e.pointerId) [1];
+      const before = Math.hypot(was[0] - other[0], was[1] - other[1]), after = Math.hypot(now[0] - other[0], now[1] - other[1]);
+      if (before && after) next = pmZoomAt(next, (now[0] + other[0]) / 2, (now[1] + other[1]) / 2, after / before);
+      next.x += (now[0] - was[0]) / 2; next.y += (now[1] - was[1]) / 2;
+    } else { next.x += now[0] - was[0]; next.y += now[1] - was[1]; }
+    pts.set(e.pointerId, now);
+    go(next, false);
+  };
+  const onUp = (e     ) => { if (pts.delete(e.pointerId) && moving) rest(); };
+  const onClick = (e     ) => { if (dragged) { dragged = false; e.stopPropagation(); e.preventDefault(); } };
+  const onScroll = () => { pane.scrollLeft = 0; pane.scrollTop = 0; };
+
+  const on                       = [['wheel', onWheel, { passive: false }], ['pointerdown', onDown, undefined], ['pointermove', onMove, undefined],
+    ['pointerup', onUp, undefined], ['pointercancel', onUp, undefined], ['click', onClick, true], ['scroll', onScroll, undefined]];
+  on.forEach(([type, fn, opts]) => pane.addEventListener(type, fn, opts));
+  let ro      = null;
+  try {
+    ro = new (globalThis       ).ResizeObserver(() => jump(chosen ? view : whole()));
+    ro.observe(pane);
+  } catch { /* no ResizeObserver */ }
+
+  jump(whole());
+  return {
+    view: () => view,
+    chosen: () => chosen,
+    busy: () => moving || pts.size > 0,
+    fit: () => { go(whole(), true); chosen = false; },
+    zoomBy: (factor        ) => { chosen = true; const p = size(); go(pmZoomAt(goal, p.w / 2, p.h / 2, factor), true); },
+    /// Take up a view from before a redraw.
+    restore: (v        ) => { chosen = true; jump(v); },
+    /// Bring a point of the drawing into the pane.
+    reveal: (x        , y        ) => {
+      const p = size(), px = goal.x + x * goal.z, py = goal.y + y * goal.z;
+      if (px > 40 && py > 40 && px < p.w - 40 && py < p.h - 40) return;
+      chosen = true;
+      go({ z: goal.z, x: p.w / 2 - x * goal.z, y: p.h / 2 - y * goal.z }, true);
+    },
+    detach: () => {
+      on.forEach(([type, fn, opts]) => pane.removeEventListener(type, fn, opts));
+      ro?.disconnect();
+      clearTimeout(quiet);
+      if (frame) (globalThis       ).cancelAnimationFrame?.(frame);
+    },
+  };
+}
+
+/// A line as points with the distance to each, its corners rounded by `r`.
+function pmPath(turns            , r        )         {
+  const pts             = [turns[0]];
+  for (let i = 1; i < turns.length - 1; i++) {
+    const [a, c, b] = [turns[i - 1], turns[i], turns[i + 1]];
+    const inLen = Math.hypot(c[0] - a[0], c[1] - a[1]), outLen = Math.hypot(b[0] - c[0], b[1] - c[1]);
+    const rr = Math.min(r, inLen / 2, outLen / 2);
+    if (rr < 1) { pts.push(c); continue; }
+    const p = [c[0] - (c[0] - a[0]) / inLen * rr, c[1] - (c[1] - a[1]) / inLen * rr];
+    const q = [c[0] + (b[0] - c[0]) / outLen * rr, c[1] + (b[1] - c[1]) / outLen * rr];
+    for (let k = 0; k <= 4; k++) {
+      const t = k / 4, u = 1 - t;
+      pts.push([u * u * p[0] + 2 * u * t * c[0] + t * t * q[0], u * u * p[1] + 2 * u * t * c[1] + t * t * q[1]]);
+    }
+  }
+  pts.push(turns[turns.length - 1]);
+  const at = [0];
+  for (let i = 1; i < pts.length; i++) at.push(at[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  return { pts, at, length: at[at.length - 1] };
+}
+
+const PM_DOT_GAP = 48, PM_DOT_SPEED = 26, PM_DOT_MS = 33;
+
+/// Dots along the lines, on a canvas of their own so the drawing is not repainted.
+function pmDots(canvas     , live               , lines                                         , view              ) {
+  const g = canvas.getContext?.('2d'), raf = (globalThis       ).requestAnimationFrame;
+  let frame = 0, last = 0, colour = '', stopped = false;
+  const paint = (now        ) => {
+    last = now;
+    const ratio = window.devicePixelRatio || 1, cw = canvas.clientWidth, ch = canvas.clientHeight;
+    const W = Math.round(cw * ratio), H = Math.round(ch * ratio);
+    if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+    g.setTransform(ratio, 0, 0, ratio, 0, 0);
+    g.clearRect(0, 0, cw, ch);
+    if (!live()) return;
+    const v = view(), from = (now / 1000 * PM_DOT_SPEED) % PM_DOT_GAP;
+    g.fillStyle = colour;
+    g.beginPath();
+    lines().forEach(({ path, width }) => {
+      const r = Math.max(0.8, Math.min(width * 0.42, 2.4) * v.z);
+      for (let s = from, i = 1; s < path.length; s += PM_DOT_GAP) {
+        while (path.at[i] < s) i++;
+        const t = (s - path.at[i - 1]) / (path.at[i] - path.at[i - 1] || 1), a = path.pts[i - 1], b = path.pts[i];
+        const x = v.x + (a[0] + (b[0] - a[0]) * t) * v.z, y = v.y + (a[1] + (b[1] - a[1]) * t) * v.z;
+        if (x < -4 || y < -4 || x > cw + 4 || y > ch + 4) continue;
+        g.moveTo(x + r, y);
+        g.arc(x, y, r, 0, 7);
+      }
+    });
+    g.fill();
+  };
+  const tick = (now        ) => {
+    frame = 0;
+    if (stopped) return;
+    if (now - last >= PM_DOT_MS - 4) paint(now);
+    if (live()) frame = raf(tick);
+  };
+  return {
+    /// Start, or pick up a change of theme or state.
+    wake: () => {
+      if (!g || !raf || stopped) return;
+      colour = getComputedStyle(canvas).color;
+      if (!frame) frame = raf(tick);
+    },
+    /// Keep the dots on their lines while the view moves.
+    follow: () => { if (g && raf && !stopped && live()) paint(performance.now()); },
+    stop: () => { stopped = true; if (frame) (globalThis       ).cancelAnimationFrame?.(frame); },
+  };
+}
+
+// ── flow-map.ts ─────────────────────────────────────────────────
+// Flow drawn as a map: a card per node, cables between them, live states from the PDUs.
+
+const PM_STATUS                           = { on: 'On', warn: 'Degraded', bad: 'Alarm', off: 'Off', none: 'No data' };
+const PM_ICONS                         = {
+  pdu: 'M13 3 6 13h5l-1 8 8-11h-6z',
+  outlet: 'M9 3v5M15 3v5M6 8h12v4a6 6 0 0 1-12 0zM12 18v3',
+  panel: 'M5 3h14v18H5zM12 3v18M8 8h1M8 12h1M8 16h1M15 8h1M15 12h1M15 16h1',
+  breaker: 'M12 3v5M12 16v5M12 16 7 9M10 8h4M10 16h4',
+  inverter: 'M3 5h18v14H3zM6 12c2-5 4-5 6 0s4 5 6 0',
+  battery: 'M4 8h14v9H4zM18 11h2v3h-2M8 10v5M12 10v5',
+  solar: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2',
+  grid: 'M9 3h6l3 18M9 3 6 21M4 8h16M7 13h10M8 8l9 5M16 8l-9 5M7 13l11 8M17 13 6 21',
+};
+
+function makeFlowMap(menu     , active               , onStill            ) {
+  const pair = (l     ) => l.source + '\n' + l.target;
+  let now                     = null, key = '';
+  let devices        = [], wiring        = [], devicesAt = 0, devicesFrom = '';
+  let map        = { nodes: [], edges: [] };
+  let drawn = '', find      = null, root      = null, stage      = null, banners      = null, zoom      = null, dots      = null;
+  let boxes                                     = new Map();
+  let traced                = null, sought = '', widest = 1;
+  /// Nodes and links already drawn in this view, which stay when they drop to zero.
+  const seenNodes = new Map             (), seenLinks = new Map             ();
+  const parts = { node: new Map             (), edge: []          };
+
+  const reading = (v               ) => {
+    if (v == null) return 'no data';
+    const places = Math.abs(v) >= 10 ? 1 : /^(W|VA)$/.test(now .units) ? 10 : 100;
+    return formatMeasure(Math.round(v * places) / places, now .units);
+  };
+  const feedsOf = (id        ) => map.edges.filter(e => e.to === id);
+  const fedBy = (id        ) => map.edges.filter(e => e.from === id);
+  const nameOf = (id        ) => map.nodes.find(n => n.id === id)?.label || id;
+
+  /// Under the name: what the cable's pill does not already say.
+  const subOf = (n        )         => {
+    if (n.value == null || n.status === 'none') return n.status === 'none' && n.note ? n.note : PM_STATUS.none;
+    const feeds = feedsOf(n.id);
+    if (n.kind !== 'outlet' || feeds.length !== 1 || feeds[0].outlet == null) return reading(n.value);
+    const other = !now .live ? null : heldReading(n.ids[0], now .metric === 'energy_d' ? 'realpower' : 'energy_d');
+    if (!other) return PM_STATUS[n.status];
+    return formatMeasure(Math.round(other.value * 100) / 100, other.units) + (now .metric === 'energy_d' ? ' now' : ' today');
+  };
+  const pillOf = (e        ) => `Outlet ${e.outlet} · ${e.status === 'off' ? 'off' : reading(e.value)}`;
+  const cableWidth = (v               ) => v == null || v <= 0 ? 1.5 : 1.5 + 4.5 * Math.log10(1 + Math.min(1, v / widest) * 999) / 3;
+
+  const trace = (ids                    ) => {
+    if (!stage) return;
+    stage.classList[ids ? 'add' : 'remove']('pm-focus');
+    parts.node.forEach((p, id) => p.g.classList[ids?.has(id) ? 'add' : 'remove']('on-path'));
+    parts.edge.forEach((p, i) => {
+      const e = map.edges[i], on = ids?.has(e.from) && ids.has(e.to) ? 'add' : 'remove';
+      [p.g, p.tag].forEach(g => g?.classList[on]('on-path'));
+    });
+  };
+  const lineage = (id        ) => {
+    const seen = new Set([id]);
+    const go = (at        , next                         , mine             ) => next(at).forEach(x => { if (!mine.has(x)) { mine.add(x); seen.add(x); go(x, next, mine); } });
+    go(id, x => feedsOf(x).map(e => e.from), new Set([id]));
+    go(id, x => fedBy(x).map(e => e.to), new Set([id]));
+    return seen;
+  };
+  const refocus = ()           => {
+    const q = sought.trim().toLowerCase(), tag = now?.tag?.toLowerCase();
+    const having = (test                        ) => map.nodes.filter(test).map(n => n.id);
+    const hits = q ? having(n => [n.label, ...n.ids].some(t => t.toLowerCase().includes(q))) : [];
+    trace(q ? new Set(hits) : traced && parts.node.has(traced) ? lineage(traced)
+      : tag ? new Set(having(n => (n.node?.tags || []).some((t        ) => t.toLowerCase() === tag))) : null);
+    return hits;
+  };
+  const reveal = (id        ) => { const b = boxes.get(id); if (b) zoom?.reveal(b.x + b.w / 2, b.y + b.h / 2); };
+
+  const cardRows = (n        , readings       )        => {
+    const model = devices.find((d     ) => d.node === n.id)?.model;
+    const row = (name        , value        ) => el('div', { class: 'nh-row' }, el('span', { class: 'nh-name', text: name }), el('span', { class: 'nh-num', text: value }));
+    const rows        = [el('div', { class: 'nh-title', text: n.label })];
+    rows.push(el('div', { class: 'nh-sub', text: [model || n.kind, n.ids.join(' · ')].join(' · ') }));
+    if (n.description) rows.push(el('div', { class: 'nh-description', text: n.description }));
+    rows.push(el('div', { class: 'nh-value' + (n.value == null ? ' nh-unknown' : ''), text: reading(n.value) }));
+    if (n.note) rows.push(el('div', { class: 'nh-warn', text: n.note }));
+    if (n.ids.length === 1) rows.push(...readings);
+    const feeds = feedsOf(n.id);
+    if (feeds.length) rows.push(el('div', { class: 'nh-head', text: 'Fed by' }),
+      ...feeds.map(e => row(nameOf(e.from) + (e.outlet != null ? ` · outlet ${e.outlet}` : ''), e.status === 'off' ? 'off' : reading(e.value))));
+    return rows;
+  };
+
+  const put = (g     , name        , value        ) => { if (g.getAttribute(name) !== value) g.setAttribute(name, value); };
+  const say = (g     , text        ) => { if (g.textContent !== text) g.textContent = text; };
+
+  /// Readings and states onto what is already drawn.
+  const paint = () => {
+    map.nodes.forEach(n => {
+      const p = parts.node.get(n.id);
+      if (!p) return;
+      put(p.g, 'class', `pm-node is-${n.status}` + (p.g.classList.contains('on-path') ? ' on-path' : ''));
+      say(p.sub, subOf(n));
+      put(p.g, 'aria-label', `${n.label}, ${reading(n.value)}, ${n.note || PM_STATUS[n.status]}`);
+    });
+    map.edges.forEach((e, i) => {
+      const p = parts.edge[i];
+      if (!p) return;
+      p.width = cableWidth(e.value);
+      p.flowing = e.status !== 'off' && (e.value ?? 0) > 0;
+      put(p.g, 'class', `pm-cable is-${e.status}` + (p.g.classList.contains('on-path') ? ' on-path' : ''));
+      put(p.line, 'stroke-width', p.width.toFixed(1));
+      if (!p.text) return;
+      const text = pillOf(e), half = text.length * 3.35 + 9;
+      say(p.text, text);
+      put(p.pill, 'x', (p.x - half).toFixed(1));
+      put(p.pill, 'width', (half * 2).toFixed(1));
+    });
+    dots?.wake();
+  };
+  const still = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
+  const running = () => !!now?.animate && active() && !!root && !still();
+
+  const legend = () => el('div', { class: 'pm-legend' },
+    el('span', { class: 'pm-legend-item' }, el('span', { class: 'pm-key-cable' }), 'Wider for more'),
+    ...(Object.keys(PM_STATUS)              ).map(s => el('span', { class: 'pm-legend-item' }, el('span', { class: `pm-key is-${s}` }), PM_STATUS[s])));
+
+  /// The card nearest the middle of the pane, to hold still over a redraw.
+  const centre = (v        , pane     , has                         ) => {
+    const x = (pane.clientWidth / 2 - v.x) / v.z, y = (pane.clientHeight / 2 - v.y) / v.z;
+    let best                = null, least = Infinity;
+    boxes.forEach((b, id) => {
+      const far = Math.hypot(b.x + b.w / 2 - x, b.y + b.h / 2 - y);
+      if (far < least && has(id)) { least = far; best = id; }
+    });
+    return best                 ;
+  };
+  const redraw = () => {
+    const pane = stage.children[0];
+    const old = zoom?.chosen() ? { view: zoom.view()          , boxes, near: centre(zoom.view(), pane, id => map.nodes.some(n => n.id === id)) } : null;
+    hideNodeCard();
+    zoom?.detach(); dots?.stop();
+    zoom = null; dots = null;
+    parts.node.clear(); parts.edge = [];
+    pane.innerHTML = '';
+    const at = pmLayout(map, pane.clientWidth || 0, pane.clientHeight || 0);
+    boxes = at.box;
+    const sheet = (cls        ) => svgEl('svg', { viewBox: `0 0 ${at.width} ${at.height}`, width: at.width, height: at.height, class: 'pm-svg ' + cls });
+    const wires = sheet('pm-wires'), svg = sheet('pm-cards'), canvas = el('canvas', { class: 'pm-dots' });
+    map.edges.forEach((e, i) => {
+      const r = at.routes[i];
+      const g = svgEl('g', { class: 'pm-cable', 'data-from': e.from, 'data-to': e.to });
+      const line = svgEl('path', { d: r.d, class: 'pm-line' });
+      g.append(line);
+      wires.appendChild(g);
+      parts.edge.push({ g, line, x: r.x, path: pmPath(r.turns, 8), width: 0, flowing: false });
+    });
+    map.edges.forEach((e, i) => {
+      if (e.outlet == null) return;
+      const p = parts.edge[i], r = at.routes[i];
+      p.pill = svgEl('rect', { class: 'pm-pill', y: r.y - 9, height: 18, rx: 9 });
+      p.text = svgEl('text', { class: 'pm-pill-text', x: r.x, y: r.y + 4, 'text-anchor': 'middle' });
+      const g = svgEl('g', { class: 'pm-cable pm-tag' });
+      g.append(p.pill, p.text);
+      svg.appendChild(g);
+      p.tag = g;
+    });
+    map.nodes.forEach(n => {
+      const b = at.box.get(n.id) , cy = b.y + b.h / 2, tx = b.x + 54;
+      const g = svgEl('g', { class: 'pm-node', 'data-node': n.id, tabindex: 0, role: 'button' });
+      g.append(
+        svgEl('rect', { class: 'pm-card', x: b.x, y: b.y, width: b.w, height: b.h, rx: 9 }),
+        svgEl('rect', { class: 'pm-bar', x: b.x + 6, y: b.y + 6, width: 5, height: b.h - 12, rx: 2.5 }),
+        svgEl('rect', { class: 'pm-ring', x: b.x + 17, y: cy - 15, width: 30, height: 30, rx: 8 }),
+        svgEl('path', { class: 'pm-icon', d: PM_ICONS[n.kind] || PM_ICONS.outlet, transform: `translate(${b.x + 22.4} ${cy - 9.6}) scale(.8)` }));
+      b.lines.forEach((t, i) => {
+        const text = svgEl('text', { class: 'pm-name', x: tx, y: b.y + 20 + i * 17 });
+        text.textContent = t;
+        g.appendChild(text);
+      });
+      const sub = svgEl('text', { class: 'pm-sub', x: tx, y: b.y + 21 + b.lines.length * 17 });
+      g.appendChild(sub);
+      const current = () => map.nodes.find(x => x.id === n.id) || n;
+      const openMenu = (e     ) => { e.preventDefault?.(); e.stopPropagation?.(); hideNodeCard(); now .onMenu(e, current()); };
+      g.addEventListener('mouseenter', (e     ) => { if (zoom?.busy()) return; const at = current(); now .onHover(e, at, readings => cardRows(at, readings)); });
+      g.addEventListener('mousemove', moveNodeCard);
+      g.addEventListener('mouseleave', hideNodeCard);
+      g.addEventListener('click', (e     ) => openMenu(e));
+      g.addEventListener('contextmenu', (e     ) => openMenu(e));
+      g.addEventListener('focus', () => { if (g.matches?.(':focus-visible')) reveal(n.id); });
+      g.addEventListener('keydown', (e     ) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        const r = g.getBoundingClientRect();
+        openMenu({ clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, preventDefault: () => e.preventDefault(), stopPropagation: () => e.stopPropagation() });
+      });
+      svg.appendChild(g);
+      parts.node.set(n.id, { g, sub });
+    });
+    pane.append(wires, canvas, svg);
+
+    const first = Math.min(...[...boxes.values()].map(b => b.y));
+    const lead = Math.min(...[...boxes.values()].filter(b => b.y < first + 60).map(b => b.x));
+    dots = pmDots(canvas, running, () => parts.edge.filter(p => p.flowing && (!stage.classList.contains('pm-focus') || p.g.classList.contains('on-path'))), () => zoom.view());
+    const show = (v        ) => {
+      const t = `translate(${v.x.toFixed(2)}px,${v.y.toFixed(2)}px) scale(${v.z.toFixed(4)})`;
+      wires.style.transform = t; svg.style.transform = t;
+      if (zoom) dots.follow();
+    };
+    zoom = attachMapView(pane, at.width, at.height, (pane.clientWidth || 0) < 700 ? 0.6 : 0, lead, v => { if (menu.isOpen()) menu.close(); hideNodeCard(); show(v); }, onStill);
+    if (old) {
+      const a = old.near && old.boxes.get(old.near), b = old.near && boxes.get(old.near), z = old.view.z;
+      zoom.restore(a && b ? { z, x: old.view.x + (a.x - b.x) * z, y: old.view.y + (a.y - b.y) * z } : old.view);
+    }
+  };
+
+  const build = (host     ) => {
+    const pane = el('div', { class: 'pm-pane' });
+    pane.addEventListener('click', () => { menu.close(); traced = null; refocus(); });
+    pane.addEventListener('dblclick', () => now?.onOut());
+    find = el('input', { type: 'text', class: 'pm-find', placeholder: 'Find…', 'aria-label': 'Find', value: sought });
+    find.oninput = () => { sought = String(find.value || ''); const hits = refocus(); if (hits.length && sought) reveal(hits[0]); };
+    const zb = (label        , title        , act            ) => { const b = btn(label); b.title = title; b.onclick = act; return b; };
+    stage = el('div', { class: 'flow-stage' }, pane, menu.el, el('div', { class: 'flow-zoom pm-zoom' },
+      zb('+', 'Zoom in', () => zoom?.zoomBy(1.4)), zb('−', 'Zoom out', () => zoom?.zoomBy(1 / 1.4)), zb('⤢', 'Fit to the page', () => zoom?.fit())));
+    banners = el('div');
+    root = el('div', { class: 'flow-map' }, banners, stage, el('div', { class: 'pm-foot' }, legend(), find));
+    host.appendChild(root);
+  };
+
+  /// This draw's graph, with whatever was already shown and has since gone quiet.
+  const steady = (d             ) => {
+    const nodes = new Map             (d.nodes.map(n => [n.id, n])), links = new Map             (d.links.filter(l => !l.unaccounted).map(l => [pair(l), l]));
+    const poolNodes = new Map             (d.pool.nodes.map(n => [n.id, n])), poolLinks = new Map             (d.pool.links.filter(l => !l.unaccounted).map(l => [pair(l), l]));
+    seenNodes.forEach((n, id) => { if (!nodes.has(id) && (poolNodes.has(id) || id.includes('#'))) nodes.set(id, poolNodes.get(id) || { ...n, value: 0 }); });
+    seenLinks.forEach((l, k) => { if (!links.has(k) && nodes.has(l.source) && nodes.has(l.target)) links.set(k, poolLinks.get(k) || { ...l, value: 0, known: true }); });
+    nodes.forEach((n, id) => seenNodes.set(id, n));
+    links.forEach((l, k) => seenLinks.set(k, l));
+    return { nodes: [...nodes.values()], links: [...links.values()] };
+  };
+
+  const render = () => {
+    const d = now;
+    if (!d || !root) return;
+    map = powerMap(steady(d), d.live ? devices : [], wiring);
+    widest = Math.max(1e-9, ...map.edges.map(e => e.value ?? 0));
+    const shape = JSON.stringify([map.nodes.map(n => [n.id, n.label, n.kind]), map.edges.map(e => [e.from, e.to, e.outlet])]);
+    if (shape !== drawn) { redraw(); drawn = shape; }
+    paint();
+    refocus();
+  };
+
+  const loadDevices = async () => {
+    const path = now .devicesPath;
+    if (path === devicesFrom && Date.now() - devicesAt < 5000) return;
+    if (path !== devicesFrom) { devices = []; wiring = []; }
+    devicesAt = Date.now(); devicesFrom = path;
+    const r = await api(path);
+    if (!r.body?.ok || path !== devicesFrom) return;
+    devices = r.body.devices || [];
+    wiring = r.body.wiring || [];
+    if (zoom?.busy() || menu.isOpen()) return;
+    render();
+  };
+
+  const forget = () => { key = ''; };
+  return {
+    /// Whether the map is already in the page.
+    holds: (host     ) => !!root && host.contains(root),
+    draw: (host     , d             ) => {
+      if (!root || !host.contains(root)) { drop(); build(host); }
+      if (d.key !== key) {
+        if (key.split('\n')[0] !== d.key.split('\n')[0]) traced = null;
+        key = d.key;
+        seenNodes.clear(); seenLinks.clear();
+      }
+      now = d;
+      banners.innerHTML = '';
+      if (d.banner) banners.appendChild(d.banner);
+      render();
+      loadDevices();
+      if (d.live) d.readings(paint);
+      return map;
+    },
+    /// The next draw starts from what the filters leave.
+    forget,
+    drop: () => drop(),
+    fit: () => zoom?.fit(),
+    busy: () => !!zoom?.busy(),
+    trace: (id        ) => { traced = traced === id ? null : id; sought = ''; if (find) find.value = ''; refocus(); },
+    traced: () => traced,
+    stage: () => stage,
+  };
+
+  function drop() {
+    zoom?.detach(); dots?.stop();
+    zoom = null; dots = null; drawn = '';
+    boxes = new Map(); parts.node.clear(); parts.edge = [];
+    root?.remove();
+    root = null; stage = null; banners = null;
+  }
+}
+
 // ── sections/flow.ts ────────────────────────────────────────────
 // The Sankey: the energy hierarchy drawn as ribbons for one metric at one moment.
 
@@ -5819,7 +6714,7 @@ function addFlowSection(nav     , sections     ) {
   // Filled by draw(), which knows which nodes can be drilled into.
   const drillSlot = el('span', { class: 'flow-drill-slot' });
   const modeSel = el('select', { title: 'How the flow is drawn.' })                     ;
-  const MODES = [['sankey', 'Sankey'], ['sunburst', 'Sunburst'], ['treemap', 'Treemap']];
+  const MODES = [['sankey', 'Sankey'], ['sunburst', 'Sunburst'], ['treemap', 'Treemap'], ['map', 'Map']];
   MODES.forEach(([v, t]) => modeSel.appendChild(el('option', { value: v, text: t })));
   try { const m = localStorage.getItem('rpdu-flow-mode'); modeSel.value = MODES.some(([v]) => v === m) ? m  : 'sankey'; } catch { modeSel.value = 'sankey'; }
   modeSel.onchange = () => { try { localStorage.setItem('rpdu-flow-mode', modeSel.value); } catch { /* this session only */ } refit = true; redrawBoth(); };
@@ -5907,7 +6802,7 @@ function addFlowSection(nav     , sections     ) {
   let lastGraph      = null;
   let withheldSources        = [];
 
-  const redrawBoth = () => { if (lastGraph) draw(lastGraph); renderTree(); };
+  const redrawBoth = () => { flowMap.forget(); if (lastGraph) draw(lastGraph); renderTree(); };
 
   const renderTree = async () => {
     treePanel.innerHTML = '';
@@ -5978,6 +6873,8 @@ function addFlowSection(nav     , sections     ) {
     if (held) { lastGraph = held; draw(held); }
   });
 
+  const flowMap = makeFlowMap(menu, () => sec.classList.contains('active'), () => { if (heldGraph) drawWhenStill(); });
+
   const DRILLABLE = ['panel', 'breaker', 'inverter', 'pdu', 'node'];
 
   /// One node and everything beneath it.
@@ -6039,7 +6936,9 @@ function addFlowSection(nav     , sections     ) {
     const paneW = Math.round(Number((sec       ).clientWidth) || Number((wrap       ).clientWidth) || 0);
     const paneTop = Number((wrap       ).getBoundingClientRect?.()?.top) || 0;
     const paneH = Math.round((Number((globalThis       ).innerHeight) || 0) - Math.max(0, paneTop) - 80);
-    wrap.innerHTML = '';
+    const mapped = modeSel.value === 'map';
+    if (!mapped) flowMap.drop();
+    if (!mapped || !flowMap.holds(wrap)) wrap.innerHTML = '';
     ensureGroupState();
     const whole = graph;
     if (drillTo && !(graph.nodes || []).some((n     ) => n.id === drillTo)) drillTo = null;
@@ -6073,7 +6972,7 @@ function addFlowSection(nav     , sections     ) {
     const controls = el('div');
     const links = folded.links;
     const nodes = folded.nodes;
-    if (!links.length) { wrap.innerHTML = '<div class="desc" style="color:var(--muted)">No measured power flow to display. Define an EnergyFlow hierarchy, or check that outlets report power.</div>'; count.textContent = ''; return; }
+    if (!links.length) { flowMap.drop(); wrap.innerHTML = '<div class="desc" style="color:var(--muted)">No measured power flow to display. Define an EnergyFlow hierarchy, or check that outlets report power.</div>'; count.textContent = ''; return; }
 
     if (modeSel.value === 'sunburst' || modeSel.value === 'treemap') {
       if (withheldSources.length) wrap.appendChild(withheldBanner(withheldSources));
@@ -6151,6 +7050,82 @@ function addFlowSection(nav     , sections     ) {
       return a > 0 && b > 0 && x !== y ? [`L1 ${x}`, `L2 ${y}`] : null;
     };
     const legReading = (n     ) => legLine(n)?.join(' · ') ?? formatMeasure(nodeValue(n.id), units);
+
+    const nodeHistory = (n     , window         ) => {
+      const named = n.label || n.id;
+      openHistorySheet({
+        title: named,
+        nodes: n.ids || [n.id],
+        lineLabel: named,
+        labelOf: (id        ) => byId[id]?.label || id,
+        metric: measured(),
+        empty: 'Nothing is measuring this node, so there is nothing to chart.',
+        parts: n.ids?.length > 1 ? n.ids : (outgoing[n.id] || []).map((l     ) => l.target),
+        partsLabel: n.ids?.length > 1 ? 'Feeds' : 'What it feeds',
+        window,
+      });
+    };
+
+    const nodeMenu = (e     , n     , tracing = { label: 'Trace its supply', on: () => !!focusedNode, start: () => focusPath(svg, incoming, n.id), clear: () => clearFocus(svg) }, more        = []) => {
+      e.preventDefault?.();
+      e.stopPropagation?.();
+      const named = n.label || n.id;
+      menu.open(e, [
+        { label: named, head: true },
+        { label: tracing.label, run: tracing.start },
+        ...more,
+        ...(rangeSpan(currentRange()) ? [] : [{ label: 'Last 7 days…', run: () => nodeHistory(n, 'days=7&step=3600') }]),
+        { label: 'History…', run: () => nodeHistory(n) },
+        {
+          label: 'Drill into this',
+          disabled: !(outgoing[n.id] || []).length || drillTo === n.id,
+          run: () => drill(n.id),
+        },
+        ...(drillTo ? [
+          { label: 'Out one level', disabled: !(incoming[drillTo] || []).length, run: () => drill((incoming[drillTo ] || [])[0]?.source || null) },
+          { label: 'Show the whole diagram', run: () => drill(null) },
+        ] : []),
+        { label: 'Clear the trace', disabled: !tracing.on(), run: tracing.clear },
+        {
+          label: 'Edit this node',
+          disabled: state.viewer || !(state.data?.EnergyFlow?.Nodes || []).some((x     ) => x.Id === n.id),
+          run: () => {
+            editNodeOnNextOpen(n.id);
+            (Array.from(document.querySelectorAll('nav a'))         ).find(a => a.dataset.label === 'Nodes')?.click();
+          },
+        },
+      ]);
+    };
+
+    if (modeSel.value === 'map') {
+      const groupOf = (n     ) => flowGroups().find((g     ) => n.group ? g.Id === n.id : (g.Members || []).includes(n.id) || (g.Id === n.id && (g.Members || []).length));
+      const toggle = (g     ) => { toggleGroup(g); redrawBoth(); };
+      const map = flowMap.draw(wrap, {
+        nodes, links, pool: expanded, units, metric: measured(), live: !historyQuery(hist), animate: animateFlow(), tag: activeTag,
+        key: [drillTo || '', metricSel.value, historyQuery(hist), instSel.get()].join('\n'),
+        banner: withheldSources.length ? withheldBanner(withheldSources) : null,
+        devicesPath: withInstance('/api/flow/devices', instSel),
+        readings: (again) => { refreshReadings(withInstance('/api/flow/readings', instSel)).then(fresh => { if (fresh) again(); }); },
+        onHover: (e, n, rows) => showNodeCard(sec, e, withReadings(n.ids[0], rows)),
+        onOut: () => { if (drillTo) drill(null); },
+        onMenu: (e, n) => {
+          const g = groupOf(n.node || n);
+          if (g && n.node?.group && !n.node.expanded) { toggle(g); return; }
+          nodeMenu(e, n, { label: 'Trace', on: () => !!flowMap.traced(), start: () => flowMap.trace(n.id), clear: () => flowMap.trace(flowMap.traced() ) },
+            g ? [{ label: `Collapse ${g.Label || g.Id}`, run: () => toggle(g) }] : []);
+        },
+      });
+      stage = flowMap.stage();
+      zoom = flowMap;
+      if (refit) flowMap.fit();
+      refit = false;
+      const tagRow = tagToggles(nodes, null, () => redrawBoth());
+      if (tagRow) viewSection('Tags', tagRow);
+      count.textContent = `${map.nodes.length} node(s) · ${map.edges.length} cable(s)`
+        + (emptied.hidden ? ` · ${emptied.hidden} small hidden` : '') + (folded.hidden ? ` · ${folded.hidden} with no data hidden` : '');
+      wrap.style.minHeight = '';
+      return;
+    }
 
     // Column index = longest path from a root (a node with no incoming links).
     const colMemo      = {};
@@ -6352,51 +7327,6 @@ function addFlowSection(nav     , sections     ) {
         { label: 'Refresh', run: () => load() },
       ]);
     });
-
-    const nodeHistory = (n     , window         ) => {
-      const named = n.label || n.id;
-      openHistorySheet({
-        title: named,
-        nodes: [n.id],
-        lineLabel: named,
-        labelOf: (id        ) => byId[id]?.label || id,
-        metric: measured(),
-        empty: 'Nothing is measuring this node, so there is nothing to chart.',
-        parts: (outgoing[n.id] || []).map((l     ) => l.target),
-        partsLabel: 'What it feeds',
-        window,
-      });
-    };
-
-    const nodeMenu = (e     , n     ) => {
-      e.preventDefault?.();
-      e.stopPropagation?.();
-      const named = n.label || n.id;
-      menu.open(e, [
-        { label: named, head: true },
-        { label: 'Trace its supply', run: () => focusPath(svg, incoming, n.id) },
-        ...(rangeSpan(currentRange()) ? [] : [{ label: 'Last 7 days…', run: () => nodeHistory(n, 'days=7&step=3600') }]),
-        { label: 'History…', run: () => nodeHistory(n) },
-        {
-          label: 'Drill into this',
-          disabled: !(outgoing[n.id] || []).length || drillTo === n.id,
-          run: () => drill(n.id),
-        },
-        ...(drillTo ? [
-          { label: 'Out one level', disabled: !(incoming[drillTo] || []).length, run: () => drill((incoming[drillTo ] || [])[0]?.source || null) },
-          { label: 'Show the whole diagram', run: () => drill(null) },
-        ] : []),
-        { label: 'Clear the trace', disabled: !focusedNode, run: () => clearFocus(svg) },
-        {
-          label: 'Edit this node',
-          disabled: state.viewer || !(state.data?.EnergyFlow?.Nodes || []).some((x     ) => x.Id === n.id),
-          run: () => {
-            editNodeOnNextOpen(n.id);
-            (Array.from(document.querySelectorAll('nav a'))         ).find(a => a.dataset.label === 'Nodes')?.click();
-          },
-        },
-      ]);
-    };
 
     const wires = ribbonStyle !== 'curved';
     const trunkOf = new Map                ();
@@ -7078,7 +8008,7 @@ function addFlowSection(nav     , sections     ) {
     if (past) path += (path.includes('?') ? '&' : '?') + past.slice(1);
     const [r, w] = await Promise.all([api(path), api('/api/flow/withheld')]);
     withheldSources = (w.body && w.body.ok && w.body.sources) || [];
-    if (!r.body.ok) { wrap.innerHTML = '<div class="desc" style="color:var(--bad)">' + (r.body.message || 'Could not load flow data.') + '</div>'; count.textContent = ''; lastGraph = null; redrawSubPages(); return; }
+    if (!r.body.ok) { flowMap.drop(); wrap.innerHTML = '<div class="desc" style="color:var(--bad)">' + (r.body.message || 'Could not load flow data.') + '</div>'; count.textContent = ''; lastGraph = null; redrawSubPages(); return; }
     hist.setNote(historyNote(r.body));
     lastGraph = priced(r.body);
     draw(lastGraph);

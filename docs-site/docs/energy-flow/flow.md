@@ -20,9 +20,13 @@ title: Flow diagrams
 
     ![Treemap diagram](../assets/screenshots/flow-treemap.webp)
 
+=== "Map"
+
+    ![Map](../assets/screenshots/flow-map.webp)
+
 | Control | Options |
 | --- | --- |
-| View | Sankey, Sunburst, Treemap. Sunburst and Treemap draw two charts from the hub node: Sources (what feeds it) and Destinations (what it feeds). |
+| View | Sankey, Sunburst, Treemap, [Map](#map). Sunburst and Treemap draw two charts from the hub node: Sources (what feeds it) and Destinations (what it feeds). |
 | Colours | Solar yellow, grid import red, grid export green, battery blue, in every view |
 | Metric | Power (W), Energy (kWh), Cost ($), Apparent (VA), Current (A) |
 | Showing | The whole diagram, or one node and everything under it |
@@ -54,6 +58,26 @@ Mouse:
 - Nodes marked **⚠** have more leaving than arriving. A banner lists sources being withheld and why.
 - **Last 7 days…** opens **History…** on the last 7 days.
 - **History…** charts the last hour, 6 hours, 24 hours, 7 days or 30 days, with what the node feeds broken out.
+
+## Map
+
+**Energy Flow › Flow**, view **Map**. A card per node, with the outlet and load on each cable. The metric, node, history and View menu work as in the other views. Ribbon style does not apply.
+
+| Status | Meaning |
+| --- | --- |
+| On | Reporting |
+| Degraded | PDU warning, one of two feeds down, or partly reporting |
+| Alarm | PDU alarm or outlet relay failure |
+| Off | Outlet switched off |
+| No data | No reading, or the PDU stopped reporting |
+
+- Outlets with the same name are one device with several feeds. `Outlet N` names are not combined.
+- An outlet linked to another PDU on [Hierarchy](#hierarchy) is drawn as the cable to it.
+- Scroll or pinch to zoom, drag to pan, Shift + scroll to move sideways. **⤢** fits the map to the page.
+- **Find** highlights cards by name or node id.
+- **Trace** highlights what feeds a card and what it feeds.
+- Double-click the background to leave a drilled-in node.
+- A card already shown stays when its load drops, until the view changes.
 
 ## Hierarchy
 
