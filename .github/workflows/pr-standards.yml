@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   validate:
-    name: Title and labels
+    name: Title and labels # Required check on main; renaming it blocks merges.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/github-script@v7
@@ -22,6 +22,7 @@ jobs:
           script: |
             const kinds = {
               Feature: 'kind/feature',
+              Enhancement: 'kind/feature',
               Bug: 'kind/bug',
               Major: 'kind/major',
               Chore: 'kind/chore',
@@ -37,6 +38,21 @@ jobs:
             const prefix = match && kinds[match[1]] ? match[1] : null;
             if (!prefix) {
               errors.push(`Title must start with one of ${Object.keys(kinds).map(k => `[${k}]`).join(', ')} followed by a space and a summary.`);
+            }
+
+            if (pr.user.login !== 'dependabot[bot]') {
+              const sections = {};
+              let heading = null;
+              for (const line of (pr.body || '').replace(/<!--[\s\S]*?-->/g, '').split(/\r?\n/)) {
+                const h = line.match(/^#{1,6}\s+(.*)$/);
+                if (h) heading = h[1].trim().toLowerCase();
+                else if (heading) sections[heading] = (sections[heading] || '') + line.trim();
+              }
+              for (const [name, re] of [['What is the issue or feature?', /^what is\b/], ['Why is it a problem, or why is it needed?', /^why\b/]]) {
+                if (!Object.entries(sections).some(([h, text]) => re.test(h) && text)) {
+                  errors.push(`Fill in the "${name}" section of the PR description.`);
+                }
+              }
             }
 
             let labels = pr.labels.map(l => l.name);

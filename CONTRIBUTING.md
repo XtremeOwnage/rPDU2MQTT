@@ -6,7 +6,8 @@ Every PR title starts with one of these prefixes, then a space and a short summa
 
 | Prefix | Use for | Label |
 |---|---|---|
-| `[Feature]` | New functionality or an enhancement | `kind/feature` |
+| `[Feature]` | New functionality | `kind/feature` |
+| `[Enhancement]` | An improvement to something that already exists | `kind/feature` |
 | `[Bug]` | A fix for something not working as intended | `kind/bug` |
 | `[Major]` | A breaking change (config, API, MQTT topics, CRD) that needs a major version bump | `kind/major` |
 | `[Workflow]` | GitHub Actions workflows and repository automation (`.github/`) | `kind/workflow` |
@@ -23,6 +24,17 @@ Examples:
 ```
 
 PRs are squash-merged, so the title becomes the commit message on `main`. Generated release notes are grouped by the `kind/*` label ([`.github/release.yml`](.github/release.yml)).
+
+## Pull request descriptions
+
+New PRs start from [the template](.github/pull_request_template.md). Say what the issue or feature is, why it matters, and what the PR does, in plain English. The first two sections are required, except on Dependabot PRs.
+
+## Tests
+
+- Unit tests are in `rPDU2MQTT.Tests`. Run them with `dotnet test`.
+- A bug fix includes a test that fails without the fix.
+- New behavior has a test.
+- Documentation, workflow and dependency PRs do not need new tests.
 
 ## Issue types
 
@@ -60,4 +72,4 @@ Duplicates and won't-fix are recorded by closing the issue with that reason, not
 
 ## Checks
 
-The **PR Standards** workflow fails a PR whose title has no valid prefix, whose `kind/*` label is missing, duplicated, or does not match the prefix, or whose `[Major]` prefix and `impact/breaking` label disagree.
+The **PR Standards** workflow fails a PR whose title has no valid prefix, whose What or Why section is empty, whose `kind/*` label is missing, duplicated, or does not match the prefix, or whose `[Major]` prefix and `impact/breaking` label disagree.
