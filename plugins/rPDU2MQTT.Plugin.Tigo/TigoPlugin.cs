@@ -200,9 +200,8 @@ public sealed class TigoPlugin : IIntegration, IConfigurablePlugin, IValueSource
             value = Read(reading.Report, target.Field);
             return true;
         }
-        // Quiet optimizer on a live TAP: zero power and current.
-        if (alive && reading is not null && target.Field is "power" or "iin") return true;
-        return false;
+        // Quiet overnight on a live TAP: zero power and current.
+        return alive && reading is not null && now - reading.AtUtc <= LongestNight && target.Field is "power" or "iin";
     }
 
     public Task<IReadOnlyList<DiscoveredNode>> DiscoverAsync(Config cfg, string? search, CancellationToken ct)
@@ -229,7 +228,7 @@ public sealed class TigoPlugin : IIntegration, IConfigurablePlugin, IValueSource
         var states = rs.Select(r => (Runner: r, State: State(r, now))).ToList();
         var worst = states.MaxBy(x => Severity(x.State.Level));
         if (worst.State.Level == HealthLevel.Good)
-            return new(HealthLevel.Good, $"TAP answering · {rs.Sum(r => r.Bus.Optimizers.Count)} optimizer(s)", string.Join("; ", states.Select(x => Line(x.Runner, x.State))));
+            return new(HealthLevel.Good, $"TAP answering · {rs.Sum(r => Reporting(r, now))}/{rs.Sum(r => r.Bus.Optimizers.Count)} reporting", string.Join("; ", states.Select(x => Line(x.Runner, x.State))));
         return new(worst.State.Level, worst.State.Summary, string.Join("; ", states.Select(x => Line(x.Runner, x.State))));
     }
 
@@ -284,12 +283,17 @@ public sealed class TigoPlugin : IIntegration, IConfigurablePlugin, IValueSource
             return new(HealthLevel.Warn, "TAP not answering", $"{r.Bus.Frames} frames, no TAP answer in the last {Unanswered.TotalSeconds:0} s"
                 + (r.Settings.Kind == TigoMode.Listen ? "; is the CCA polling?" : r.Bus.GatewayId is null ? "; set the gateway id" : ""));
         var seen = r.Bus.Optimizers.Count;
-        var reporting = r.Bus.Optimizers.Count(o => (nowUtc - o.AtUtc).TotalSeconds <= settings.StaleSeconds);
+        var reporting = Reporting(r, nowUtc);
+        if (seen > 0 && nowUtc - r.Bus.Optimizers.Max(o => o.AtUtc) is var silent && silent > LongestNight)
+            return new(HealthLevel.Warn, "No optimizers reporting", $"TAP {r.Bus.GatewayId:X4} is answering, but none of {seen} optimizer(s) has reported for {silent.TotalHours:0} h; is the CCA running?");
         return new(HealthLevel.Good, "TAP answering", $"TAP {r.Bus.GatewayId:X4} answered {(nowUtc - answered).TotalSeconds:0} s ago; {seen} optimizer(s) seen, {reporting} reporting"
             + (seen == 0 ? " (optimizers report only while their panels have light)" : ""));
     }
 
+    /// <summary>Optimizers silent for longer than this are missing, not dark.</summary>
+    internal static readonly TimeSpan LongestNight = TimeSpan.FromHours(16);
     private static readonly TimeSpan Unanswered = TimeSpan.FromSeconds(60);
+    private int Reporting(TigoConnectionRunner r, DateTime nowUtc) => r.Bus.Optimizers.Count(o => (nowUtc - o.AtUtc).TotalSeconds <= settings.StaleSeconds);
     private static int Severity(HealthLevel l) => l switch { HealthLevel.Bad => 2, HealthLevel.Warn => 1, _ => 0 };
     private static string Line(TigoConnectionRunner r, BusState s) => $"{r.Settings.Name ?? r.Settings.Id}: {s.Summary} — {s.Detail}";
 
