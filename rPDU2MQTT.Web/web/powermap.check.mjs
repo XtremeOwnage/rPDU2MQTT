@@ -178,6 +178,12 @@ map.edges.forEach((e, i) => at.routes[i].turns.slice(1).forEach((q, k) => {
     if (at.box.size !== n.length || at.routes.some(r => !r || r.turns.length < 2)) fail('a string is not drawn');
   }
 }
+// Series and parallel are offered on the DC side only.
+{
+  const kinds = { pv: 'solar', mppt: 'node', inv: 'inverter', grid: 'grid', bat: 'battery', panel: 'panel', load: 'node' };
+  const dc = sandbox.dcSide(id => kinds[id], [['pv', 'mppt'], ['mppt', 'inv'], ['grid', 'inv'], ['inv', 'bat'], ['inv', 'panel'], ['panel', 'load']].map(([From, To]) => ({ From, To })));
+  if ([...dc].sort().join() !== 'bat,mppt,pv') fail(`the DC side is ${[...dc].join(', ')}`);
+}
 const wide = sandbox.pmLayout(map), fitted = sandbox.pmLayout(map, 900, 900);
 if (!(fitted.width < wide.width)) fail('a crowded node does not stack its loads');
 

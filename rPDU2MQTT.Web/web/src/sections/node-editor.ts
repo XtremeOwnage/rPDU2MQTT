@@ -11,7 +11,7 @@ import { circuitChoices, choiceSelect } from '../location-options.js';
 import { extensionsFor, renderExtensions } from '../entity-extensions.js';
 import {
   DIRECTIONAL_METRICS, LIVE_HINT, MODBUS_DATATYPES, MODBUS_REGISTER_TYPES, MODBUS_WORDORDERS,
-  NODE_KINDS, INPUT_WIRINGS, NODE_MODES, SIGNED_METRICS, feedsNothing, sourceTypes, untrackedByDefault,
+  NODE_KINDS, INPUT_WIRINGS, NODE_MODES, dcSide, SIGNED_METRICS, feedsNothing, sourceTypes, untrackedByDefault,
   isAdditiveMetric, kindMeta, metricLabel, metricMeta, sourceMetricKey,
 } from '../flow-vocabulary.js';
 
@@ -487,7 +487,8 @@ export function renderNodeEditor(node: any, links: any[], cand: Map<string, any>
   };
   grid.appendChild(field('Mode', modeSel, 'Value with no measurement.'));
 
-  if (node.Mode !== 'untracked' && links.some(l => l.To === node.Id)) {
+  const kindOf = (id: string) => id === node.Id ? node.Kind : cand.get(id)?.kind;
+  if (node.Mode !== 'untracked' && links.some(l => l.To === node.Id) && dcSide(kindOf, links).has(node.Id)) {
     const wiringSel = el('select', { 'aria-label': 'Inputs wired in' }) as HTMLSelectElement;
     INPUT_WIRINGS.forEach(([v, label]) => wiringSel.appendChild(el('option', { value: v, text: label })));
     wiringSel.value = node.InputWiring || ((node.Tags || []).includes('pv-string') ? 'series' : '');

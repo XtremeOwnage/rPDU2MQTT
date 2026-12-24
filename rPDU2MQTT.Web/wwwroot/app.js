@@ -1281,6 +1281,23 @@ const INPUT_WIRINGS                     = [
   ['parallel', 'Parallel (amps add, volts shared)'],
 ];
 
+const AC_KINDS = ['inverter', 'grid', 'panel', 'breaker', 'pdu', 'outlet', 'load'];
+// Mirrors InputWiring.DcSide.
+function dcSide(kindOf                                    , links       )              {
+  const feeders = new Map                  (), dc = new Set        ();
+  links.forEach(l => feeders.set(l.To, [...(feeders.get(l.To) || []), l.From]));
+  const ac = (id        ) => AC_KINDS.includes(kindOf(id) || 'node');
+  links.flatMap(l => [l.From, l.To]).forEach(id => { if (['solar', 'battery'].includes(kindOf(id) || '')) dc.add(id); });
+  for (let size = -1; size !== dc.size;) {
+    size = dc.size;
+    feeders.forEach((from, id) => {
+      if (dc.has(id)) from.forEach(f => { if (!ac(f)) dc.add(f); });
+      else if (!ac(id) && from.every(f => dc.has(f))) dc.add(id);
+    });
+  }
+  return dc;
+}
+
 // How an unmeasured node is valued — mirrors [AllowedValues] on EnergyFlowNode.Mode.
 const NODE_MODES                             = [
   ['none', 'None (nothing inferred)', 'Never inferred — contributes nothing unless it has a real value or children, so an unmeasured node simply drops out instead of showing a fabricated figure. The default for a new node.'],
@@ -8902,7 +8919,8 @@ function renderNodeEditor(node     , links       , cand                  , reren
   };
   grid.appendChild(field('Mode', modeSel, 'Value with no measurement.'));
 
-  if (node.Mode !== 'untracked' && links.some(l => l.To === node.Id)) {
+  const kindOf = (id        ) => id === node.Id ? node.Kind : cand.get(id)?.kind;
+  if (node.Mode !== 'untracked' && links.some(l => l.To === node.Id) && dcSide(kindOf, links).has(node.Id)) {
     const wiringSel = el('select', { 'aria-label': 'Inputs wired in' })                     ;
     INPUT_WIRINGS.forEach(([v, label]) => wiringSel.appendChild(el('option', { value: v, text: label })));
     wiringSel.value = node.InputWiring || ((node.Tags || []).includes('pv-string') ? 'series' : '');

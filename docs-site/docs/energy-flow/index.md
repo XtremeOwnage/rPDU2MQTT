@@ -83,6 +83,7 @@ A live source always wins over the mode.
 | Current | Highest input | Sum |
 | Power, energy, cost | Sum | Sum |
 
+- DC nodes only: PV, batteries, what feeds them, and plain nodes fed only by them, such as an MPPT.
 - It applies to metrics the node has no reading of its own for.
 - Every input must feed only this node. When some are not reporting, the rest are used and the node is marked partly reporting.
 - Example, two PV strings on one MPPT: the panels of each string in series, the strings into the MPPT in parallel.

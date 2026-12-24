@@ -1041,7 +1041,7 @@ spec:
                           - ""
                           - series
                           - parallel
-                          description: "How the nodes feeding this one are wired: 'series' (volts add, amps are shared) or 'parallel' (amps add, volts are shared). Watts and energy add either way. Used for the metrics this node has no reading of its own for."
+                          description: "For a DC node (PV, battery, MPPT): how the nodes feeding it are wired, 'series' (volts add, amps are shared) or 'parallel' (amps add, volts are shared). Watts and energy add either way. Used for the metrics this node has no reading of its own for."
                         Sources:
                           type: array
                           items:

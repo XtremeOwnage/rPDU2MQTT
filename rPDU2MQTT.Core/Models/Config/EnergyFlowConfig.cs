@@ -359,7 +359,7 @@ public class EnergyFlowNode : IExtensible
     [AllowedValues("auto", "static", "residual", "untracked", "none")]
     public string Mode { get; set; } = "auto";
 
-    [Description("How the nodes feeding this one are wired: 'series' (volts add, amps are shared) or 'parallel' (amps add, volts are shared). Watts and energy add either way. Used for the metrics this node has no reading of its own for.")]
+    [Description("For a DC node (PV, battery, MPPT): how the nodes feeding it are wired, 'series' (volts add, amps are shared) or 'parallel' (amps add, volts are shared). Watts and energy add either way. Used for the metrics this node has no reading of its own for.")]
     [AllowedValues("series", "parallel")]
     public string? InputWiring { get; set; }
 

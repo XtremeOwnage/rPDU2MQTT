@@ -425,11 +425,12 @@ public static class FlowGraphBuilder
         foreach (var id in legMissing) expectsReading.Add(id);
         bool Unavailable(string id) => expectsReading.Contains(id);
 
-        // A node whose inputs are wired in series or parallel is worked out from those reporting, and so is a solar node fed only by solar nodes.
+        // A DC node whose inputs are wired in series or parallel is worked out from those reporting, and so is a solar node fed only by solar nodes.
         var rolledUp = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var partial = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         bool IsSolar(string id) => kind.TryGetValue(id, out var k) && k == "solar";
-        var inputWiring = flow.Nodes.Where(n => !string.IsNullOrEmpty(n.Id)).GroupBy(n => n.Id, StringComparer.OrdinalIgnoreCase)
+        var dcSide = InputWiring.DcSide(kind, incoming);
+        var inputWiring = flow.Nodes.Where(n => !string.IsNullOrEmpty(n.Id) && dcSide.Contains(n.Id)).GroupBy(n => n.Id, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => InputWiring.Of(g.First()), StringComparer.OrdinalIgnoreCase);
         string? Wiring(string id) => inputWiring.GetValueOrDefault(id);
         for (var grew = true; grew;)
