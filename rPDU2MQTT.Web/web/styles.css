@@ -2127,18 +2127,22 @@ button.btn-bad { border-color:var(--bad); background:var(--bad-bg); color:var(--
 :is(.pm-node, .pm-key).is-warn { --pm: var(--warn); }
 :is(.pm-node, .pm-key).is-bad { --pm: var(--bad); }
 :is(.pm-node, .pm-key):is(.is-off, .is-none) { --pm: var(--faint); }
+:is(.pm-node, .pm-cable, .pm-region) { --pm-tint: var(--series-4); }
 .pm-node { cursor: pointer; outline: none; }
-.pm-card { fill: var(--panel); stroke: var(--line); }
+.pm-card { fill: color-mix(in srgb, var(--pm-tint) 9%, var(--panel)); stroke: color-mix(in srgb, var(--pm-tint) 45%, var(--line)); }
+.pm-region rect { fill: color-mix(in srgb, var(--pm-tint) 5%, transparent); stroke: color-mix(in srgb, var(--pm-tint) 55%, transparent); stroke-width: 1.5; }
+.pm-region-name { fill: color-mix(in srgb, var(--pm-tint) 65%, var(--fg)); font: 700 15px var(--sans); }
 .pm-node:hover .pm-card, .pm-node:focus-visible .pm-card { stroke: var(--accent); }
 .pm-bar { fill: var(--pm); }
-.pm-ring { fill: color-mix(in srgb, var(--pm) 14%, var(--panel2)); stroke: var(--pm); stroke-width: 2; }
+.pm-ring { fill: color-mix(in srgb, var(--pm-tint) 16%, var(--panel2)); stroke: var(--pm-tint); stroke-width: 1.5; }
 .pm-node.is-none .pm-ring { stroke-dasharray: 4 3; }
 .pm-node.is-off .pm-bar, .pm-node.is-none .pm-bar { opacity: .45; }
-.pm-icon { fill: none; stroke: var(--series-4); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.pm-icon { fill: none; stroke: var(--pm-tint); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 .pm-name { fill: var(--fg); font: 650 14px var(--sans); }
 .pm-node.is-off .pm-name, .pm-node.is-none .pm-name { fill: var(--muted); }
 .pm-sub { fill: var(--muted); font: 12px var(--mono); }
-.pm-line { fill: none; stroke: var(--series-4); stroke-linejoin: round; }
+.pm-line { fill: none; stroke: var(--pm-tint); stroke-linejoin: round; }
+.pm-head { fill: var(--pm-tint); }
 .pm-cable.is-off .pm-line, .pm-cable.is-none .pm-line { stroke: var(--faint); }
 .pm-cable.is-none .pm-line { stroke-dasharray: 5 5; }
 .pm-pill { fill: var(--panel2); stroke: var(--line); }
@@ -2147,6 +2151,7 @@ button.btn-bad { border-color:var(--bad); background:var(--bad-bg); color:var(--
 .pm-focus .pm-node:not(.on-path), .pm-focus .pm-cable:not(.on-path) { opacity: .16; }
 .pm-legend { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 8px; font-size: 12px; color: var(--muted); }
 .pm-legend-item { display: inline-flex; align-items: center; gap: 7px; }
-.pm-key { width: 14px; height: 14px; border: 2px solid var(--pm); border-radius: 4px; }
-.pm-key.is-none { border-style: dashed; }
-.pm-key-cable { width: 28px; height: 3px; border-radius: 2px; background: var(--series-4); }
+.pm-key { width: 5px; height: 14px; border-radius: 2.5px; background: var(--pm); }
+.pm-key.is-none { opacity: .45; }
+.pm-key-cable { width: 28px; height: 10px; background: var(--muted); clip-path: polygon(0 35%, 100% 0, 100% 100%, 0 65%); }
+.pm-key-tint { width: 12px; height: 12px; border-radius: 3px; }

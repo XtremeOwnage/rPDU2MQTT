@@ -63,6 +63,10 @@ Mouse:
 
 **Energy Flow › Flow**, view **Map**. A card per node, with the outlet and load on each cable. The metric, node, history and View menu work as in the other views. Ribbon style does not apply.
 
+- Cable width is proportional to the load. The largest load on the map has the widest cable. Arrows point the way the energy goes.
+- Solar, grid, battery, each panel and each PDU with its loads are bordered regions. Grid and battery stand beside the node they connect to.
+- Colors follow the node type: solar yellow, grid import red, grid export green, battery blue.
+
 | Status | Meaning |
 | --- | --- |
 | On | Reporting |

@@ -1,9 +1,11 @@
 // Flow drawn as a map: a card per node, cables between them, live states from the PDUs.
 import { api, btn, el, formatMeasure, svgEl } from './helpers.js';
+import { KIND_COLOR, SOURCE_COLOR, sourceColor } from './charts.js';
+import { polyline } from './ribbons.js';
 import { hideNodeCard, moveNodeCard } from './flow-focus.js';
 import { heldReading } from './flow-card.js';
 import { attachMapView, pmDots, pmPath, type PmView } from './map-view.js';
-import { pmLayout, powerMap, type PmEdge, type PmMap, type PmNode, type PmStatus } from './power-map.js';
+import { pmCable, pmLayout, powerMap, type PmBox, type PmEdge, type PmMap, type PmNode, type PmRegion, type PmStatus } from './power-map.js';
 
 const PM_STATUS: Record<PmStatus, string> = { on: 'On', warn: 'Degraded', bad: 'Alarm', off: 'Off', none: 'No data' };
 const PM_ICONS: Record<string, string> = {
@@ -41,8 +43,12 @@ export function makeFlowMap(menu: any, active: () => boolean, onStill: () => voi
   let devices: any[] = [], wiring: any[] = [], devicesAt = 0, devicesFrom = '';
   let map: PmMap = { nodes: [], edges: [] };
   let drawn = '', find: any = null, root: any = null, stage: any = null, banners: any = null, zoom: any = null, dots: any = null;
+  const inside = (r: PmRegion, b: PmBox) => b.x >= r.x && b.y >= r.y && b.x + b.w <= r.x + r.w && b.y + b.h <= r.y + r.h;
+  let solar = new Set<string>();
   let boxes: ReturnType<typeof pmLayout>['box'] = new Map();
-  let traced: string | null = null, sought = '', widest = 1;
+  let traced: string | null = null, sought = '', widest = 0;
+  /// Room each cable was given, so a rising load only moves the cards when it outgrows it.
+  const rooms = new Map<string, number>();
   /// Nodes and links already drawn in this view, which stay when they drop to zero.
   const seenNodes = new Map<string, any>(), seenLinks = new Map<string, any>();
   const parts = { node: new Map<string, any>(), edge: [] as any[] };
@@ -66,7 +72,30 @@ export function makeFlowMap(menu: any, active: () => boolean, onStill: () => voi
     return formatMeasure(Math.round(other.value * 100) / 100, other.units) + (now!.metric === 'energy_d' ? ' now' : ' today');
   };
   const pillOf = (e: PmEdge) => `Outlet ${e.outlet} · ${e.status === 'off' ? 'off' : reading(e.value)}`;
-  const cableWidth = (v: number | null) => v == null || v <= 0 ? 1.5 : 1.5 + 4.5 * Math.log10(1 + Math.min(1, v / widest) * 999) / 3;
+  const put = (g: any, name: string, value: string) => { if (g.getAttribute(name) !== value) g.setAttribute(name, value); };
+  const sizeCables = () => {
+    const most = Math.max(1e-9, ...map.edges.map(e => e.value ?? 0));
+    if (most > widest || most < widest / 2) widest = most;
+    const wide = map.edges.map(e => pmCable(e.value, widest)), keys = map.edges.map(e => [e.from, e.to, e.outlet].join('\n'));
+    const tight = wide.some((w, i) => w > (rooms.get(keys[i]) ?? 0));
+    if (tight) wide.forEach((w, i) => rooms.set(keys[i], Math.max(rooms.get(keys[i]) ?? 0, Math.min(34, Math.max(4, w * 1.6)))));
+    map.edges.forEach((e, i) => { e.room = rooms.get(keys[i]); });
+    return tight;
+  };
+  const tintOf = (n: PmNode | undefined): string => !n ? KIND_COLOR.load
+    : solar.has(n.id) ? SOURCE_COLOR.solar : sourceColor(n.kind, !fedBy(n.id).length) || KIND_COLOR[n.kind] || KIND_COLOR.load;
+  /// A cable takes the colour of what feeds it, or of the grid or battery it feeds.
+  const cableTint = (e: PmEdge) => {
+    const [from, to] = [e.from, e.to].map(id => map.nodes.find(n => n.id === id));
+    return tintOf(to?.kind === 'grid' || to?.kind === 'battery' ? to : from);
+  };
+  /// The cable stops short of the card and an arrowhead covers the rest.
+  const shape = (p: any) => {
+    const t = p.turns as number[][], [x, y] = t[t.length - 1], [a, b] = t[t.length - 2], leg = Math.hypot(x - a, y - b) || 1;
+    const ux = (x - a) / leg, uy = (y - b) / leg, long = p.flowing ? Math.min(leg * 0.7, 5 + p.width * 0.4) : 0, half = p.width / 2 + 3;
+    put(p.line, 'd', polyline([...t.slice(0, -1), [x - ux * long * 0.9, y - uy * long * 0.9]], 8 + p.width / 2));
+    put(p.head, 'd', p.flowing ? `M${[[x, y], [x - ux * long - uy * half, y - uy * long + ux * half], [x - ux * long + uy * half, y - uy * long - ux * half]].map(q => q.map(v => v.toFixed(1)).join(',')).join('L')}Z` : '');
+  };
 
   const trace = (ids: Set<string> | null) => {
     if (!stage) return;
@@ -109,7 +138,6 @@ export function makeFlowMap(menu: any, active: () => boolean, onStill: () => voi
     return rows;
   };
 
-  const put = (g: any, name: string, value: string) => { if (g.getAttribute(name) !== value) g.setAttribute(name, value); };
   const say = (g: any, text: string) => { if (g.textContent !== text) g.textContent = text; };
 
   /// Readings and states onto what is already drawn.
@@ -118,16 +146,19 @@ export function makeFlowMap(menu: any, active: () => boolean, onStill: () => voi
       const p = parts.node.get(n.id);
       if (!p) return;
       put(p.g, 'class', `pm-node is-${n.status}` + (p.g.classList.contains('on-path') ? ' on-path' : ''));
+      put(p.g, 'style', `--pm-tint:${tintOf(n)}`);
       say(p.sub, subOf(n));
       put(p.g, 'aria-label', `${n.label}, ${reading(n.value)}, ${n.note || PM_STATUS[n.status]}`);
     });
     map.edges.forEach((e, i) => {
       const p = parts.edge[i];
       if (!p) return;
-      p.width = cableWidth(e.value);
+      p.width = pmCable(e.value, widest);
       p.flowing = e.status !== 'off' && (e.value ?? 0) > 0;
       put(p.g, 'class', `pm-cable is-${e.status}` + (p.g.classList.contains('on-path') ? ' on-path' : ''));
       put(p.line, 'stroke-width', p.width.toFixed(1));
+      put(p.g, 'style', `--pm-tint:${cableTint(e)}`);
+      shape(p);
       if (!p.text) return;
       const text = pillOf(e), half = text.length * 3.35 + 9;
       say(p.text, text);
@@ -140,7 +171,9 @@ export function makeFlowMap(menu: any, active: () => boolean, onStill: () => voi
   const running = () => !!now?.animate && active() && !!root && !still();
 
   const legend = () => el('div', { class: 'pm-legend' },
-    el('span', { class: 'pm-legend-item' }, el('span', { class: 'pm-key-cable' }), 'Wider for more'),
+    el('span', { class: 'pm-legend-item' }, el('span', { class: 'pm-key-cable' }), 'Width to scale'),
+    ...([['Solar', SOURCE_COLOR.solar], ['Grid import', SOURCE_COLOR.grid], ['Grid export', SOURCE_COLOR.gridExport], ['Battery', SOURCE_COLOR.battery]])
+      .map(([name, colour]) => el('span', { class: 'pm-legend-item' }, el('span', { class: 'pm-key-tint', style: { background: colour } }), name)),
     ...(Object.keys(PM_STATUS) as PmStatus[]).map(s => el('span', { class: 'pm-legend-item' }, el('span', { class: `pm-key is-${s}` }), PM_STATUS[s])));
 
   /// The card nearest the middle of the pane, to hold still over a redraw.
@@ -163,15 +196,26 @@ export function makeFlowMap(menu: any, active: () => boolean, onStill: () => voi
     pane.innerHTML = '';
     const at = pmLayout(map, pane.clientWidth || 0, pane.clientHeight || 0);
     boxes = at.box;
+    solar = new Set(map.nodes.filter(n => at.regions.some(r => r.kind === 'solar' && inside(r, at.box.get(n.id)!))).map(n => n.id));
     const sheet = (cls: string) => svgEl('svg', { viewBox: `0 0 ${at.width} ${at.height}`, width: at.width, height: at.height, class: 'pm-svg ' + cls });
     const wires = sheet('pm-wires'), svg = sheet('pm-cards'), canvas = el('canvas', { class: 'pm-dots' });
+    at.regions.forEach(r => {
+      const g = svgEl('g', { class: 'pm-region', 'data-region': r.id, style: `--pm-tint:${r.kind === 'grid' ? 'var(--muted)' : KIND_COLOR[r.kind] || KIND_COLOR.load}` });
+      g.append(svgEl('rect', { x: r.x, y: r.y, width: r.w, height: r.h, rx: 12 }));
+      if (r.title) {
+        const title = svgEl('text', { class: 'pm-region-name', x: r.x + 14, y: r.y + 23 });
+        title.textContent = r.title;
+        g.append(title);
+      }
+      wires.appendChild(g);
+    });
     map.edges.forEach((e, i) => {
       const r = at.routes[i];
       const g = svgEl('g', { class: 'pm-cable', 'data-from': e.from, 'data-to': e.to });
-      const line = svgEl('path', { d: r.d, class: 'pm-line' });
-      g.append(line);
+      const line = svgEl('path', { class: 'pm-line' }), head = svgEl('path', { class: 'pm-head' });
+      g.append(line, head);
       wires.appendChild(g);
-      parts.edge.push({ g, line, x: r.x, path: pmPath(r.turns, 8), width: 0, flowing: false });
+      parts.edge.push({ g, line, head, turns: r.turns, x: r.x, path: pmPath(r.turns, 8 + (e.room ?? 0) / 2), width: 0, flowing: false });
     });
     map.edges.forEach((e, i) => {
       if (e.outlet == null) return;
@@ -184,7 +228,7 @@ export function makeFlowMap(menu: any, active: () => boolean, onStill: () => voi
       p.tag = g;
     });
     map.nodes.forEach(n => {
-      const b = at.box.get(n.id)!, cy = b.y + b.h / 2, tx = b.x + 54;
+      const b = at.box.get(n.id)!, cy = b.y + b.h / 2, tx = b.x + 54, top = b.y + (b.h - 34 - b.lines.length * 17) / 2;
       const g = svgEl('g', { class: 'pm-node', 'data-node': n.id, tabindex: 0, role: 'button' });
       g.append(
         svgEl('rect', { class: 'pm-card', x: b.x, y: b.y, width: b.w, height: b.h, rx: 9 }),
@@ -192,11 +236,11 @@ export function makeFlowMap(menu: any, active: () => boolean, onStill: () => voi
         svgEl('rect', { class: 'pm-ring', x: b.x + 17, y: cy - 15, width: 30, height: 30, rx: 8 }),
         svgEl('path', { class: 'pm-icon', d: PM_ICONS[n.kind] || PM_ICONS.outlet, transform: `translate(${b.x + 22.4} ${cy - 9.6}) scale(.8)` }));
       b.lines.forEach((t, i) => {
-        const text = svgEl('text', { class: 'pm-name', x: tx, y: b.y + 20 + i * 17 });
+        const text = svgEl('text', { class: 'pm-name', x: tx, y: top + 20 + i * 17 });
         text.textContent = t;
         g.appendChild(text);
       });
-      const sub = svgEl('text', { class: 'pm-sub', x: tx, y: b.y + 21 + b.lines.length * 17 });
+      const sub = svgEl('text', { class: 'pm-sub', x: tx, y: top + 21 + b.lines.length * 17 });
       g.appendChild(sub);
       const current = () => map.nodes.find(x => x.id === n.id) || n;
       const openMenu = (e: any) => { e.preventDefault?.(); e.stopPropagation?.(); hideNodeCard(); now!.onMenu(e, current()); };
@@ -260,9 +304,9 @@ export function makeFlowMap(menu: any, active: () => boolean, onStill: () => voi
     const d = now;
     if (!d || !root) return;
     map = powerMap(steady(d), d.live ? devices : [], wiring);
-    widest = Math.max(1e-9, ...map.edges.map(e => e.value ?? 0));
-    const shape = JSON.stringify([map.nodes.map(n => [n.id, n.label, n.kind]), map.edges.map(e => [e.from, e.to, e.outlet])]);
-    if (shape !== drawn) { redraw(); drawn = shape; }
+    const tight = sizeCables();
+    const layout = JSON.stringify([map.nodes.map(n => [n.id, n.label, n.kind]), map.edges.map(e => [e.from, e.to, e.outlet])]);
+    if (layout !== drawn || tight) { redraw(); drawn = layout; }
     paint();
     refocus();
   };
@@ -289,7 +333,7 @@ export function makeFlowMap(menu: any, active: () => boolean, onStill: () => voi
       if (d.key !== key) {
         if (key.split('\n')[0] !== d.key.split('\n')[0]) traced = null;
         key = d.key;
-        seenNodes.clear(); seenLinks.clear();
+        seenNodes.clear(); seenLinks.clear(); rooms.clear(); widest = 0;
       }
       now = d;
       banners.innerHTML = '';
