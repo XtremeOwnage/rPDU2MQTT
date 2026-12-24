@@ -54,6 +54,10 @@ public sealed record FlowNode(
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool Partial { get; init; }
 
+    /// <summary>How the nodes feeding this one are wired: <c>series</c>, <c>parallel</c>, or null.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? InputWiring { get; init; }
+
     /// <summary>In the current view, the node's L1 and L2 amps. Null outside it.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public double?[]? Legs { get; init; }

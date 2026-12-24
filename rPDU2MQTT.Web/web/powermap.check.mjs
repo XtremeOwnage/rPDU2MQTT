@@ -161,6 +161,23 @@ map.edges.forEach((e, i) => at.routes[i].turns.slice(1).forEach((q, k) => {
   });
 }));
 }
+// Inputs in series are a chain whose load adds up, and strings in parallel share a region.
+{
+  const n = [{ id: 'mppt', label: 'MPPT', kind: 'node', value: 90, inputWiring: 'parallel' }, { id: 'pv', label: 'Solar', kind: 'solar', value: 90 }], l = [{ source: 'mppt', target: 'pv', value: 90, known: true }], order = [];
+  for (const s of ['x', 'y']) {
+    n.push({ id: s, label: s, kind: 'solar', value: 45, inputWiring: 'series' }); l.push({ source: s, target: 'mppt', value: 45, known: true });
+    for (const i of [3, 1, 2]) { n.push({ id: s + i, label: s + i, kind: 'solar', value: i === 2 ? null : 20 }); l.push({ source: s + i, target: s, value: i === 2 ? 0 : 20, known: i !== 2 }); order.push({ source: s + i, target: s }); }
+  }
+  const chain = (m) => m.edges.filter(e => e.series && e.from.startsWith('x')).map(e => `${e.from}>${e.to}:${e.value}`).sort().join(' ');
+  const pv = sandbox.powerMap({ nodes: n, links: l }, [], order);
+  if (chain(pv) !== 'x1>x2:40 x2>x:40 x3>x1:20') fail(`the panels are not chained in link order: ${chain(pv)}`);
+  if (chain(sandbox.powerMap({ nodes: n, links: l }, [], order, 'current')) !== 'x1>x2:20 x2>x:20 x3>x1:20') fail('panels in series do not share one current');
+  for (const pane of [[], [900, 900], [400, 900]]) {
+    const at = sandbox.pmLayout(pv, ...pane), titles = at.regions.map(r => r.title).sort().join(', ');
+    if (titles !== '2 in parallel, 3 in series, 3 in series, Solar') fail(`the wiring is not shown: ${titles}`);
+    if (at.box.size !== n.length || at.routes.some(r => !r || r.turns.length < 2)) fail('a string is not drawn');
+  }
+}
 const wide = sandbox.pmLayout(map), fitted = sandbox.pmLayout(map, 900, 900);
 if (!(fitted.width < wide.width)) fail('a crowded node does not stack its loads');
 

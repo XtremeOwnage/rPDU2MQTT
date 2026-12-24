@@ -73,6 +73,28 @@ Otherwise the node shows **no data**, publishes nothing, and the API returns `nu
 
 A live source always wins over the mode.
 
+## Series and parallel
+
+**Inputs wired in** in the [node editor](nodes.md#node-editor) sets how the nodes feeding a node combine.
+
+| Metric | Series | Parallel |
+| --- | --- | --- |
+| Voltage | Sum | Highest input |
+| Current | Highest input | Sum |
+| Power, energy, cost | Sum | Sum |
+
+- It applies to metrics the node has no reading of its own for.
+- Every input must feed only this node. When some are not reporting, the rest are used and the node is marked partly reporting.
+- Example, two PV strings on one MPPT: the panels of each string in series, the strings into the MPPT in parallel.
+- Strings made on the Solar Array page, and nodes tagged `pv-string`, are in series.
+
+```yaml
+EnergyFlow:
+  Nodes:
+    - { Id: pv_b1, Label: B1, Kind: solar, InputWiring: series }
+    - { Id: mppt_2, Label: MPPT_2, InputWiring: parallel }
+```
+
 ## Related
 
 - [Totals and counters](totals.md): daily vs lifetime energy, where totals are stored.

@@ -1274,6 +1274,13 @@ const MODBUS_REGISTER_TYPES = ['holding', 'input'];
 const MODBUS_DATATYPES = ['uint16', 'int16', 'uint32', 'int32', 'float32'];
 const MODBUS_WORDORDERS = ['big', 'little'];
 
+// Mirrors [AllowedValues] on EnergyFlowNode.InputWiring.
+const INPUT_WIRINGS                     = [
+  ['', 'Not set'],
+  ['series', 'Series (volts add, amps shared)'],
+  ['parallel', 'Parallel (amps add, volts shared)'],
+];
+
 // How an unmeasured node is valued — mirrors [AllowedValues] on EnergyFlowNode.Mode.
 const NODE_MODES                             = [
   ['none', 'None (nothing inferred)', 'Never inferred — contributes nothing unless it has a real value or children, so an unmeasured node simply drops out instead of showing a fabricated figure. The default for a new node.'],
@@ -5725,8 +5732,8 @@ const pmWorst = (all            )           => {
 };
 
 /// The cards and cables for a flow graph and the outlet conditions that go with it.
-/// `wiring` has the links the graph leaves out at zero.
-function powerMap(graph     , devices       , wiring        = [])        {
+/// `wiring` has the links the graph leaves out at zero, in the order they are configured.
+function powerMap(graph     , devices       , wiring        = [], metric = 'realpower')        {
   const outlets = new Map             (), pdus = new Map             ();
   (devices || []).forEach((d     ) => {
     pdus.set(d.node, d);
@@ -5792,6 +5799,26 @@ function powerMap(graph     , devices       , wiring        = [])        {
       from, to, value: via ? via.value ?? null : l.known === false ? null : l.value,
       outlet: via ? o?.number ?? (Number(/:(\d+)$/.exec(via.id)?.[1] ?? NaN) + 1 || undefined) : undefined,
       outletId: via?.id, status: via ? statusOf(via).status : l.known === false ? 'none' : 'on',
+    });
+  });
+
+  const order = new Map(wiring.map((l     , i        ) => [pair(l), i]                    ));
+  cards.forEach(string => {
+    if (string.node?.inputWiring !== 'series') return;
+    const panels = edges.filter(e => e.to === string.id && !edges.some(x => x.to === e.from) && edges.filter(x => x.from === e.from).length === 1);
+    if (panels.length < 2) return;
+    const rank = (e        ) => order.get(e.from + '\n' + e.to) ?? Infinity, name = (e        ) => cards.get(e.from) .label;
+    panels.sort((a, b) => (rank(a) === rank(b) ? 0 : rank(a) - rank(b)) || name(a).localeCompare(name(b), undefined, { numeric: true }));
+    string.series = panels.map(e => e.from);
+    // Inputs in series share one current; their watts add up along the string.
+    const amps = /^current/.test(metric), seen           = [];
+    const known = panels.map(e => e.value).filter((v)              => v != null);
+    panels.forEach((e, i) => {
+      if (e.value != null) seen.push(e.value);
+      e.value = amps ? (known.length ? Math.max(...known) : null) : seen.length ? pmSum(seen) : null;
+      e.status = known.length ? 'on' : 'none';
+      e.series = true;
+      e.to = panels[i + 1]?.from ?? string.id;
     });
   });
 
@@ -5879,7 +5906,22 @@ function pmGroups(map       , within               )                            
     const ids              = new Set(nodes.filter(n => n.kind === 'solar').map(n => n.id));
     if (ids.size) grow(ids, n => !PM_WIRING.includes(n.kind) && kids.get(n.id) .length > 0 && (all(kids.get(n.id) , ids) || all(feeders.get(n.id) , ids)));
     if (ids.size > 1) found.push({ id: 'region:solar', title: 'Solar', kind: 'solar', ids });
-  } else nodes.filter(n => n.id !== within).forEach(n => {
+  }
+  /// A node and all that feeds only it.
+  const supply = (id        ) => {
+    const ids = new Set([id]);
+    return grow(ids, f => !PM_SOURCES.includes(f.kind) && kids.get(f.id) .length > 0 && kids.get(f.id) .every(k => ids.has(k)));
+  };
+  const parallel = nodes.filter(n => n.id !== within && n.node?.inputWiring === 'parallel' && feeders.get(n.id) .length > 1);
+  parallel.forEach(n => {
+    const ids = supply(n.id);
+    found.push({ id: 'region:' + n.id, title: `${feeders.get(n.id) .length} in parallel`, kind: [...ids].some(id => byId.get(id) .kind === 'solar') ? 'solar' : n.kind, ids });
+  });
+  // A node on one string is kept level with those on several.
+  if (parallel.length) nodes.filter(n => feeders.get(n.id) .length === 1 && byId.get(feeders.get(n.id) [0]) .series)
+    .forEach(n => found.push({ id: 'supply:' + n.id, title: '', kind: n.kind, ids: supply(n.id), bare: true }));
+  nodes.filter(n => n.series).forEach(n => found.push({ id: 'region:' + n.id, title: `${n.series .length} in series`, kind: n.kind, ids: new Set([n.id, ...n.series ]) }));
+  if (within != null) nodes.filter(n => n.id !== within).forEach(n => {
     const own = feeders.get(n.id) .filter(f => !pmIsPort(byId.get(f) ) && !feeders.get(f) .length && kids.get(f) .length === 1);
     if (own.length > 2) found.push({ id: 'region:' + n.id, title: '', kind: n.kind, ids: new Set([n.id, ...own]) });
   });
@@ -5909,6 +5951,10 @@ function pmGroups(map       , within               )                            
     };
     return [...next.keys()].some(visit);
   };
+  // The panels alone, once their string has a border or stands on its own.
+  nodes.filter(n => n.series && byId.has(n.series[0])).forEach(n => {
+    if (!found.some(g => g.ids.has(n.id) && !(within != null && g.ids.size === nodes.length))) found.push({ id: 'chain:' + n.id, title: '', kind: n.kind, ids: new Set(n.series), chain: n.series });
+  });
   const groups            = [], taken = new Set        ();
   found.forEach(g => {
     if (within != null && g.ids.size === nodes.length) return;
@@ -5939,6 +5985,24 @@ function pmJoin(...legs              )             {
   return out;
 }
 
+/// Panels in series: along a row, then back along the next, and out at the bottom.
+function pmChain(panels          , edges          , rows        )         {
+  const sizes = panels.map(n => pmCardSize(n, [])), w = Math.max(...sizes.map(s => s.w)), h = Math.max(...sizes.map(s => s.h));
+  const cols = Math.ceil(panels.length / rows), dx = w + 32, dy = h + 24 + Math.max(...edges.map(pmRoom)) / 2;
+  const box = new Map               (), routes = new Map                 ();
+  panels.forEach((n, i) => {
+    const row = Math.floor(i / cols), at = i % cols;
+    box.set(n.id, { x: (row % 2 ? cols - 1 - at : at) * dx, y: row * dy, w, h, lines: sizes[i].lines });
+  });
+  const width = (cols - 1) * dx + w, height = (Math.ceil(panels.length / cols) - 1) * dy + h;
+  edges.forEach(e => {
+    const a = box.get(e.from) , b = box.get(e.to), x = a.x + w / 2, y = a.y + h / 2;
+    const turns = !b ? [[x, a.y + h], [x, height]] : a.y !== b.y ? [[x, a.y + h], [x, b.y]] : b.x > a.x ? [[a.x + w, y], [b.x, y]] : [[a.x, y], [b.x + w, y]];
+    routes.set(e, { turns, x, y, row: 0 });
+  });
+  return { width, height, box, routes, regions: [] };
+}
+
 /// The regions of a map laid out on their own, then placed as one card each.
 function pmLevel(map       , rows        , within               , inside = false, head = 0)         {
   const { groups, sides } = pmGroups(map, within);
@@ -5962,7 +6026,7 @@ function pmLevel(map       , rows        , within               , inside = false
       nodes.push(port); mine.push(leg);
       (b ? ins : outs).set(e, leg);
     });
-    return [g, { plan: pmLevel({ nodes, edges: mine }, rows, g.root ?? g.id, true, g.title ? PM_HEAD : 0), ins, outs }]         ;
+    return [g, { plan: g.chain ? pmChain(g.chain.map(id => byId.get(id) ), mine, rows) : pmLevel({ nodes, edges: mine }, rows, g.root ?? g.id, true, g.title ? PM_HEAD : 0), ins, outs }]         ;
   }));
 
   const outer        = {
@@ -6017,7 +6081,7 @@ function pmLevel(map       , rows        , within               , inside = false
   inner.forEach(({ plan: p }, g) => {
     const b = plan.box.get(g.id) ;
     at.set(g, b);
-    regions.push({ id: g.id, title: g.title, kind: g.kind, x: b.x, y: b.y, w: b.w, h: b.h });
+    if (!g.chain && !g.bare) regions.push({ id: g.id, title: g.title, kind: g.kind, x: b.x, y: b.y, w: b.w, h: b.h });
     p.regions.forEach(r => regions.push({ ...r, x: r.x + b.x, y: r.y + b.y }));
     p.box.forEach((c, id) => { if (byId.has(id) && g.ids.has(id)) box.set(id, { ...c, x: c.x + b.x, y: c.y + b.y }); });
   });
@@ -6695,7 +6759,11 @@ function makeFlowMap(menu     , active               , onStill            ) {
     rows.push(el('div', { class: 'nh-value' + (n.value == null ? ' nh-unknown' : ''), text: reading(n.value) }));
     if (n.note) rows.push(el('div', { class: 'nh-warn', text: n.note }));
     if (n.ids.length === 1) rows.push(...readings);
-    const feeds = feedsOf(n.id);
+    if (n.series) {
+      rows.push(el('div', { class: 'nh-head', text: `${n.series.length} in series` }), ...n.series.map(id => row(nameOf(id), reading(map.nodes.find(x => x.id === id)?.value ?? null))));
+      return rows;
+    }
+    const feeds = feedsOf(n.id).filter(e => !e.series);
     if (feeds.length) rows.push(el('div', { class: 'nh-head', text: 'Fed by' }),
       ...feeds.map(e => row(nameOf(e.from) + (e.outlet != null ? ` · outlet ${e.outlet}` : ''), e.status === 'off' ? 'off' : reading(e.value))));
     return rows;
@@ -6866,7 +6934,7 @@ function makeFlowMap(menu     , active               , onStill            ) {
   const render = () => {
     const d = now;
     if (!d || !root) return;
-    map = powerMap(steady(d), d.live ? devices : [], wiring);
+    map = powerMap(steady(d), d.live ? devices : [], wiring, d.metric);
     const tight = sizeCables();
     const layout = JSON.stringify([map.nodes.map(n => [n.id, n.label, n.kind]), map.edges.map(e => [e.from, e.to, e.outlet])]);
     if (layout !== drawn || tight) { redraw(); drawn = layout; }
@@ -8833,6 +8901,14 @@ function renderNodeEditor(node     , links       , cand                  , reren
     rerender();  // toggle the Fixed value field
   };
   grid.appendChild(field('Mode', modeSel, 'Value with no measurement.'));
+
+  if (node.Mode !== 'untracked' && links.some(l => l.To === node.Id)) {
+    const wiringSel = el('select', { 'aria-label': 'Inputs wired in' })                     ;
+    INPUT_WIRINGS.forEach(([v, label]) => wiringSel.appendChild(el('option', { value: v, text: label })));
+    wiringSel.value = node.InputWiring || ((node.Tags || []).includes('pv-string') ? 'series' : '');
+    wiringSel.onchange = () => { node.InputWiring = wiringSel.value || undefined; };
+    grid.appendChild(field('Inputs wired in', wiringSel, 'How the nodes feeding this one combine.'));
+  }
 
   // The fixed value only makes sense for a static leaf
   if ((node.Mode || 'auto') === 'static') {

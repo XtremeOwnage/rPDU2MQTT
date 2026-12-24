@@ -132,7 +132,11 @@ export function makeFlowMap(menu: any, active: () => boolean, onStill: () => voi
     rows.push(el('div', { class: 'nh-value' + (n.value == null ? ' nh-unknown' : ''), text: reading(n.value) }));
     if (n.note) rows.push(el('div', { class: 'nh-warn', text: n.note }));
     if (n.ids.length === 1) rows.push(...readings);
-    const feeds = feedsOf(n.id);
+    if (n.series) {
+      rows.push(el('div', { class: 'nh-head', text: `${n.series.length} in series` }), ...n.series.map(id => row(nameOf(id), reading(map.nodes.find(x => x.id === id)?.value ?? null))));
+      return rows;
+    }
+    const feeds = feedsOf(n.id).filter(e => !e.series);
     if (feeds.length) rows.push(el('div', { class: 'nh-head', text: 'Fed by' }),
       ...feeds.map(e => row(nameOf(e.from) + (e.outlet != null ? ` · outlet ${e.outlet}` : ''), e.status === 'off' ? 'off' : reading(e.value))));
     return rows;
@@ -303,7 +307,7 @@ export function makeFlowMap(menu: any, active: () => boolean, onStill: () => voi
   const render = () => {
     const d = now;
     if (!d || !root) return;
-    map = powerMap(steady(d), d.live ? devices : [], wiring);
+    map = powerMap(steady(d), d.live ? devices : [], wiring, d.metric);
     const tight = sizeCables();
     const layout = JSON.stringify([map.nodes.map(n => [n.id, n.label, n.kind]), map.edges.map(e => [e.from, e.to, e.outlet])]);
     if (layout !== drawn || tight) { redraw(); drawn = layout; }

@@ -359,6 +359,10 @@ public class EnergyFlowNode : IExtensible
     [AllowedValues("auto", "static", "residual", "untracked", "none")]
     public string Mode { get; set; } = "auto";
 
+    [Description("How the nodes feeding this one are wired: 'series' (volts add, amps are shared) or 'parallel' (amps add, volts are shared). Watts and energy add either way. Used for the metrics this node has no reading of its own for.")]
+    [AllowedValues("series", "parallel")]
+    public string? InputWiring { get; set; }
+
     /// <summary>
     /// Live value bindings for this node (#205), one per metric — the seam <see cref="Value"/> always
     /// described. Each binds a metric (realpower, energy, …) to an external source; a fresh reading

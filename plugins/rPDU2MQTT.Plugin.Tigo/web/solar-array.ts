@@ -655,7 +655,7 @@ export default function mount(sec: any, host: any) {
       if (!name) return;
       let id = 'pv_' + saSlug(name);
       for (let n = 2; saNode(id); n++) id = `pv_${saSlug(name)}_${n}`;
-      saNodes().push({ Id: id, Label: name, Kind: 'solar', Tags: [STRING_TAG] });
+      saNodes().push({ Id: id, Label: name, Kind: 'solar', Tags: [STRING_TAG], InputWiring: 'series' });
       editing = true;
       changed();
     };

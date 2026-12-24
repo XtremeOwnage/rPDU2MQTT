@@ -87,6 +87,13 @@ export const MODBUS_REGISTER_TYPES = ['holding', 'input'];
 export const MODBUS_DATATYPES = ['uint16', 'int16', 'uint32', 'int32', 'float32'];
 export const MODBUS_WORDORDERS = ['big', 'little'];
 
+// Mirrors [AllowedValues] on EnergyFlowNode.InputWiring.
+export const INPUT_WIRINGS: [string, string][] = [
+  ['', 'Not set'],
+  ['series', 'Series (volts add, amps shared)'],
+  ['parallel', 'Parallel (amps add, volts shared)'],
+];
+
 // How an unmeasured node is valued — mirrors [AllowedValues] on EnergyFlowNode.Mode.
 export const NODE_MODES: [string, string, string][] = [
   ['none', 'None (nothing inferred)', 'Never inferred — contributes nothing unless it has a real value or children, so an unmeasured node simply drops out instead of showing a fabricated figure. The default for a new node.'],

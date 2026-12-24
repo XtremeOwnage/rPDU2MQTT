@@ -65,6 +65,7 @@ Mouse:
 
 - Cable width is proportional to the load. The largest load on the map has the widest cable. Arrows point the way the energy goes.
 - Solar, grid, battery, each panel and each PDU with its loads are bordered regions. Grid and battery stand beside the node they connect to.
+- Inputs wired in [series](index.md#series-and-parallel) are drawn as a chain in link order, the cable growing with each one's load. Inputs in parallel share a bordered region.
 - Colors follow the node type: solar yellow, grid import red, grid export green, battery blue.
 
 | Status | Meaning |

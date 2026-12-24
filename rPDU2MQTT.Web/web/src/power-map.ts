@@ -13,10 +13,14 @@ export type PmNode = {
   description?: string;
   /// The first flow node behind it.
   node?: any;
+  /// The inputs in series, in wiring order.
+  series?: string[];
   /// Least height of the card, for the cables on its sides.
   least?: number;
 };
 export type PmEdge = { from: string; to: string; value: number | null; outlet?: number; outletId?: string; status: PmStatus;
+  /// From one input to the next of those in series.
+  series?: boolean;
   /// Room kept for the cable, in drawing units.
   room?: number };
 export type PmMap = { nodes: PmNode[]; edges: PmEdge[] };
@@ -34,8 +38,8 @@ const pmWorst = (all: PmStatus[]): PmStatus => {
 };
 
 /// The cards and cables for a flow graph and the outlet conditions that go with it.
-/// `wiring` has the links the graph leaves out at zero.
-export function powerMap(graph: any, devices: any[], wiring: any[] = []): PmMap {
+/// `wiring` has the links the graph leaves out at zero, in the order they are configured.
+export function powerMap(graph: any, devices: any[], wiring: any[] = [], metric = 'realpower'): PmMap {
   const outlets = new Map<string, any>(), pdus = new Map<string, any>();
   (devices || []).forEach((d: any) => {
     pdus.set(d.node, d);
@@ -104,6 +108,26 @@ export function powerMap(graph: any, devices: any[], wiring: any[] = []): PmMap 
     });
   });
 
+  const order = new Map(wiring.map((l: any, i: number) => [pair(l), i] as [string, number]));
+  cards.forEach(string => {
+    if (string.node?.inputWiring !== 'series') return;
+    const panels = edges.filter(e => e.to === string.id && !edges.some(x => x.to === e.from) && edges.filter(x => x.from === e.from).length === 1);
+    if (panels.length < 2) return;
+    const rank = (e: PmEdge) => order.get(e.from + '\n' + e.to) ?? Infinity, name = (e: PmEdge) => cards.get(e.from)!.label;
+    panels.sort((a, b) => (rank(a) === rank(b) ? 0 : rank(a) - rank(b)) || name(a).localeCompare(name(b), undefined, { numeric: true }));
+    string.series = panels.map(e => e.from);
+    // Inputs in series share one current; their watts add up along the string.
+    const amps = /^current/.test(metric), seen: number[] = [];
+    const known = panels.map(e => e.value).filter((v): v is number => v != null);
+    panels.forEach((e, i) => {
+      if (e.value != null) seen.push(e.value);
+      e.value = amps ? (known.length ? Math.max(...known) : null) : seen.length ? pmSum(seen) : null;
+      e.status = known.length ? 'on' : 'none';
+      e.series = true;
+      e.to = panels[i + 1]?.from ?? string.id;
+    });
+  });
+
   return { nodes: [...cards.values()], edges };
 }
 
@@ -163,7 +187,7 @@ const pmIsPort = (n: PmNode) => n.kind === PM_IN || n.kind === PM_OUT;
 /// `w` by `h` with a card or region of `cw` by `ch` in it, `c` right of the middle and `inset` down; `pin` and `pout` are where each cable meets it.
 type PmUnit = { w: number; h: number; c: number; cw: number; ch: number; inset: number; pin?: Map<number, number>; pout?: Map<number, number> };
 type PmPlan = { width: number; height: number; box: Map<string, PmBox>; routes: Map<PmEdge, PmRoute>; regions: PmRegion[] };
-type PmGroup = { id: string; title: string; kind: string; ids: Set<string>; root?: string };
+type PmGroup = { id: string; title: string; kind: string; ids: Set<string>; root?: string; chain?: string[]; bare?: boolean };
 type PmSide = { of: string; kind: string; ids: string[] };
 
 function pmCardSize(n: PmNode, edges: PmEdge[], least = n.least || 0) {
@@ -192,7 +216,22 @@ export function pmGroups(map: PmMap, within: string | null): { groups: PmGroup[]
     const ids: Set<string> = new Set(nodes.filter(n => n.kind === 'solar').map(n => n.id));
     if (ids.size) grow(ids, n => !PM_WIRING.includes(n.kind) && kids.get(n.id)!.length > 0 && (all(kids.get(n.id)!, ids) || all(feeders.get(n.id)!, ids)));
     if (ids.size > 1) found.push({ id: 'region:solar', title: 'Solar', kind: 'solar', ids });
-  } else nodes.filter(n => n.id !== within).forEach(n => {
+  }
+  /// A node and all that feeds only it.
+  const supply = (id: string) => {
+    const ids = new Set([id]);
+    return grow(ids, f => !PM_SOURCES.includes(f.kind) && kids.get(f.id)!.length > 0 && kids.get(f.id)!.every(k => ids.has(k)));
+  };
+  const parallel = nodes.filter(n => n.id !== within && n.node?.inputWiring === 'parallel' && feeders.get(n.id)!.length > 1);
+  parallel.forEach(n => {
+    const ids = supply(n.id);
+    found.push({ id: 'region:' + n.id, title: `${feeders.get(n.id)!.length} in parallel`, kind: [...ids].some(id => byId.get(id)!.kind === 'solar') ? 'solar' : n.kind, ids });
+  });
+  // A node on one string is kept level with those on several.
+  if (parallel.length) nodes.filter(n => feeders.get(n.id)!.length === 1 && byId.get(feeders.get(n.id)![0])!.series)
+    .forEach(n => found.push({ id: 'supply:' + n.id, title: '', kind: n.kind, ids: supply(n.id), bare: true }));
+  nodes.filter(n => n.series).forEach(n => found.push({ id: 'region:' + n.id, title: `${n.series!.length} in series`, kind: n.kind, ids: new Set([n.id, ...n.series!]) }));
+  if (within != null) nodes.filter(n => n.id !== within).forEach(n => {
     const own = feeders.get(n.id)!.filter(f => !pmIsPort(byId.get(f)!) && !feeders.get(f)!.length && kids.get(f)!.length === 1);
     if (own.length > 2) found.push({ id: 'region:' + n.id, title: '', kind: n.kind, ids: new Set([n.id, ...own]) });
   });
@@ -222,6 +261,10 @@ export function pmGroups(map: PmMap, within: string | null): { groups: PmGroup[]
     };
     return [...next.keys()].some(visit);
   };
+  // The panels alone, once their string has a border or stands on its own.
+  nodes.filter(n => n.series && byId.has(n.series[0])).forEach(n => {
+    if (!found.some(g => g.ids.has(n.id) && !(within != null && g.ids.size === nodes.length))) found.push({ id: 'chain:' + n.id, title: '', kind: n.kind, ids: new Set(n.series), chain: n.series });
+  });
   const groups: PmGroup[] = [], taken = new Set<string>();
   found.forEach(g => {
     if (within != null && g.ids.size === nodes.length) return;
@@ -252,6 +295,24 @@ function pmJoin(...legs: number[][][]): number[][] {
   return out;
 }
 
+/// Panels in series: along a row, then back along the next, and out at the bottom.
+function pmChain(panels: PmNode[], edges: PmEdge[], rows: number): PmPlan {
+  const sizes = panels.map(n => pmCardSize(n, [])), w = Math.max(...sizes.map(s => s.w)), h = Math.max(...sizes.map(s => s.h));
+  const cols = Math.ceil(panels.length / rows), dx = w + 32, dy = h + 24 + Math.max(...edges.map(pmRoom)) / 2;
+  const box = new Map<string, PmBox>(), routes = new Map<PmEdge, PmRoute>();
+  panels.forEach((n, i) => {
+    const row = Math.floor(i / cols), at = i % cols;
+    box.set(n.id, { x: (row % 2 ? cols - 1 - at : at) * dx, y: row * dy, w, h, lines: sizes[i].lines });
+  });
+  const width = (cols - 1) * dx + w, height = (Math.ceil(panels.length / cols) - 1) * dy + h;
+  edges.forEach(e => {
+    const a = box.get(e.from)!, b = box.get(e.to), x = a.x + w / 2, y = a.y + h / 2;
+    const turns = !b ? [[x, a.y + h], [x, height]] : a.y !== b.y ? [[x, a.y + h], [x, b.y]] : b.x > a.x ? [[a.x + w, y], [b.x, y]] : [[a.x, y], [b.x + w, y]];
+    routes.set(e, { turns, x, y, row: 0 });
+  });
+  return { width, height, box, routes, regions: [] };
+}
+
 /// The regions of a map laid out on their own, then placed as one card each.
 function pmLevel(map: PmMap, rows: number, within: string | null, inside = false, head = 0): PmPlan {
   const { groups, sides } = pmGroups(map, within);
@@ -275,7 +336,7 @@ function pmLevel(map: PmMap, rows: number, within: string | null, inside = false
       nodes.push(port); mine.push(leg);
       (b ? ins : outs).set(e, leg);
     });
-    return [g, { plan: pmLevel({ nodes, edges: mine }, rows, g.root ?? g.id, true, g.title ? PM_HEAD : 0), ins, outs }] as const;
+    return [g, { plan: g.chain ? pmChain(g.chain.map(id => byId.get(id)!), mine, rows) : pmLevel({ nodes, edges: mine }, rows, g.root ?? g.id, true, g.title ? PM_HEAD : 0), ins, outs }] as const;
   }));
 
   const outer: PmMap = {
@@ -330,7 +391,7 @@ function pmLevel(map: PmMap, rows: number, within: string | null, inside = false
   inner.forEach(({ plan: p }, g) => {
     const b = plan.box.get(g.id)!;
     at.set(g, b);
-    regions.push({ id: g.id, title: g.title, kind: g.kind, x: b.x, y: b.y, w: b.w, h: b.h });
+    if (!g.chain && !g.bare) regions.push({ id: g.id, title: g.title, kind: g.kind, x: b.x, y: b.y, w: b.w, h: b.h });
     p.regions.forEach(r => regions.push({ ...r, x: r.x + b.x, y: r.y + b.y }));
     p.box.forEach((c, id) => { if (byId.has(id) && g.ids.has(id)) box.set(id, { ...c, x: c.x + b.x, y: c.y + b.y }); });
   });
