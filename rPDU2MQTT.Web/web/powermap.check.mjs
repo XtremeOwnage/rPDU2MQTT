@@ -184,6 +184,27 @@ map.edges.forEach((e, i) => at.routes[i].turns.slice(1).forEach((q, k) => {
     if (Math.abs(out[1] - x.y - x.h) > 1) fail('the cable of a string does not leave from its frame');
   }
 }
+// Cables do not cross or lie on each other where a clear way exists.
+{
+  const legs = (r) => r.turns.slice(1).map((p, k) => [Math.min(p[0], r.turns[k][0]), Math.min(p[1], r.turns[k][1]), Math.max(p[0], r.turns[k][0]), Math.max(p[1], r.turns[k][1])]);
+  const n = [], l = [], add = (id, kind, value, more) => n.push({ id, label: id, kind, value, ...more }), join = (source, target, value) => l.push({ source, target, value, known: true });
+  add('Solar', 'solar', 12600); add('inv', 'inverter', 12600); join('Solar', 'inv', 12600);
+  for (const [id, value] of [['MPPT_1', 2790], ['MPPT_2', 7010], ['MPPT_3', 2760]]) { add(id, 'node', value); join(id, 'Solar', value); }
+  for (const [id, to, watts] of [['B1', 'MPPT_2', 348], ['B2', 'MPPT_2', 350], ['C1', 'MPPT_3', 309]]) {
+    add(id, 'solar', watts * 12, { inputWiring: 'series' }); join(id, to, watts * 12);
+    for (let i = 1; i <= 12; i++) { add(`${id}-${i}`, 'solar', watts); join(`${id}-${i}`, id, watts); }
+  }
+  const pv = sandbox.powerMap({ nodes: n, links: l }, []);
+  pv.edges.forEach(e => { e.room = Math.max(4, e.value / 500); });
+  for (const pane of [[], [1500, 800], [900, 900], [400, 900]]) {
+    const at = sandbox.pmLayout(pv, ...pane);
+    at.routes.forEach((a, i) => at.routes.slice(i + 1).forEach((b, k) => {
+      const [p, q] = [pv.edges[i], pv.edges[i + 1 + k]];
+      if (legs(a).some(s => legs(b).some(t => s[0] < t[2] + 1 && t[0] < s[2] + 1 && s[1] < t[3] + 1 && t[1] < s[3] + 1)))
+        fail(`the cable of ${p.from} meets the cable of ${q.from} at ${pane.join(' by ')}`);
+    }));
+  }
+}
 // Series and parallel are offered on the DC side only.
 {
   const kinds = { pv: 'solar', mppt: 'node', inv: 'inverter', grid: 'grid', bat: 'battery', panel: 'panel', load: 'node' };

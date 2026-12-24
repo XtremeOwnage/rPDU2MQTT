@@ -159,8 +159,9 @@ export function makeFlowMap(menu: any, active: () => boolean, onStill: () => voi
     map.edges.forEach((e, i) => {
       const p = parts.edge[i];
       if (!p) return;
-      p.width = pmCable(e.value, widest);
-      p.flowing = e.status !== 'off' && (e.value ?? 0) > 0;
+      // The frame says what is in series, so its links only show the order.
+      p.width = e.series ? 3 : pmCable(e.value, widest);
+      p.flowing = !e.series && e.status !== 'off' && (e.value ?? 0) > 0;
       put(p.g, 'class', `pm-cable is-${e.status}` + (p.g.classList.contains('on-path') ? ' on-path' : ''));
       put(p.line, 'stroke-width', p.width.toFixed(1));
       put(p.g, 'style', `--pm-tint:${cableTint(e)}`);

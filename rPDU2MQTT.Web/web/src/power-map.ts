@@ -162,7 +162,7 @@ function pmSpread(want: number[], gap: number[], weight: number[]): number[] {
   return at;
 }
 
-const PM_GAP = 28, PM_PILL_W = 128, PM_PILL_H = 22, PM_ROWS = 5, PM_HEAD = 24, PM_PAD = 14, PM_SIDE = 64, PM_FRAME = 58;
+const PM_GAP = 28, PM_PILL_W = 128, PM_PILL_H = 22, PM_ROWS = 5, PM_HEAD = 24, PM_PAD = 14, PM_SIDE = 64, PM_FRAME = 58, PM_LINK = 12;
 const PM_CABLE_MIN = 1.5, PM_CABLE_MAX = 34;
 
 /// Cable width in proportion to the load; the largest load is `widest`.
@@ -187,8 +187,8 @@ function pmParts(map: PmMap): PmMap[] {
 
 const PM_IN = 'port-in', PM_OUT = 'port-out';
 const pmIsPort = (n: PmNode) => n.kind === PM_IN || n.kind === PM_OUT;
-/// `w` by `h` with a card or region of `cw` by `ch` in it, `c` right of the middle and `inset` down; `pin` and `pout` are where each cable meets it.
-type PmUnit = { w: number; h: number; c: number; cw: number; ch: number; inset: number; pin?: Map<number, number>; pout?: Map<number, number> };
+/// `w` by `h` with a card or region of `cw` by `ch` in it, `c` right of the middle and `inset` down; `pin` and `pout` are where each cable meets it, `slides` when its cable may leave anywhere along the bottom.
+type PmUnit = { w: number; h: number; c: number; cw: number; ch: number; inset: number; slides?: boolean; pin?: Map<number, number>; pout?: Map<number, number> };
 type PmPlan = { width: number; height: number; box: Map<string, PmBox>; routes: Map<PmEdge, PmRoute>; regions: PmRegion[] };
 type PmGroup = { id: string; title: string; kind: string; ids: Set<string>; root?: string; string?: PmNode; bare?: boolean };
 /// Grid import or battery on the left of a node, grid export on its right. `loads` are the nodes only one of them feeds.
@@ -304,7 +304,7 @@ function pmJoin(...legs: number[][][]): number[][] {
 /// Inputs in series, framed by the node they make up: along a row, then back along the next. Cables meet the frame.
 function pmString(string: PmNode, panels: PmNode[], edges: PmEdge[], rows: number): PmPlan {
   const sizes = panels.map(n => pmCardSize(n, [])), w = Math.max(...sizes.map(s => s.w)), h = Math.max(...sizes.map(s => s.h));
-  const cols = Math.ceil(panels.length / rows), dx = w + 32, dy = h + 24 + Math.max(...edges.map(pmRoom)) / 2;
+  const cols = Math.ceil(panels.length / rows), dx = w + PM_LINK, dy = h + PM_LINK;
   const box = new Map<string, PmBox>(), routes = new Map<PmEdge, PmRoute>();
   const width = Math.max((cols - 1) * dx + w + PM_PAD * 2, 250), height = PM_FRAME + (Math.ceil(panels.length / cols) - 1) * dy + h + PM_PAD;
   const most = Math.floor((width - 64) / PM_CHAR), label = string.label;
@@ -403,7 +403,7 @@ function pmLevel(map: PmMap, rows: number, within: string | null, inside = false
     ins.forEach((leg, e) => pin.set(outer.edges.indexOf(across.get(e)!), plan.routes.get(leg)!.turns[0][0] - half));
     outs.forEach((leg, e) => pout.set(outer.edges.indexOf(across.get(e)!), plan.routes.get(leg)!.turns.slice(-1)[0][0] - half));
     const root = g.root && plan.box.get(g.root);
-    wrap(g.id, g.root, plan.width, plan.height, root ? root.y + root.h / 2 : 0, { pin, pout });
+    wrap(g.id, g.root, plan.width, plan.height, root ? root.y + root.h / 2 : 0, { pin, pout, slides: !!g.string });
   });
   const text = new Map<string, string[]>();
   sides.filter(s => !seat.has(s.of)).forEach(s => {
@@ -434,7 +434,7 @@ function pmLevel(map: PmMap, rows: number, within: string | null, inside = false
     }
     const mid = plan.routes.get(across.get(e)!)!;
     const first = a && inner.get(a)!.plan.routes.get(inner.get(a)!.outs.get(e)!)!, last = b && inner.get(b)!.plan.routes.get(inner.get(b)!.ins.get(e)!)!;
-    const turns = pmJoin(first ? shift(first.turns, at.get(a!)!) : [], mid.turns, last ? shift(last.turns, at.get(b!)!) : []);
+    const turns = pmJoin(first && !a!.string ? shift(first.turns, at.get(a!)!) : [], mid.turns, last ? shift(last.turns, at.get(b!)!) : []);
     const o = b && at.get(b)!;
     routes.set(e, last ? { ...last, turns, x: last.x + o!.x, y: last.y + o!.y } : { ...mid, turns });
   });
@@ -710,6 +710,10 @@ function pmFlat(map: PmMap, rows: number, units: Map<string, PmUnit>, inside: bo
     segs.forEach((list, d) => {
       if (d === layers.length - 1) return;
       list.forEach(g => {
+        if (g.from.slides && list.filter(o => o.from === g.from).length === 1) {
+          const x = g.from.x + (g.from.c || 0), reach = (g.from.cw ?? g.from.w) / 2 - room[g.edge] / 2 - 14;
+          g.sx = Math.min(x + reach, Math.max(x - reach, g.tx));
+        }
         const off = Math.abs(g.sx - g.tx) + room[g.edge] / 2 + 8;
         const free = !g.from.pout && !g.from.outs && list.filter(o => o.from === g.from).length === 1;
         const open = !g.to.pin && !g.to.cells && list.filter(o => o.to === g.to).length === 1;
@@ -718,17 +722,22 @@ function pmFlat(map: PmMap, rows: number, units: Map<string, PmUnit>, inside: bo
         else if (Math.abs(g.sx - g.tx) < 1 && !g.to.pin) g.tx = g.sx;
       });
       const bent = list.filter(g => g.sx !== g.tx).sort((a, b) => Math.abs(b.sx - b.tx) - Math.abs(a.sx - a.tx));
-      const clash = (g: Seg, o: Seg, lane: number) => {
-        const both = (room[g.edge] + room[o.edge]) / 2;
-        const clear = Math.max(g.sx, g.tx) + both + 6 < Math.min(o.sx, o.tx) || Math.max(o.sx, o.tx) + both + 6 < Math.min(g.sx, g.tx);
-        return (lane === o.lane && !clear) || (Math.abs(g.sx - o.tx) < both && lane > o.lane) || (Math.abs(g.tx - o.sx) < both && lane < o.lane);
-      };
-      const put: Seg[] = [];
-      bent.forEach(g => {
-        let lane = 0;
-        while (lane < bent.length && put.some(o => clash(g, o, lane))) lane++;
-        g.lane = lane; put.push(g);
-      });
+      const both = (g: Seg, o: Seg) => (room[g.edge] + room[o.edge]) / 2;
+      const spans = (g: Seg, x: number, by: number) => x > Math.min(g.sx, g.tx) - by && x < Math.max(g.sx, g.tx) + by;
+      /// What running `g` above `o` costs: crossings, and cables lying on each other.
+      const cost = (g: Seg, o: Seg) => +spans(o, g.tx, both(g, o)) + +spans(g, o.sx, both(g, o)) + (Math.abs(g.tx - o.sx) < both(g, o) ? 3 : 0);
+      const over = bent.map(g => bent.map(o => g === o ? 0 : cost(o, g) - cost(g, o)));
+      const clear = (g: Seg, o: Seg) => Math.max(g.sx, g.tx) + both(g, o) + 6 < Math.min(o.sx, o.tx) || Math.max(o.sx, o.tx) + both(g, o) + 6 < Math.min(g.sx, g.tx);
+      const put: Seg[] = [], at = new Map(bent.map((g, i) => [g, i])), waiting = bent.map((_, i) => i);
+      const owed = bent.map((_, i) => pmSum(over.map(row => Math.max(0, row[i]))));
+      while (waiting.length) {
+        // Next is the cable that least needs another above it, the longest first.
+        const i = waiting.reduce((a, b) => owed[b] < owed[a] ? b : a), g = bent[i];
+        waiting.splice(waiting.indexOf(i), 1);
+        waiting.forEach(j => { owed[j] -= Math.max(0, over[i][j]); });
+        g.lane = Math.max(0, ...put.filter(o => over[at.get(o)!][i] || !clear(g, o)).map(o => o.lane + 1));
+        put.push(g);
+      }
       const lanes = Math.max(0, ...put.map(g => g.lane + 1));
 
       // Pills stand above the card they feed, stacked where they would touch.
