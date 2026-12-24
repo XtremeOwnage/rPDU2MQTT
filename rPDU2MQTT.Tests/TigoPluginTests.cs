@@ -190,6 +190,44 @@ public class TigoPluginTests
         Assert.Equal(TapPackets.PollPayload(0x009A), poll.Payload);
     }
 
+    /// <summary>A bus polling from packet 0x4000, and the time of its next poll.</summary>
+    private static (TigoBus Bus, DateTime At) PollingFrom0x4000()
+    {
+        var bus = new TigoBus(TigoMode.Poll, gatewayId: Gw, startedUtc: T0);
+        var t = T0 + TigoBus.ListenFirst;
+        bus.NextTransmit(t, TimeSpan.FromSeconds(1));
+        bus.OnFrame(FromTap(TapFrames.CommandResponse, [0x00, 0x05, 0x00, 0x27, 1, .. NodeTable(0)]), t);
+        bus.NextTransmit(t, TimeSpan.FromSeconds(1));
+        bus.OnFrame(FromTap(TapFrames.PollResponse, Answer(0x4000)), t);
+        return (bus, t.AddSeconds(1));
+    }
+
+    [Fact]
+    public void Polling_FollowsTheTap_AfterItsPacketCounterRestarts()
+    {
+        var (bus, t) = PollingFrom0x4000();
+        var report = Packet(0x31, 5, PowerData(764, 401, 128, 1450, 417));
+        for (var i = 1; i <= TigoBus.ResyncAfter; i++, t = t.AddSeconds(1))
+        {
+            Assert.Equal(TapPackets.PollPayload(0x4000), Assert.Single(new TapFramer().Push(bus.NextTransmit(t, TimeSpan.FromSeconds(1))!)).Payload);
+            bus.OnFrame(FromTap(TapFrames.PollResponse, Answer(0x0010, report)), t);
+            Assert.Equal(i == TigoBus.ResyncAfter ? 1 : 0, bus.PowerReports);
+        }
+        Assert.Equal(TapPackets.PollPayload(0x0011), Assert.Single(new TapFramer().Push(bus.NextTransmit(t, TimeSpan.FromSeconds(1))!)).Payload);
+    }
+
+    [Fact]
+    public void Polling_StandsDown_WhenAControllerReturnsBetweenItsOwnPolls()
+    {
+        var (bus, t) = PollingFrom0x4000();
+        var own = Assert.Single(new TapFramer().Push(bus.NextTransmit(t, TimeSpan.FromSeconds(1))!));
+        bus.OnFrame(own, t);   // echoed by the gateway
+        Assert.False(bus.OtherController);
+        bus.OnFrame(new TapFrame(false, Gw, TapFrames.Poll, TapPackets.PollPayload(0x4000)), t.AddMilliseconds(100));
+        Assert.True(bus.OtherController);
+        Assert.Null(bus.NextTransmit(t.AddSeconds(2), TimeSpan.FromSeconds(1)));
+    }
+
     [Fact]
     public void Polling_WithoutAGatewayId_ProbesForTheTap()
     {
@@ -336,6 +374,52 @@ public class TigoPluginTests
         Assert.Contains("\"named\":true", json);
         Assert.Equal("1209", store.Read("gateway:roof")["id"]);
         await second.ReconcileAsync(new Config(), [], default);
+    }
+
+    [Fact]
+    public void AnOldUnnamedReading_DoesNotReplaceANewerNamedOne()
+    {
+        var report = TapPackets.Power(PowerData(764, 401, 128, 1450, 417))!;
+        var bus = new TigoBus(TigoMode.Poll, startedUtc: T0);
+        bus.Restore([(Gw, 5, "04C05B4000ABCDEF")],
+        [
+            new OptimizerReading("04C05B4000ABCDEF", Gw, 5, report, T0, 9),
+            new OptimizerReading(TigoBus.Unnamed(Gw, 5), Gw, 5, report, T0.AddDays(-60), 1),
+        ]);
+        Assert.Equal(T0, Assert.Single(bus.Optimizers).AtUtc);
+    }
+
+    [Theory]
+    [InlineData(12, true)]
+    [InlineData(20, false)]
+    public async Task ASilentOptimizer_ReadsZeroOvernight_AndNothingAfterThat(int hours, bool zero)
+    {
+        using var gateway = new TcpListener(IPAddress.Loopback, 0);
+        gateway.Start();
+        var cfg = new Config();
+        cfg.Plugins["tigo"] = new Dictionary<string, object?>
+        {
+            ["Enabled"] = true,
+            ["Connections"] = new List<object?> { new Dictionary<string, object?> { ["Id"] = "roof", ["Host"] = "127.0.0.1", ["Port"] = ((IPEndPoint)gateway.LocalEndpoint).Port } },
+        };
+        var reading = new OptimizerReading("04C05B4000ABCDEF", Gw, 5, TapPackets.Power(PowerData(764, 401, 128, 1450, 417))!, DateTime.UtcNow.AddHours(-hours), 1);
+        var store = new MemoryStore();
+        store.Write("readings:roof", new Dictionary<string, string> { [reading.Serial] = System.Text.Json.JsonSerializer.Serialize(reading) });
+        var plugin = new TigoPlugin();
+        plugin.UseStore(store);
+        var source = new EnergyFlowSource { Type = "tigo", Metric = "realpower", Settings = new() { ["Optimizer"] = reading.Serial } };
+        await plugin.ReconcileAsync(cfg, [new SourceBinding("panel_a1", "realpower", source)], default);
+
+        using var accepted = await gateway.AcceptTcpClientAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        await accepted.GetStream().WriteAsync(TapFrames.Encode(Gw, TapFrames.PollResponse, Answer(1), fromTap: true));
+        var expected = zero ? "TAP answering · 0/1 reporting" : "No optimizers reporting";
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (DateTime.UtcNow < deadline && plugin.Status(cfg).Summary != expected) await Task.Delay(20);
+        Assert.Equal(expected, plugin.Status(cfg).Summary);
+        Assert.Equal(zero ? HealthLevel.Good : HealthLevel.Warn, plugin.Status(cfg).Level);
+        Assert.Equal(zero, plugin.TryGetValue("panel_a1", "realpower", out var watts));
+        Assert.Equal(0, watts);
+        await plugin.ReconcileAsync(new Config(), [], default);
     }
 
     private sealed class Owner : ISingleOwnerLease

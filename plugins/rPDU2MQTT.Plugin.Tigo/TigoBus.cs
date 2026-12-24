@@ -30,6 +30,8 @@ public sealed class TigoBus
     private byte dsn;
     private DateTime lastForeignPoll = DateTime.MinValue;
     private int probes;
+    private bool echoPossible;
+    private int behind;
 
     public TigoBus(TigoMode mode, ushort? gatewayId = null, double ampsScale = TapPackets.DefaultAmpsScale, DateTime? startedUtc = null)
     {
@@ -58,6 +60,9 @@ public sealed class TigoBus
     public static readonly TimeSpan NodeTableEvery = TimeSpan.FromMinutes(10);
     /// <summary>Poll mode resumes this long after the other controller goes quiet.</summary>
     public static readonly TimeSpan ControllerGone = TimeSpan.FromSeconds(30);
+
+    /// <summary>Consecutive answers behind the cursor before following the TAP's counter: it restarted.</summary>
+    public const int ResyncAfter = 3;
 
     /// <summary>Gateway ids probed when none is configured or learned: the CCA's usual assignments.</summary>
     public static readonly ushort[] ProbeIds = [0x1209, 0x120A];
@@ -91,12 +96,17 @@ public sealed class TigoBus
         {
             Frames++;
             LastFrameUtc = nowUtc;
-            // A poll the bridge did not send.
-            if (!frame.FromTap && mode == TigoMode.Poll && frame.Type == TapFrames.Poll && awaitingSince == DateTime.MinValue
-                && nowUtc - lastPoll > TimeSpan.FromSeconds(1))
+            if (!frame.FromTap && mode == TigoMode.Poll && frame.Type == TapFrames.Poll)
             {
-                OtherController = true;
-                lastForeignPoll = nowUtc;
+                // The gateway may echo the bridge's own poll, once.
+                if (echoPossible && frame.Payload.AsSpan().SequenceEqual(TapPackets.PollPayload(requestedPacket))) echoPossible = false;
+                else
+                {
+                    OtherController = true;
+                    lastForeignPoll = nowUtc;
+                    awaitingSince = DateTime.MinValue;
+                    nodeTablePage = null;
+                }
             }
             // Enumeration frames carry address 0.
             if (frame.Type is TapFrames.Poll or TapFrames.PollResponse && frame.GatewayId != 0)
@@ -129,8 +139,9 @@ public sealed class TigoBus
         {
             var high = parsed.Status.PacketCounterHigh ?? (byte)(requestedPacket >> 8);
             var echoed = (ushort)((high << 8) | parsed.Status.PacketCounterLow);
-            // Behind the requested packet: a duplicate.
-            if ((ushort)(echoed - requestedPacket) >= 0x8000) return;
+            // Behind the requested packet: a duplicate, unless it persists.
+            if ((ushort)(echoed - requestedPacket) >= 0x8000 && ++behind < ResyncAfter) return;
+            behind = 0;
             nextPacket = (ushort)(echoed + packets.Count);
             awaitingSince = DateTime.MinValue;
         }
@@ -176,7 +187,8 @@ public sealed class TigoBus
     {
         serials[(gatewayId, entry.NodeId)] = entry.Serial;
         var unnamed = Unnamed(gatewayId, entry.NodeId);
-        if (readings.Remove(unnamed, out var r)) readings[entry.Serial] = r with { Serial = entry.Serial };
+        if (readings.Remove(unnamed, out var r) && (!readings.TryGetValue(entry.Serial, out var known) || known.AtUtc < r.AtUtc))
+            readings[entry.Serial] = r with { Serial = entry.Serial };
     }
 
     /// <summary>The next frame to transmit, or null.</summary>
@@ -217,6 +229,7 @@ public sealed class TigoBus
             lastPoll = nowUtc;
             awaitingSince = nowUtc;
             requestedPacket = nextPacket;
+            echoPossible = true;
             Polls++;
             return TapFrames.Encode(gw, TapFrames.Poll, TapPackets.PollPayload(nextPacket));
         }
