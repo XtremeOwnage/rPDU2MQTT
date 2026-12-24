@@ -15,4 +15,9 @@
 - [ ] Existing unit tests caught this problem (bugs only)
 - [ ] New or changed behavior has unit tests, or does not need them
 
+# Documentation
+
+- [ ] Was applicable documentation updated?
+  - [ ] Were new images generated?
+
 <!-- Fixes #123 -->
