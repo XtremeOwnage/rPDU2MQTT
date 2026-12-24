@@ -5,7 +5,7 @@ using rPDU2MQTT.Core.Integrations;
 namespace rPDU2MQTT.Plugin.Tigo;
 
 /// <summary>Tigo TS4 optimizers read from a TAP's RS485 bus.</summary>
-public sealed class TigoPlugin : IIntegration, IConfigurablePlugin, IValueSourcePlugin, INodeProvider, IStatusProvider,
+public sealed class TigoPlugin : IIntegration, IConfigurablePlugin, ILivePluginSettings, IValueSourcePlugin, INodeProvider, IStatusProvider,
     IIntegrationApi, ISingleOwnerLeaseUser, IGuiPageProvider, IPluginStoreUser, INodeManager
 {
     public string Id => "tigo";
