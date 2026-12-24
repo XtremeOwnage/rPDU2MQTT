@@ -1072,6 +1072,36 @@ rightClick(svg, 900, 600);
 if (!menuItem('Fit the floor in view') || !menuItem('Background image…')) fail(`the menu on bare plot offers nothing: ${textOf(menu())}`);
 key('Escape');
 if (!menu().hidden) fail('Escape did not close the menu');
+// Right-button drag: pans with any tool, and opens no menu whichever order the browser sends contextmenu in.
+const rightPress = (menuOn, dx, dy, id) => {
+  const target = polygonFor('kitchen');
+  const ev = (x, y) => ({ ...at(x, y), pointerId: id, button: 2, target, preventDefault() { }, stopPropagation() { this.stopped = true; } });
+  const contextmenu = (e) => { sandbox.window.dispatch('contextmenu', e); if (!e.stopped) svg.dispatch('contextmenu', e); };
+  sandbox.window.dispatch('pointerdown', ev(200, 150));
+  svg.dispatch('pointerdown', ev(200, 150));
+  if (menuOn === 'press') contextmenu(ev(200, 150));
+  if (dx || dy) svg.dispatch('pointermove', ev(200 + dx, 150 + dy));
+  svg.dispatch('pointerup', ev(200 + dx, 150 + dy));
+  if (menuOn === 'release') contextmenu(ev(200 + dx, 150 + dy));
+};
+let rightId = 960;
+for (const menuOn of ['press', 'release']) {
+  for (const name of ['Select', 'Room']) {
+    toolBtn(name).onclick();
+    key('0');
+    const view = svg.getAttribute('viewBox');
+    const rooms = JSON.stringify(floor().Rooms);
+    rightPress(menuOn, 60, 40, rightId++);
+    if (svg.getAttribute('viewBox') === view) fail(`a right-button drag did not pan with ${name} (menu on ${menuOn})`);
+    if (JSON.stringify(floor().Rooms) !== rooms) fail(`a right-button drag changed the rooms with ${name}`);
+    if (!menu().hidden) fail(`a right-button drag opened the menu (menu on ${menuOn})`);
+    rightPress(menuOn, 0, 0, rightId++);
+    if (menu().hidden) fail(`a right-click opened no menu with ${name} (menu on ${menuOn})`);
+    key('Escape');
+  }
+}
+toolBtn('Select').onclick();
+key('0');
 button('View', sec).onclick();
 rightClick(itemEl('fridge'), 100, 100);
 if (menuItem('Duplicate') || menuItem('Delete') || menuItem('Wire from here') || !menuItem('Edit this floor')) fail(`the item menu offers editing while viewing: ${textOf(menu())}`);

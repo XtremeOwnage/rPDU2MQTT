@@ -1465,7 +1465,7 @@ room by its draw now, today, or this week. **Edit** shows the tool palette:
 
 **Navigation and editing keys:**
 
-- Wheel: zoom about the pointer. Shift+wheel: pan. Pinch: zoom. Middle button or Space: pan with any tool.
+- Wheel: zoom about the pointer. Shift+wheel: pan. Pinch: zoom. Right button, middle button or Space: pan with any tool.
 - Ctrl+Z: undo. Ctrl+Y or Ctrl+Shift+Z: redo. Delete: remove the selection. Esc: stop drawing.
 - **Floor settings › Arrange**: centre the drawing on its plot, or fit the plot to the drawing.
 - Below laptop width the tools run across the top and the side panel drops below the plan.

@@ -61,7 +61,7 @@ Click an item for its circuit, meter, reading and what it is wired to.
 | Constrain | K | Join, on wall, in line, parallel, square, level, plumb, fixed length, angle |
 | Measure | M | Measure, or set the scale from a known distance |
 
-Keys: Ctrl+Z / Ctrl+Y undo / redo, Delete removes, Esc stops drawing, `+` `−` `0` zoom.
+Keys: Ctrl+Z / Ctrl+Y undo / redo, Delete removes, Esc stops drawing, `+` `−` `0` zoom. Dragging with the right or middle mouse button, or with Space held, pans with any tool.
 
 On a phone, every tool shows in two rows, the plan fills the screen and fits what is drawn, and what is selected opens in a sheet over the foot of the plan (tap its grip for all of it). The floor's settings, background, tools, export and print are under **More…**.
 
