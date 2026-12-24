@@ -50,7 +50,7 @@ export function addTrendsSection(nav: any, sections: any) {
         if (exports_) gridLines.push({ label: 'Export', color: '#6fb0e0', values: exports_ });
         p.section(p.perDay() ? 'Grid per day' : 'Grid',
           exports_ ? 'Import above zero, export below.' : 'Import.',
-          barChart({ days, lines: gridLines, units, stacked: true, kind: p.kind(), partial, fitTo: p.fitTo() }), gridLines);
+          barChart({ days, lines: gridLines, units, stacked: true, kind: p.kind(), log: p.log(), partial, fitTo: p.fitTo() }), gridLines);
         drawn++;
       }
 
@@ -96,7 +96,7 @@ export function addTrendsSection(nav: any, sections: any) {
       if (supplyLines.length > 1) {
         p.section(p.perDay() ? `Where the day’s ${p.metricName()} came from` : `Where the ${p.metricName()} is coming from`,
           'Supply above zero; battery charge and grid export below.',
-          barChart({ days, lines: supplyLines, units, stacked: true, kind: p.kind(), partial, fitTo: p.fitTo() }), supplyLines);
+          barChart({ days, lines: supplyLines, units, stacked: true, kind: p.kind(), log: p.log(), partial, fitTo: p.fitTo() }), supplyLines);
         drawn++;
       }
 

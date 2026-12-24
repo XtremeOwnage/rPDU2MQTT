@@ -54,6 +54,44 @@ export function niceStep(raw: number) {
   return ([1, 2, 2.5, 5, 10].find(m => m * mag >= raw - 1e-12) ?? 10) * mag;
 }
 
+/// Logarithmic axis, linear below its lowest decade so zero and negative values can be drawn.
+export function logAxis(values: number[]): { at: (v: number) => number; top: number; bottom: number; ticks: number[] } | null {
+  const sizes = values.map(Math.abs).filter(v => v > 0 && Number.isFinite(v));
+  if (!sizes.length) return null;
+  const power = (v: number) => Math.floor(Math.log10(v) + 1e-9);
+  // At most five decades, and no finer than an axis label can show.
+  const low = Math.max(power(Math.min(...sizes)), power(Math.max(...sizes)) - 4, -3);
+  const floor = Math.pow(10, low);
+  const at = (v: number) => {
+    const size = Math.abs(v) / floor;
+    return Math.sign(v) * (size <= 1 ? size : 1 + Math.log10(size));
+  };
+  const reach = (peak: number) => {
+    if (peak <= 0) return [];
+    const marks: number[] = [];
+    for (let e = low; ; e++)
+      for (const m of [1, 2, 5]) {
+        marks.push(Number(`${m}e${e}`));
+        if (marks[marks.length - 1] >= peak) return marks;
+      }
+  };
+  const up = reach(Math.max(...values)), down = reach(-Math.min(...values)).map(v => -v);
+  const decade = (v: number) => /^-?1e/.test(v.toExponential());
+  const marks = [...up, ...down];
+  return {
+    at, top: up[up.length - 1] ?? 0, bottom: down[down.length - 1] ?? 0,
+    // In label priority order.
+    ticks: [0, ...marks.filter(decade), ...marks.filter(v => !decade(v))],
+  };
+}
+
+/// The ticks that fit `gap` pixels apart, earlier ones first.
+export function spaced(ticks: number[], y: (v: number) => number, gap = 14): number[] {
+  const kept: number[] = [];
+  ticks.forEach(t => { if (kept.every(k => Math.abs(y(k) - y(t)) >= gap)) kept.push(t); });
+  return kept;
+}
+
 export function barChart(opts: {
   days: string[]; lines: Line[]; units: string; stacked: boolean; max?: number; pct?: boolean;
   partial?: string | null;
@@ -67,10 +105,12 @@ export function barChart(opts: {
   kind?: 'bar' | 'line' | 'area';
   /// A dashed reference line at this value.
   ref?: number;
+  /// Logarithmic value axis. Series are drawn from zero, not stacked.
+  log?: boolean;
 }): { svg: any; gaps: number } {
   const { days, lines, units } = opts;
   const kind = opts.kind || 'bar';
-  const stacked = opts.stacked && kind !== 'line';
+  const stacked = opts.stacked && kind !== 'line' && !opts.log;
   const has = (d: number) => lines.some(l => l.values[d] != null);
   const dayTotal = (d: number) => lines.reduce((s, l) => s + (l.values[d] ?? 0), 0);
 
@@ -88,8 +128,12 @@ export function barChart(opts: {
       : Math.min(...lines.flatMap(l => l.values.map(v => v ?? 0)), 0),
     ...overlaid, 0);
   const step = niceStep(((peak - trough) || 1) / 5);
-  const top = Math.ceil(peak / step - 1e-9) * step, bottom = Math.floor(trough / step + 1e-9) * step;
-  const span = (top - bottom) || step;
+  const log = opts.log
+    ? logAxis([...lines.flatMap(l => l.values.filter((v): v is number => v != null)), ...overlaid]) : null;
+  const top = log ? log.top : Math.ceil(peak / step - 1e-9) * step;
+  const bottom = log ? log.bottom : Math.floor(trough / step + 1e-9) * step;
+  const at = log ? log.at : (v: number) => v;
+  const span = (at(top) - at(bottom)) || step;
 
   // Fitted charts take the whole pane
   const W = opts.fitTo && opts.fitTo > 0 ? Math.max(280, opts.fitTo) : Math.max(720, days.length * 26);
@@ -99,7 +143,7 @@ export function barChart(opts: {
   const slot = plotW / days.length;
   const x = (d: number) => padL + slot * d;
   const barW = Math.min(Math.max(3, slot * 0.72), 48);
-  const y = (v: number) => padT + plotH - ((v - bottom) / span) * plotH;
+  const y = (v: number) => padT + plotH - ((at(v) - at(bottom)) / span) * plotH;
   const zeroY = y(0);
   // A day key is charted without its year
   const tickText = (day: string) => /^\d{4}-\d{2}-\d{2}$/.test(day) ? day.slice(5) : day;
@@ -110,11 +154,14 @@ export function barChart(opts: {
   const svg = svgTag('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, class: 'trend-chart' });
 
   const places = step >= 1 ? 0 : Math.min(3, Math.ceil(-Math.log10(step) - 1e-9));
-  for (let v = bottom; v <= top + step / 2; v += step) {
+  const ticks: number[] = [];
+  if (log) ticks.push(...spaced(log.ticks, y));
+  else for (let v = bottom; v <= top + step / 2; v += step) ticks.push(Number(v.toFixed(places)) || 0);
+  for (const v of ticks) {
     const yy = y(v);
     svg.appendChild(svgTag('line', { x1: padL, y1: yy, x2: W - padR, y2: yy, stroke: 'var(--line)', 'stroke-width': 1 }));
     const t = svgTag('text', { x: padL - 6, y: yy + 4, 'text-anchor': 'end', fill: 'var(--muted)', 'font-size': 11 });
-    t.textContent = formatNum(Number(v.toFixed(places)) || 0) + (opts.pct ? '%' : '');
+    t.textContent = formatNum(v) + (opts.pct ? '%' : '');
     svg.appendChild(t);
   }
 
@@ -227,7 +274,7 @@ export function barChart(opts: {
     flush();
   }
 
-  // The axis sits at zero, not at the bottom, so which side of it a bar is on is the point.
+  // Zero line.
   svg.appendChild(svgTag('line', { x1: padL, y1: zeroY, x2: W - padR, y2: zeroY, stroke: 'var(--muted)', 'stroke-width': 1 }));
   if (opts.ref != null && opts.ref >= bottom && opts.ref <= top)
     svg.appendChild(svgTag('line', { x1: padL, y1: y(opts.ref), x2: W - padR, y2: y(opts.ref), stroke: 'var(--muted)', 'stroke-width': 1, 'stroke-dasharray': '4 4', class: 'trend-ref' }));
@@ -290,6 +337,8 @@ export function sparkline(opts: {
   at?: (i: number) => string;      // what to call point i when someone hovers it
   grid?: boolean;
   fromZero?: boolean;
+  /// Logarithmic value axis.
+  log?: boolean;
 }): any {
   const { values, color, units } = opts;
   const w = opts.width ?? 132, h = opts.height ?? 40;
@@ -299,35 +348,37 @@ export function sparkline(opts: {
 
   const known = values.filter((v): v is number => v != null && Number.isFinite(v));
   if (known.length < 2) {
-    // One point is not a trend, and none is not a zero.
     const empty = el('div', { class: 'spark spark-empty', text: known.length ? '—' : '' });
     empty.title = known.length ? 'Only one reading in this window' : 'No readings stored for this window';
     return empty;
   }
 
-  const lo = opts.fromZero === false ? Math.min(...known) : Math.min(...known, 0), hi = Math.max(...known);
-  const span = hi - lo || 1;
+  const log = opts.log ? logAxis(known) : null;
+  const lo = log ? log.bottom : opts.fromZero === false ? Math.min(...known) : Math.min(...known, 0);
+  const hi = log ? log.top : Math.max(...known);
+  const scaled = log ? log.at : (v: number) => v;
+  const span = scaled(hi) - scaled(lo) || 1;
   const x = (i: number) => padL + (values.length === 1 ? 0 : (i * (w - padL - pad)) / (values.length - 1));
-  const y = (v: number) => h - padB - ((v - lo) / span) * (h - padB - pad);
+  const y = (v: number) => h - padB - ((scaled(v) - scaled(lo)) / span) * (h - padB - pad);
 
   const svg = svgTag('svg', {
     viewBox: `0 0 ${w} ${h}`, width: w, height: h, class: 'spark' + (opts.grid ? ' spark-gridded' : ''),
-    // A stretched strip is fine for a bare line, but it would stretch the grid's labels with it.
+    // Stretching would distort the grid labels.
     preserveAspectRatio: opts.grid ? 'xMidYMid meet' : 'none', role: 'img',
     'aria-label': `Trend: ${formatNum(known[0])} to ${formatNum(known[known.length - 1])} ${units}`,
   });
 
   // A light grid, drawn first so it sits behind the line
   if (opts.grid) {
-    const ticks = 4;
-    for (let i = 0; i <= ticks; i++) {
-      const v = lo + (span / ticks) * i, yy = y(v);
+    const ticks = log ? spaced(log.ticks, y).sort((a, b) => a - b) : [0, 1, 2, 3, 4].map(i => lo + (span / 4) * i);
+    ticks.forEach((v, i) => {
+      const yy = y(v);
       svg.appendChild(svgTag('line', { x1: padL, y1: yy, x2: w - pad, y2: yy, class: 'spark-grid' }));
       const label = svgTag('text', { x: padL - 6, y: yy + 3, 'text-anchor': 'end', class: 'spark-axis' });
       // Units on the top line only
-      label.textContent = formatNum(Number(v.toFixed(hi < 10 ? 2 : 0))) + (i === ticks && units ? ' ' + units : '');
+      label.textContent = formatNum(log ? v : Number(v.toFixed(hi < 10 ? 2 : 0))) + (i === ticks.length - 1 && units ? ' ' + units : '');
       svg.appendChild(label);
-    }
+    });
     const steps = 4;
     for (let i = 1; i < steps && opts.at; i++) {
       const idx = Math.round(((values.length - 1) * i) / steps), xx = x(idx);
@@ -347,13 +398,13 @@ export function sparkline(opts: {
   defs.appendChild(grad);
   svg.appendChild(defs);
 
-  // A baseline, so a line that runs near the floor is seen to be near the floor.
+  // Baseline.
   svg.appendChild(svgTag('line', {
     x1: pad, y1: (h - pad).toFixed(1), x2: w - pad, y2: (h - pad).toFixed(1),
     stroke: 'var(--line)', 'stroke-width': 1, 'stroke-opacity': '0.7',
   }));
 
-  // Consecutive runs, so a gap in the data is a gap in the line.
+  // Runs of consecutive readings.
   const runs: { i: number; v: number }[][] = [];
   let run: { i: number; v: number }[] = [];
   values.forEach((v, i) => {
@@ -369,7 +420,6 @@ export function sparkline(opts: {
       continue;
     }
     const line = r.map(p => `${x(p.i).toFixed(1)},${y(p.v).toFixed(1)}`).join(' L');
-    // The area first, so the line sits on top of it.
     svg.appendChild(svgTag('path', {
       d: `M${line} L${x(r[r.length - 1].i).toFixed(1)},${h - pad} L${x(r[0].i).toFixed(1)},${h - pad} Z`,
       fill: `url(#${fillId})`, stroke: 'none',
@@ -415,7 +465,6 @@ export function sparkline(opts: {
     cross.setAttribute('x1', String(at));
     cross.setAttribute('x2', String(at));
     cross.setAttribute('visibility', 'visible');
-    // A moment with no reading has nowhere to put the dot
     if (v == null) cursor.setAttribute('visibility', 'hidden');
     else {
       cursor.setAttribute('cx', String(at));

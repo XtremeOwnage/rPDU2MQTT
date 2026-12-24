@@ -346,7 +346,7 @@ export function addNodeTrendsSection(nav: any, sections: any) {
           (body.deltas ? `Energy per hour, averaged over every day in the window` : `Average ${p.metricName()} in each hour, over every day in the window`)
           + (lines.length < own.length ? ', for the five largest selected nodes.' : '.') + ' An hour with no reading is left empty.',
           barChart({ days: Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, '0')}:00`), lines,
-            units: body.deltas ? `${units}/h` : units, stacked: false, kind: 'line', fitTo: width, height: 220 }), lines);
+            units: body.deltas ? `${units}/h` : units, stacked: false, kind: 'line', log: p.log(), fitTo: width, height: 220 }), lines);
       }
     }
 
@@ -433,7 +433,7 @@ export function addNodeTrendsSection(nav: any, sections: any) {
         'The nodes selected above.' + (!partial ? ''
           : p.kind() === 'bar' ? ' The faded bar is today, still in progress — it counts in the totals below, so far.'
           : ' The last day is today, still in progress — it counts in the totals below, so far.'),
-        barChart({ days, lines, units, stacked: p.stacked(), kind: p.kind(), partial, fitTo: p.fitTo(), height: p.leadHeight(), overlay }), legend);
+        barChart({ days, lines, units, stacked: p.stacked(), kind: p.kind(), log: p.log(), partial, fitTo: p.fitTo(), height: p.leadHeight(), overlay }), legend);
 
       drawInsights(p, series, days, units, partial);
       drawTable(p, series, days, units, partial);

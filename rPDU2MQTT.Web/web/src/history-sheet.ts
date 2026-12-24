@@ -67,6 +67,9 @@ export function openHistorySheet(o: HistoryRequest) {
   const fromHeader = headerWindow();
   let window = fromHeader || (o.window && HISTORY_WINDOWS.some(([q]) => q === o.window) ? o.window : rememberedWindow());
   let metricNow = metric;
+  const logBox = el('input', { title: 'Use a logarithmic scale.' }) as HTMLInputElement;
+  logBox.type = 'checkbox';
+  logBox.onchange = () => load();
 
   const load = async () => {
     if (!nodes.length) {
@@ -103,7 +106,7 @@ export function openHistorySheet(o: HistoryRequest) {
     if (nodes.length > 1 || nodes[0] !== o.lineLabel)
       nodes.forEach(id => legend.appendChild(el('span', { class: 'desc', style: { margin: '0' } }, `${labelOf(id)} (${id})`)));
     plot.appendChild(sparkline({
-      values, color: 'var(--accent)', units, width: 560, height: 160, grid: true,
+      values, color: 'var(--accent)', units, width: 560, height: 160, grid: true, log: logBox.checked,
       at: (i: number) => at[i] ? new Date(at[i]).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '',
     }));
     const when = (i: number) => (at[i] ? new Date(at[i]).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
@@ -132,7 +135,7 @@ export function openHistorySheet(o: HistoryRequest) {
       const row = el('div', { class: 'hs-part' });
       row.dataset.node = part.id;
       row.appendChild(el('span', { class: 'hs-part-name', text: part.label, title: part.id }));
-      row.appendChild(sparkline({ values: part.vs, color: 'var(--accent)', units, width: 132, height: 34 }));
+      row.appendChild(sparkline({ values: part.vs, color: 'var(--accent)', units, width: 132, height: 34, log: logBox.checked }));
       row.appendChild(el('span', { class: 'hs-part-num', text: part.latest == null ? 'no data' : `${Math.round(part.latest).toLocaleString('en-US')} ${units}` }));
       breakdown.appendChild(row);
     });
@@ -163,6 +166,7 @@ export function openHistorySheet(o: HistoryRequest) {
   metricSel.value = metricNow;
   metricSel.onchange = () => { metricNow = metricSel.value; load(); };
   picker.appendChild(el('label', { class: 'ld-inst' }, 'Show ', metricSel));
+  picker.appendChild(el('label', { class: 'ld-inst' }, logBox, ' log scale'));
 
   const toNode = btn('Edit node');
   toNode.hidden = !nodes.length || o.editNode === false;

@@ -61,7 +61,7 @@ export function durationText(seconds: number) {
 /// The return lanes: battery charge and grid export.
 export const isReturn = (s: any) => String(s.node || '').endsWith('#in');
 
-/// A return lane is negative, because that is the direction it flows.
+/// Return lanes are negative.
 export const signed = (s: any): (number | null)[] =>
   isReturn(s) ? s.values.map((v: any) => (v == null ? null : -Math.abs(v))) : s.values;
 
@@ -78,6 +78,7 @@ export type TrendsPage = {
   /// Energy charted as cost.
   cost: () => boolean;
   stacked: () => boolean;
+  log: () => boolean;
   kind: () => 'bar' | 'line' | 'area';
   fitTo: () => number;
   leadHeight: () => number;
@@ -240,8 +241,12 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
   stackBox.type = 'checkbox';
   stackBox.checked = true;
   stackBox.title = 'Stack the series.';
-  // Lines are never stacked.
-  const syncStack = () => { stackBox.disabled = chartSel.value === 'line'; };
+  const logBox = el('input') as HTMLInputElement;
+  logBox.type = 'checkbox';
+  logBox.title = 'Use a logarithmic scale.';
+  // Lines and log scales are never stacked.
+  const syncStack = () => { stackBox.disabled = chartSel.value === 'line' || logBox.checked; };
+  logBox.onchange = () => { syncStack(); draw(); };
   chartSel.onchange = () => { syncStack(); draw(); };
   stackBox.onchange = () => draw();
 
@@ -297,11 +302,7 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
   rangeSel.onchange = () => {
     unpick(); syncIntervals(); if (!metricChosen) metricSel.value = impliedMetric(); load(); };
 
-  // A counter's readings are not a per-bar quantity; the differences between them are.
-  //
-  // A counter that fell has been reset — some of them re-base weekly, some when the device restarts — and the
-  // reading is then what has accumulated since. That is counted as the bar, and marked: whatever ran before
-  // the reset is gone, so the figure is what is known to have been used, and may be short of the whole bar.
+  // Counter readings to per-bar differences. A fall is a reset, counted from zero and marked.
   // A fall that recovers later, or is under 10%, is noise, not a reset.
   const toDeltas = (b: any) => {
     let resets = 0;
@@ -435,7 +436,7 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
     let r: any;
     try { r = await api(withInstance('/api/flow/series?' + query, instSel)); }
     catch (e: any) { r = { body: { ok: false, message: 'Could not reach the bridge: ' + (e?.message || 'the request failed') } }; }
-    // A newer pick is already on its way; this answer is for a window nobody is looking at.
+    // Superseded by a newer pick.
     if (picked !== span) return;
     const b = r.body;
     const epoch = epochOf(metricSel.value);
@@ -471,7 +472,6 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
     if (body?.ok && lead && body.days?.length > 1) {
       body.days = body.days.slice(1);
       if (body.at) body.at = body.at.slice(1);
-      // The marks are per reading, so they lose the lead day with the readings they belong to.
       (body.series || []).forEach((x: any) => {
         x.values = x.values.slice(1);
         if (x.reset) x.reset = x.reset.slice(1);
@@ -492,7 +492,8 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
 
   const page: TrendsPage = {
     sec, charts, status, body: () => body, load, draw, days, perDay, summable, rate, metricName, cost,
-    stacked: () => stackBox.checked && chartSel.value !== 'line',
+    stacked: () => stackBox.checked && chartSel.value !== 'line' && !logBox.checked,
+    log: () => logBox.checked,
     kind: () => chartSel.value as 'bar' | 'line' | 'area', fitTo, leadHeight, section, statusLine, showRange,
   };
 
@@ -507,6 +508,7 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
     el('label', { class: 'ld-inst' }, 'of ', metricSel),
     el('label', { class: 'ld-inst' }, 'as ', chartSel),
     ...(spec.stackable ? [el('label', { class: 'ld-inst' }, stackBox, ' stacked')] : []),
+    el('label', { class: 'ld-inst' }, logBox, ' log scale'),
     ...(spec.controls?.(page) || []),
     instSel.wrap, status);
   sec.appendChild(bar);
