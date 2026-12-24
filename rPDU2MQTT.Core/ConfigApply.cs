@@ -55,15 +55,16 @@ public static class ConfigApply
     }
 
     /// <summary>
-    /// The settings in <paramref name="saved"/> that the process cannot pick up, given what it is currently
-    /// running. Recomputed from scratch on every save, so changing a setting back to what the process is
-    /// actually running clears it rather than leaving a restart hanging over nothing.
+    /// The settings in <paramref name="saved"/> that the running process needs a restart to pick up.
     /// </summary>
     /// <param name="alsoLive">More live paths, such as plugin page settings.</param>
     public static IReadOnlyList<string> NeedingRestart(Config running, Config saved, IEnumerable<string>? alsoLive = null)
     {
         var before = JsonSerializer.SerializeToNode(running, ConfigSchema.ConfigJsonOptions);
         var after = JsonSerializer.SerializeToNode(saved, ConfigSchema.ConfigJsonOptions);
+        // A file config holds plugin scalars as text; the GUI posts them typed.
+        foreach (var doc in new[] { before, after })
+            if (doc?["Plugins"] is JsonObject plugins) doc["Plugins"] = Core.Integrations.PluginConfigBinder.ToJson(plugins);
         var live = alsoLive?.ToList();
         return ChangedPaths(before, after).Where(p => !AppliesLive(p, live)).ToList();
     }

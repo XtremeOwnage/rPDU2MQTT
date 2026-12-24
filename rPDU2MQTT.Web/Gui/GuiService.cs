@@ -855,7 +855,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
             Config current;
             try { current = configSource.Load(); }
             catch { current = config; }
-            return Results.Content(IsViewer(ctx) ? ConfigSchema.ToViewerJson(current) : ConfigSchema.ToJson(current), "application/json");
+            return Results.Content(IsViewer(ctx) ? ConfigSchema.ToViewerJson(current, pluginSections) : ConfigSchema.ToJson(current, pluginSections), "application/json");
         });
 
         app.MapPost("/api/config", async (HttpContext ctx) =>
@@ -2570,7 +2570,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                 return Results.Text(
                     "{\"ok\":true,\"sections\":" + System.Text.Json.JsonSerializer.Serialize(result.Sections)
                     + ",\"notes\":" + System.Text.Json.JsonSerializer.Serialize(result.Notes)
-                    + ",\"config\":" + ConfigSchema.ToJson(result.Config) + "}",
+                    + ",\"config\":" + ConfigSchema.ToJson(result.Config, pluginSections) + "}",
                     "application/json");
             }
             catch (ArgumentException ex) { return Results.Json(new { ok = false, message = ex.Message }, ConfigSchema.Json); }
