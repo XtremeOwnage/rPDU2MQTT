@@ -1,5 +1,8 @@
+using System.Globalization;
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 
 namespace rPDU2MQTT.Core.Integrations;
 
@@ -57,6 +60,62 @@ public static class PluginConfigBinder
     /// <summary>Serialises settings to a storable node.</summary>
     public static object? ToNode(object settings)
         => JsonNode.Parse(JsonSerializer.Serialize(settings, settings.GetType(), Options));
+
+    /// <summary>Converts scalars to the types <paramref name="type"/> declares; anything it does not declare is unchanged.</summary>
+    public static JsonNode? Typed(JsonNode? node, Type type)
+    {
+        type = Nullable.GetUnderlyingType(type) ?? type;
+        switch (node)
+        {
+            case JsonObject obj:
+            {
+                if (ValueTypeOf(type) is { } valueType)
+                {
+                    foreach (var key in obj.Select(p => p.Key).ToList()) Replace(obj, key, valueType);
+                    return obj;
+                }
+                var props = type.GetProperties(BindingFlags.Public | BindingFlags.Instance);
+                foreach (var key in obj.Select(p => p.Key).ToList())
+                    if (props.FirstOrDefault(p => string.Equals(p.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name ?? p.Name, key, StringComparison.OrdinalIgnoreCase)) is { } prop)
+                        Replace(obj, key, prop.PropertyType);
+                return obj;
+            }
+            case JsonArray arr when ItemTypeOf(type) is { } itemType:
+                for (var i = 0; i < arr.Count; i++)
+                {
+                    var typed = Typed(arr[i], itemType);
+                    if (!ReferenceEquals(typed, arr[i])) arr[i] = typed;
+                }
+                return arr;
+            case JsonValue value when value.GetValueKind() == JsonValueKind.String:
+            {
+                var text = value.GetValue<string>();
+                if (type != typeof(bool) && !IsNumber(type)) return node;
+                if (text.Length == 0) return null;
+                if (type == typeof(bool)) return bool.TryParse(text, out var b) ? JsonValue.Create(b) : node;
+                if (long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var i)) return JsonValue.Create(i);
+                return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) && double.IsFinite(d) ? JsonValue.Create(d) : node;
+            }
+            case JsonValue value when type == typeof(string):
+                return JsonValue.Create(value.ToJsonString());
+            default: return node;
+        }
+    }
+
+    private static void Replace(JsonObject obj, string key, Type type)
+    {
+        var typed = Typed(obj[key], type);
+        if (!ReferenceEquals(typed, obj[key])) obj[key] = typed;
+    }
+
+    private static bool IsNumber(Type type) => !type.IsEnum && Type.GetTypeCode(type) is >= TypeCode.SByte and <= TypeCode.Decimal;
+
+    private static Type? ValueTypeOf(Type type) => GenericArguments(type, typeof(IDictionary<,>))?[1];
+
+    private static Type? ItemTypeOf(Type type) => type == typeof(string) ? null : GenericArguments(type, typeof(IEnumerable<>))?[0];
+
+    private static Type[]? GenericArguments(Type type, Type definition) => type.GetInterfaces().Append(type)
+        .FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == definition)?.GetGenericArguments();
 
     /// <summary>Converts YAML loader output (nested dictionaries, lists, scalars) to JSON.</summary>
     public static JsonNode? ToJson(object? value)
