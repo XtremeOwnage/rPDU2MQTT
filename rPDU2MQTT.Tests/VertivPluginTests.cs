@@ -75,7 +75,7 @@ public class VertivPluginTests
 
             var listed = new Plugins.PluginCatalog(found).Plugins;
             var listedVertiv = Assert.Single(listed, p => p is { Key: "vertiv", Name: "Vertiv rPDU", Disabled: true, Bundled: true });
-            Assert.Equal(["device"], listedVertiv.Capabilities!);
+            Assert.Equal(["device", "control"], listedVertiv.Capabilities!);
             Assert.Contains(listed, p => p is { Key: "tigo", Name: "Tigo TAP", Disabled: false });
         }
         finally { try { Directory.Delete(copy, true); } catch { } }

@@ -44,7 +44,7 @@ public sealed class IntegrationRegistry
         ("history", [typeof(Flow.IMeasurementHistory)]),
         ("source", [typeof(Flow.IFlowValueSource)]),
         ("device", [typeof(IDeviceSourcePlugin), typeof(IPduInstanceProvider)]),
-        ("control", [typeof(IDeviceControlPlugin)]),
+        ("control", [typeof(IDeviceControlPlugin), typeof(IPduInstanceProvider)]),
         ("values", [typeof(IValueSourcePlugin)]),
         ("discovers", [typeof(INodeProvider)]),
         ("actions", [typeof(IIntegrationApi)]),
