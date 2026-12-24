@@ -173,7 +173,7 @@ function mpptIssues(mpptId        )                                    {
 const typeSelect = (current               , empty        ) => {
   const pick = el('select', { class: 'sa-type' })                     ;
   pick.appendChild(el('option', { value: '', text: empty }));
-  saTypes().forEach(t => pick.appendChild(el('option', { value: t.Id, text: saTypeName(t) })));
+  saTypes().forEach(t => pick.appendChild(el('option', { value: t.Id, text: (t.Watts ? `${t.Watts} W · ` : '') + saTypeName(t) })));
   pick.value = current && saTypes().some(t => t.Id === current) ? current : '';
   pick.onclick = (e     ) => e.stopPropagation?.();
   return pick;
