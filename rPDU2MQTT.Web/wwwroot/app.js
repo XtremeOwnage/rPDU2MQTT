@@ -15710,10 +15710,23 @@ function addPluginsSection(nav     , sections     ) {
   const sec = el('div', { class: 'section' }); sections.appendChild(sec);
   sec.appendChild(el('h2', { text: 'Plugins' }));
   const text = el('input', { type: 'text', placeholder: 'Filter plugins…', 'aria-label': 'Filter plugins' })                    ;
-  const kindSel = select('Kind', [['', 'All kinds'], ...KINDS.map(([key, name])                   => [key, name])]);
-  const stateSel = select('State', [['', 'Any state'], ['Loaded', 'Loaded'], ['Not loaded', 'Not loaded'], ['Failed', 'Failed']]);
+  const kinds = new Set        ();
+  let wanted = '';
   const count = el('span', { class: 'ld-count' });
-  sec.appendChild(el('div', { class: 'ld-toolbar' }, text, kindSel, stateSel, count));
+  const kindBar = el('div', { class: 'ld-toolbar', role: 'group', 'aria-label': 'Kind' });
+  for (const [key, name] of KINDS) {
+    const box = el('input', { type: 'checkbox', value: key })                    ;
+    box.onchange = () => { if (box.checked) kinds.add(key); else kinds.delete(key); render(); };
+    kindBar.appendChild(el('label', {}, box, name));
+  }
+  const stateBar = el('div', { class: 'ld-toolbar', role: 'radiogroup', 'aria-label': 'State' });
+  for (const name of ['', 'Loaded', 'Not loaded', 'Failed']) {
+    const radio = el('input', { type: 'radio', name: 'plugin-state', value: name })                    ;
+    radio.checked = name === wanted;
+    radio.onchange = () => { wanted = name; render(); };
+    stateBar.appendChild(el('label', {}, radio, name || 'All'));
+  }
+  sec.append(el('div', { class: 'ld-toolbar' }, text, count), kindBar, stateBar);
   const list = el('div'); sec.appendChild(list);
 
   // Off-by-default plugins load only when listed in EnabledPlugins.
@@ -15730,10 +15743,9 @@ function addPluginsSection(nav     , sections     ) {
   let plugins        = [];
   const matches = (p     ) => {
     const f = text.value.trim().toLowerCase();
-    const kind = KINDS.find(([key]) => key === kindSel.value);
     return (!f || `${p.name} ${p.key} ${p.description || ''}`.toLowerCase().includes(f))
-      && (!kind || kind[2].some(c => (p.capabilities || []).includes(c)))
-      && (!stateSel.value || stateOf(p) === stateSel.value);
+      && (!kinds.size || KINDS.some(([key, , caps]) => kinds.has(key) && caps.some(c => (p.capabilities || []).includes(c))))
+      && (!wanted || stateOf(p) === wanted);
   };
 
   const render = () => {
@@ -15759,7 +15771,7 @@ function addPluginsSection(nav     , sections     ) {
     }
   };
 
-  text.oninput = kindSel.onchange = stateSel.onchange = render;
+  text.oninput = render;
 
   link.onclick = async () => {
     activate(link, sec);
@@ -15770,12 +15782,6 @@ function addPluginsSection(nav     , sections     ) {
 }
 
 const stateOf = (p     )         => p.disabled ? 'Not loaded' : p.error ? 'Failed' : 'Loaded';
-
-function select(label        , options                    )                    {
-  const s = el('select', { title: label, 'aria-label': label })                     ;
-  options.forEach(([value, name]) => s.appendChild(el('option', { value, text: name })));
-  return s;
-}
 
 // Key, label, and the capabilities that count as it.
 const KINDS                               = [

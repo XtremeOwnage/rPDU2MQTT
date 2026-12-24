@@ -13,8 +13,8 @@ Filters above the list:
 | Filter | Options |
 | --- | --- |
 | Text | Name or description |
-| Kind | Sources, Destinations, History, Outlet control, GUI pages |
-| State | Loaded, Not loaded, Failed |
+| Kind (checkboxes) | Any of the ticked: Sources, Destinations, History, Outlet control, GUI pages |
+| State (radio buttons) | All, Loaded, Not loaded, Failed |
 
 ![Plugins page](../assets/screenshots/plugins.webp)
 
