@@ -19,6 +19,7 @@ History is read from the backend set in [History](../system/history.md).
 | Every | auto, 1 min to 12 hours, per day |
 | Of | power (W), energy (kWh), cost ($) |
 | As | bars, lines, areas |
+| Log scale | Logarithmic value axis. Series are not stacked. The percentage chart stays linear. |
 
 A day with no reading is empty, not zero, and is left out of totals.
 
@@ -30,6 +31,7 @@ A day with no reading is empty, not zero, and is left out of totals.
 
 - Filter by **Kinds** and **Tags**, or **Choose nodes**.
 - **stacked** stacks the series. **overlay** adds a second series.
+- **log scale** uses a logarithmic value axis. Series are not stacked.
 - The timeline above the chart zooms: drag across it, double-click, or pick **1 h**, **6 h**, **1 day**, **7 days**.
 
 ## Node Data

@@ -2052,12 +2052,50 @@ function niceStep(raw        ) {
   return ([1, 2, 2.5, 5, 10].find(m => m * mag >= raw - 1e-12) ?? 10) * mag;
 }
 
+/// Logarithmic axis, linear below its lowest decade so zero and negative values can be drawn.
+function logAxis(values          )                                                                                     {
+  const sizes = values.map(Math.abs).filter(v => v > 0 && Number.isFinite(v));
+  if (!sizes.length) return null;
+  const power = (v        ) => Math.floor(Math.log10(v) + 1e-9);
+  // At most five decades, and no finer than an axis label can show.
+  const low = Math.max(power(Math.min(...sizes)), power(Math.max(...sizes)) - 4, -3);
+  const floor = Math.pow(10, low);
+  const at = (v        ) => {
+    const size = Math.abs(v) / floor;
+    return Math.sign(v) * (size <= 1 ? size : 1 + Math.log10(size));
+  };
+  const reach = (peak        ) => {
+    if (peak <= 0) return [];
+    const marks           = [];
+    for (let e = low; ; e++)
+      for (const m of [1, 2, 5]) {
+        marks.push(Number(`${m}e${e}`));
+        if (marks[marks.length - 1] >= peak) return marks;
+      }
+  };
+  const up = reach(Math.max(...values)), down = reach(-Math.min(...values)).map(v => -v);
+  const decade = (v        ) => /^-?1e/.test(v.toExponential());
+  const marks = [...up, ...down];
+  return {
+    at, top: up[up.length - 1] ?? 0, bottom: down[down.length - 1] ?? 0,
+    // In label priority order.
+    ticks: [0, ...marks.filter(decade), ...marks.filter(v => !decade(v))],
+  };
+}
+
+/// The ticks that fit `gap` pixels apart, earlier ones first.
+function spaced(ticks          , y                       , gap = 14)           {
+  const kept           = [];
+  ticks.forEach(t => { if (kept.every(k => Math.abs(y(k) - y(t)) >= gap)) kept.push(t); });
+  return kept;
+}
+
 function barChart(opts
 
  )                             {
   const { days, lines, units } = opts;
   const kind = opts.kind || 'bar';
-  const stacked = opts.stacked && kind !== 'line';
+  const stacked = opts.stacked && kind !== 'line' && !opts.log;
   const has = (d        ) => lines.some(l => l.values[d] != null);
   const dayTotal = (d        ) => lines.reduce((s, l) => s + (l.values[d] ?? 0), 0);
 
@@ -2075,8 +2113,12 @@ function barChart(opts
       : Math.min(...lines.flatMap(l => l.values.map(v => v ?? 0)), 0),
     ...overlaid, 0);
   const step = niceStep(((peak - trough) || 1) / 5);
-  const top = Math.ceil(peak / step - 1e-9) * step, bottom = Math.floor(trough / step + 1e-9) * step;
-  const span = (top - bottom) || step;
+  const log = opts.log
+    ? logAxis([...lines.flatMap(l => l.values.filter((v)              => v != null)), ...overlaid]) : null;
+  const top = log ? log.top : Math.ceil(peak / step - 1e-9) * step;
+  const bottom = log ? log.bottom : Math.floor(trough / step + 1e-9) * step;
+  const at = log ? log.at : (v        ) => v;
+  const span = (at(top) - at(bottom)) || step;
 
   // Fitted charts take the whole pane
   const W = opts.fitTo && opts.fitTo > 0 ? Math.max(280, opts.fitTo) : Math.max(720, days.length * 26);
@@ -2086,7 +2128,7 @@ function barChart(opts
   const slot = plotW / days.length;
   const x = (d        ) => padL + slot * d;
   const barW = Math.min(Math.max(3, slot * 0.72), 48);
-  const y = (v        ) => padT + plotH - ((v - bottom) / span) * plotH;
+  const y = (v        ) => padT + plotH - ((at(v) - at(bottom)) / span) * plotH;
   const zeroY = y(0);
   // A day key is charted without its year
   const tickText = (day        ) => /^\d{4}-\d{2}-\d{2}$/.test(day) ? day.slice(5) : day;
@@ -2097,11 +2139,14 @@ function barChart(opts
   const svg = svgTag('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, class: 'trend-chart' });
 
   const places = step >= 1 ? 0 : Math.min(3, Math.ceil(-Math.log10(step) - 1e-9));
-  for (let v = bottom; v <= top + step / 2; v += step) {
+  const ticks           = [];
+  if (log) ticks.push(...spaced(log.ticks, y));
+  else for (let v = bottom; v <= top + step / 2; v += step) ticks.push(Number(v.toFixed(places)) || 0);
+  for (const v of ticks) {
     const yy = y(v);
     svg.appendChild(svgTag('line', { x1: padL, y1: yy, x2: W - padR, y2: yy, stroke: 'var(--line)', 'stroke-width': 1 }));
     const t = svgTag('text', { x: padL - 6, y: yy + 4, 'text-anchor': 'end', fill: 'var(--muted)', 'font-size': 11 });
-    t.textContent = formatNum(Number(v.toFixed(places)) || 0) + (opts.pct ? '%' : '');
+    t.textContent = formatNum(v) + (opts.pct ? '%' : '');
     svg.appendChild(t);
   }
 
@@ -2214,7 +2259,7 @@ function barChart(opts
     flush();
   }
 
-  // The axis sits at zero, not at the bottom, so which side of it a bar is on is the point.
+  // Zero line.
   svg.appendChild(svgTag('line', { x1: padL, y1: zeroY, x2: W - padR, y2: zeroY, stroke: 'var(--muted)', 'stroke-width': 1 }));
   if (opts.ref != null && opts.ref >= bottom && opts.ref <= top)
     svg.appendChild(svgTag('line', { x1: padL, y1: y(opts.ref), x2: W - padR, y2: y(opts.ref), stroke: 'var(--muted)', 'stroke-width': 1, 'stroke-dasharray': '4 4', class: 'trend-ref' }));
@@ -2283,35 +2328,37 @@ function sparkline(opts
 
   const known = values.filter((v)              => v != null && Number.isFinite(v));
   if (known.length < 2) {
-    // One point is not a trend, and none is not a zero.
     const empty = el('div', { class: 'spark spark-empty', text: known.length ? '—' : '' });
     empty.title = known.length ? 'Only one reading in this window' : 'No readings stored for this window';
     return empty;
   }
 
-  const lo = opts.fromZero === false ? Math.min(...known) : Math.min(...known, 0), hi = Math.max(...known);
-  const span = hi - lo || 1;
+  const log = opts.log ? logAxis(known) : null;
+  const lo = log ? log.bottom : opts.fromZero === false ? Math.min(...known) : Math.min(...known, 0);
+  const hi = log ? log.top : Math.max(...known);
+  const scaled = log ? log.at : (v        ) => v;
+  const span = scaled(hi) - scaled(lo) || 1;
   const x = (i        ) => padL + (values.length === 1 ? 0 : (i * (w - padL - pad)) / (values.length - 1));
-  const y = (v        ) => h - padB - ((v - lo) / span) * (h - padB - pad);
+  const y = (v        ) => h - padB - ((scaled(v) - scaled(lo)) / span) * (h - padB - pad);
 
   const svg = svgTag('svg', {
     viewBox: `0 0 ${w} ${h}`, width: w, height: h, class: 'spark' + (opts.grid ? ' spark-gridded' : ''),
-    // A stretched strip is fine for a bare line, but it would stretch the grid's labels with it.
+    // Stretching would distort the grid labels.
     preserveAspectRatio: opts.grid ? 'xMidYMid meet' : 'none', role: 'img',
     'aria-label': `Trend: ${formatNum(known[0])} to ${formatNum(known[known.length - 1])} ${units}`,
   });
 
   // A light grid, drawn first so it sits behind the line
   if (opts.grid) {
-    const ticks = 4;
-    for (let i = 0; i <= ticks; i++) {
-      const v = lo + (span / ticks) * i, yy = y(v);
+    const ticks = log ? spaced(log.ticks, y).sort((a, b) => a - b) : [0, 1, 2, 3, 4].map(i => lo + (span / 4) * i);
+    ticks.forEach((v, i) => {
+      const yy = y(v);
       svg.appendChild(svgTag('line', { x1: padL, y1: yy, x2: w - pad, y2: yy, class: 'spark-grid' }));
       const label = svgTag('text', { x: padL - 6, y: yy + 3, 'text-anchor': 'end', class: 'spark-axis' });
       // Units on the top line only
-      label.textContent = formatNum(Number(v.toFixed(hi < 10 ? 2 : 0))) + (i === ticks && units ? ' ' + units : '');
+      label.textContent = formatNum(log ? v : Number(v.toFixed(hi < 10 ? 2 : 0))) + (i === ticks.length - 1 && units ? ' ' + units : '');
       svg.appendChild(label);
-    }
+    });
     const steps = 4;
     for (let i = 1; i < steps && opts.at; i++) {
       const idx = Math.round(((values.length - 1) * i) / steps), xx = x(idx);
@@ -2331,13 +2378,13 @@ function sparkline(opts
   defs.appendChild(grad);
   svg.appendChild(defs);
 
-  // A baseline, so a line that runs near the floor is seen to be near the floor.
+  // Baseline.
   svg.appendChild(svgTag('line', {
     x1: pad, y1: (h - pad).toFixed(1), x2: w - pad, y2: (h - pad).toFixed(1),
     stroke: 'var(--line)', 'stroke-width': 1, 'stroke-opacity': '0.7',
   }));
 
-  // Consecutive runs, so a gap in the data is a gap in the line.
+  // Runs of consecutive readings.
   const runs                               = [];
   let run                             = [];
   values.forEach((v, i) => {
@@ -2353,7 +2400,6 @@ function sparkline(opts
       continue;
     }
     const line = r.map(p => `${x(p.i).toFixed(1)},${y(p.v).toFixed(1)}`).join(' L');
-    // The area first, so the line sits on top of it.
     svg.appendChild(svgTag('path', {
       d: `M${line} L${x(r[r.length - 1].i).toFixed(1)},${h - pad} L${x(r[0].i).toFixed(1)},${h - pad} Z`,
       fill: `url(#${fillId})`, stroke: 'none',
@@ -2399,7 +2445,6 @@ function sparkline(opts
     cross.setAttribute('x1', String(at));
     cross.setAttribute('x2', String(at));
     cross.setAttribute('visibility', 'visible');
-    // A moment with no reading has nowhere to put the dot
     if (v == null) cursor.setAttribute('visibility', 'hidden');
     else {
       cursor.setAttribute('cx', String(at));
@@ -2589,6 +2634,9 @@ function openHistorySheet(o                ) {
   const fromHeader = headerWindow();
   let window = fromHeader || (o.window && HISTORY_WINDOWS.some(([q]) => q === o.window) ? o.window : rememberedWindow());
   let metricNow = metric;
+  const logBox = el('input', { title: 'Use a logarithmic scale.' })                    ;
+  logBox.type = 'checkbox';
+  logBox.onchange = () => load();
 
   const load = async () => {
     if (!nodes.length) {
@@ -2625,7 +2673,7 @@ function openHistorySheet(o                ) {
     if (nodes.length > 1 || nodes[0] !== o.lineLabel)
       nodes.forEach(id => legend.appendChild(el('span', { class: 'desc', style: { margin: '0' } }, `${labelOf(id)} (${id})`)));
     plot.appendChild(sparkline({
-      values, color: 'var(--accent)', units, width: 560, height: 160, grid: true,
+      values, color: 'var(--accent)', units, width: 560, height: 160, grid: true, log: logBox.checked,
       at: (i        ) => at[i] ? new Date(at[i]).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '',
     }));
     const when = (i        ) => (at[i] ? new Date(at[i]).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
@@ -2654,7 +2702,7 @@ function openHistorySheet(o                ) {
       const row = el('div', { class: 'hs-part' });
       row.dataset.node = part.id;
       row.appendChild(el('span', { class: 'hs-part-name', text: part.label, title: part.id }));
-      row.appendChild(sparkline({ values: part.vs, color: 'var(--accent)', units, width: 132, height: 34 }));
+      row.appendChild(sparkline({ values: part.vs, color: 'var(--accent)', units, width: 132, height: 34, log: logBox.checked }));
       row.appendChild(el('span', { class: 'hs-part-num', text: part.latest == null ? 'no data' : `${Math.round(part.latest).toLocaleString('en-US')} ${units}` }));
       breakdown.appendChild(row);
     });
@@ -2685,6 +2733,7 @@ function openHistorySheet(o                ) {
   metricSel.value = metricNow;
   metricSel.onchange = () => { metricNow = metricSel.value; load(); };
   picker.appendChild(el('label', { class: 'ld-inst' }, 'Show ', metricSel));
+  picker.appendChild(el('label', { class: 'ld-inst' }, logBox, ' log scale'));
 
   const toNode = btn('Edit node');
   toNode.hidden = !nodes.length || o.editNode === false;
@@ -12955,7 +13004,7 @@ function durationText(seconds        ) {
 /// The return lanes: battery charge and grid export.
 const isReturn = (s     ) => String(s.node || '').endsWith('#in');
 
-/// A return lane is negative, because that is the direction it flows.
+/// Return lanes are negative.
 const signed = (s     )                    =>
   isReturn(s) ? s.values.map((v     ) => (v == null ? null : -Math.abs(v))) : s.values;
 
@@ -13097,8 +13146,12 @@ function trendsPage(nav     , sections     , spec            ) {
   stackBox.type = 'checkbox';
   stackBox.checked = true;
   stackBox.title = 'Stack the series.';
-  // Lines are never stacked.
-  const syncStack = () => { stackBox.disabled = chartSel.value === 'line'; };
+  const logBox = el('input')                    ;
+  logBox.type = 'checkbox';
+  logBox.title = 'Use a logarithmic scale.';
+  // Lines and log scales are never stacked.
+  const syncStack = () => { stackBox.disabled = chartSel.value === 'line' || logBox.checked; };
+  logBox.onchange = () => { syncStack(); draw(); };
   chartSel.onchange = () => { syncStack(); draw(); };
   stackBox.onchange = () => draw();
 
@@ -13154,11 +13207,7 @@ function trendsPage(nav     , sections     , spec            ) {
   rangeSel.onchange = () => {
     unpick(); syncIntervals(); if (!metricChosen) metricSel.value = impliedMetric(); load(); };
 
-  // A counter's readings are not a per-bar quantity; the differences between them are.
-  //
-  // A counter that fell has been reset — some of them re-base weekly, some when the device restarts — and the
-  // reading is then what has accumulated since. That is counted as the bar, and marked: whatever ran before
-  // the reset is gone, so the figure is what is known to have been used, and may be short of the whole bar.
+  // Counter readings to per-bar differences. A fall is a reset, counted from zero and marked.
   // A fall that recovers later, or is under 10%, is noise, not a reset.
   const toDeltas = (b     ) => {
     let resets = 0;
@@ -13292,7 +13341,7 @@ function trendsPage(nav     , sections     , spec            ) {
     let r     ;
     try { r = await api(withInstance('/api/flow/series?' + query, instSel)); }
     catch (e     ) { r = { body: { ok: false, message: 'Could not reach the bridge: ' + (e?.message || 'the request failed') } }; }
-    // A newer pick is already on its way; this answer is for a window nobody is looking at.
+    // Superseded by a newer pick.
     if (picked !== span) return;
     const b = r.body;
     const epoch = epochOf(metricSel.value);
@@ -13328,7 +13377,6 @@ function trendsPage(nav     , sections     , spec            ) {
     if (body?.ok && lead && body.days?.length > 1) {
       body.days = body.days.slice(1);
       if (body.at) body.at = body.at.slice(1);
-      // The marks are per reading, so they lose the lead day with the readings they belong to.
       (body.series || []).forEach((x     ) => {
         x.values = x.values.slice(1);
         if (x.reset) x.reset = x.reset.slice(1);
@@ -13349,7 +13397,8 @@ function trendsPage(nav     , sections     , spec            ) {
 
   const page             = {
     sec, charts, status, body: () => body, load, draw, days, perDay, summable, rate, metricName, cost,
-    stacked: () => stackBox.checked && chartSel.value !== 'line',
+    stacked: () => stackBox.checked && chartSel.value !== 'line' && !logBox.checked,
+    log: () => logBox.checked,
     kind: () => chartSel.value                           , fitTo, leadHeight, section, statusLine, showRange,
   };
 
@@ -13364,6 +13413,7 @@ function trendsPage(nav     , sections     , spec            ) {
     el('label', { class: 'ld-inst' }, 'of ', metricSel),
     el('label', { class: 'ld-inst' }, 'as ', chartSel),
     ...(spec.stackable ? [el('label', { class: 'ld-inst' }, stackBox, ' stacked')] : []),
+    el('label', { class: 'ld-inst' }, logBox, ' log scale'),
     ...(spec.controls?.(page) || []),
     instSel.wrap, status);
   sec.appendChild(bar);
@@ -13441,7 +13491,7 @@ function addTrendsSection(nav     , sections     ) {
         if (exports_) gridLines.push({ label: 'Export', color: '#6fb0e0', values: exports_ });
         p.section(p.perDay() ? 'Grid per day' : 'Grid',
           exports_ ? 'Import above zero, export below.' : 'Import.',
-          barChart({ days, lines: gridLines, units, stacked: true, kind: p.kind(), partial, fitTo: p.fitTo() }), gridLines);
+          barChart({ days, lines: gridLines, units, stacked: true, kind: p.kind(), log: p.log(), partial, fitTo: p.fitTo() }), gridLines);
         drawn++;
       }
 
@@ -13487,7 +13537,7 @@ function addTrendsSection(nav     , sections     ) {
       if (supplyLines.length > 1) {
         p.section(p.perDay() ? `Where the day’s ${p.metricName()} came from` : `Where the ${p.metricName()} is coming from`,
           'Supply above zero; battery charge and grid export below.',
-          barChart({ days, lines: supplyLines, units, stacked: true, kind: p.kind(), partial, fitTo: p.fitTo() }), supplyLines);
+          barChart({ days, lines: supplyLines, units, stacked: true, kind: p.kind(), log: p.log(), partial, fitTo: p.fitTo() }), supplyLines);
         drawn++;
       }
 
@@ -13942,7 +13992,7 @@ function addNodeTrendsSection(nav     , sections     ) {
           (body.deltas ? `Energy per hour, averaged over every day in the window` : `Average ${p.metricName()} in each hour, over every day in the window`)
           + (lines.length < own.length ? ', for the five largest selected nodes.' : '.') + ' An hour with no reading is left empty.',
           barChart({ days: Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, '0')}:00`), lines,
-            units: body.deltas ? `${units}/h` : units, stacked: false, kind: 'line', fitTo: width, height: 220 }), lines);
+            units: body.deltas ? `${units}/h` : units, stacked: false, kind: 'line', log: p.log(), fitTo: width, height: 220 }), lines);
       }
     }
 
@@ -14029,7 +14079,7 @@ function addNodeTrendsSection(nav     , sections     ) {
         'The nodes selected above.' + (!partial ? ''
           : p.kind() === 'bar' ? ' The faded bar is today, still in progress — it counts in the totals below, so far.'
           : ' The last day is today, still in progress — it counts in the totals below, so far.'),
-        barChart({ days, lines, units, stacked: p.stacked(), kind: p.kind(), partial, fitTo: p.fitTo(), height: p.leadHeight(), overlay }), legend);
+        barChart({ days, lines, units, stacked: p.stacked(), kind: p.kind(), log: p.log(), partial, fitTo: p.fitTo(), height: p.leadHeight(), overlay }), legend);
 
       drawInsights(p, series, days, units, partial);
       drawTable(p, series, days, units, partial);

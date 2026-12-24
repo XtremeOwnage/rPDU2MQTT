@@ -428,6 +428,32 @@ chartSel.onchange({});
 await new Promise(r => setTimeout(r, 50));
 if (!query(query(chartsOf(sec), 'svg', true)[0], 'rect', true).some(r => !r.attrs.class)) fail('going back to bars drew no bars');
 
+// Log scale: series start at zero instead of stacking, and the choice is reversible.
+{
+  const logBox = query(query(sec, 'label', true).find(l => /log scale/.test(l.textContent)), 'input');
+  const labels = () => query(query(chartsOf(sec), 'svg', true)[0], 'text', true).filter(t => t.attrs['text-anchor'] === 'end').map(t => t.textContent);
+  const linear = labels().join();
+  logBox.checked = true;
+  logBox.onchange({});
+  if (!stackBox.disabled) fail('stacking is offered on a log scale');
+  if (labels().join() === linear) fail(`the log scale did not change the axis: ${linear}`);
+  logBox.checked = false;
+  logBox.onchange({});
+  if (stackBox.disabled || labels().join() !== linear) fail('turning the log scale off did not restore the chart');
+}
+
+// The log axis keeps order through zero and spaces decades evenly.
+{
+  const axis = sandbox.logAxis([-300, 0, 3, 45, 12000]);
+  const near = (a, b) => Math.abs(a - b) < 1e-9;
+  if (axis.at(0) !== 0 || !near(axis.at(100) - axis.at(10), axis.at(1000) - axis.at(100))) fail('decades are not evenly spaced');
+  if (!near(axis.at(-300), -axis.at(300))) fail('negative values do not mirror positive ones');
+  if (axis.top !== 20000 || axis.bottom !== -500) fail(`the axis runs ${axis.bottom} to ${axis.top}`);
+  const order = [-300, -1, 0, 0.5, 1, 3, 12000].map(axis.at);
+  if (order.some((v, i) => i && v <= order[i - 1])) fail('the log axis is out of order');
+  if (sandbox.logAxis([0, 0]) !== null) fail('a log axis was made from zeros');
+}
+
 console.log('node trends: per-node chart over the chosen range with empty days marked and counted; tags, a text filter '
   + 'and chips select what is charted; totals cover the days that reported; power within a day on a clock axis '
   + 'with kWh integrated; counters differenced; an overlay line on request; the interval is chosen, and widened '

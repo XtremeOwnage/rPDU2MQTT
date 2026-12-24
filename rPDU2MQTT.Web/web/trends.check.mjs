@@ -197,7 +197,9 @@ if (intraHeads.some(h => /Solar share/.test(h)) || query(sec, '.trend-sum')?.chi
 // return have to net against each other.
 const chartSel = query(sec, 'select', true).find(x => (x.children || []).some(o => o.value === 'line'));
 if (!chartSel) fail('no chart type control on the whole-system page');
-if (query(sec, 'input', true).some(i => i.type === 'checkbox')) fail('the whole-system page offers unstacking');
+const boxes = query(sec, 'label', true).filter(l => query(l, 'input', true).some(i => i.type === 'checkbox'));
+if (boxes.some(l => /stacked/.test(l.textContent))) fail('the whole-system page offers unstacking');
+if (!boxes.some(l => /log scale/.test(l.textContent))) fail('no log scale choice on the whole-system page');
 chartSel.value = 'line';
 chartSel.onchange({});
 await new Promise(r => setTimeout(r, 50));
