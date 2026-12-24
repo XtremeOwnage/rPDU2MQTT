@@ -6,25 +6,12 @@ using rPDU2MQTT.Core.Integrations;
 
 namespace rPDU2MQTT.Services;
 
-/// <summary>
-/// Every write to a device — an outlet action, an outlet config field, a OneView group action.
-///
-/// <para>
-/// Ownership is the whole point of this class: a write goes to the PDU the device was actually polled from,
-/// never to whichever PDU happens to be primary, and it runs once (the lease) rather than once per caller.
-/// Which PDU that is comes from the snapshot cache — the same poll that reported the device.
-/// </para>
-/// <para>
-/// When nothing has polled the device, the honest answer is that the write goes nowhere. Guessing at the
-/// primary is how an outlet on the second PDU gets switched through the first.
-/// </para>
-/// </summary>
+/// <summary>Every write to a device, run once and sent to the instance that reported it.</summary>
 public sealed class DeviceOutletControl : IOutletControl
 {
     private readonly Core.Integrations.IPduInstances registry;
     private readonly ISnapshotCache snapshots;
     private readonly ILogger<DeviceOutletControl>? log;
-    // Devices supplied by plugins, which own their own writes — a PDU can't reach someone else's hardware.
     private readonly IntegrationRegistry? integrations;
     private readonly Config? cfg;
     private readonly ISingleOwnerLease lease;
@@ -75,8 +62,6 @@ public sealed class DeviceOutletControl : IOutletControl
             return OutletWriteResult.Refused($"Unknown outlet action '{action}'.");
         }
 
-        // A plugin-supplied device owns its own writes. Checked first, and only ever matching a device this
-        // build actually loaded, so nothing changes for a PDU.
         if (PluginFor(deviceId) is { } control)
         {
             if (!control.Supports(act))
@@ -89,25 +74,10 @@ public sealed class DeviceOutletControl : IOutletControl
             return new OutletWriteResult(applied, message);
         }
 
-        if (!Resolve(deviceId, out var instanceId, out var pdu, out var refusal))
+        if (!Resolve(deviceId, out var instanceId, out _, out var refusal))
             return OutletWriteResult.Refused(refusal);
 
-        var wrote = await lease.RunIfOwnerAsync($"outlet:{deviceId}|{outletIndex}", async ct =>
-        {
-            // Writes change the physical world, so they're worth an Information line whatever the log level.
-            log?.LogInformation("PDU '{Id}': {Device} outlet {Outlet} → {Action}.", instanceId, deviceId, outletIndex, act);
-            switch (act)
-            {
-                case "on": await pdu!.SetOutletStateAsync(deviceId, outletIndex, true, ct); break;
-                case "off": await pdu!.SetOutletStateAsync(deviceId, outletIndex, false, ct); break;
-                case "reboot": await pdu!.ControlOutletAsync(deviceId, outletIndex, "reboot", ct); break;
-                case "resetstats": await pdu!.ResetOutletStatsAsync(deviceId, outletIndex, ct); break;
-            }
-        }, cancellationToken);
-
-        return wrote
-            ? OutletWriteResult.Applied($"{deviceId} outlet {outletIndex}: {act}.")
-            : OutletWriteResult.Refused($"Another instance owns '{deviceId}' outlet {outletIndex}.");
+        return OutletWriteResult.Refused($"Outlets on '{instanceId}' cannot be switched.");
     }
 
     public async Task<string> SetOutletConfig(string deviceId, int outletIndex, string field, string payload, bool isDelay, CancellationToken cancellationToken = default)
@@ -143,6 +113,11 @@ public sealed class DeviceOutletControl : IOutletControl
             if (!registry.All.TryGetValue(instanceId, out var pdu))
             {
                 results.Add($"PDU instance '{instanceId}' is not configured.");
+                continue;
+            }
+            if (!WritesEnabled(instanceId))
+            {
+                results.Add(WritesOff(instanceId));
                 continue;
             }
 
@@ -182,16 +157,23 @@ public sealed class DeviceOutletControl : IOutletControl
             log?.LogWarning("Write dropped: {Refusal}", refusal);
             return false;
         }
+        if (!WritesEnabled(instanceId))
+        {
+            refusal = WritesOff(instanceId);
+            log?.LogWarning("Write dropped: {Refusal}", refusal);
+            return false;
+        }
         refusal = "";
         return true;
     }
 
-    /// <summary>
-    /// The plugin that owns this device id, or null when a built-in PDU does. A plugin names its own
-    /// instance, but the devices it reports carry whatever ids the plugin chose for them — so a write may
-    /// address either. Matching only the instance id is how a write to a plugin's device fell through to
-    /// the PDU path and was silently refused.
-    /// </summary>
+    private bool WritesEnabled(string instanceId)
+        => cfg is null || cfg.Pdus.TryGetValue(instanceId, out var pdu) && pdu.ActionsEnabled;
+
+    private static string WritesOff(string instanceId)
+        => $"Write actions are disabled for PDU instance '{instanceId}' (ActionsEnabled is false).";
+
+    /// <summary>The plugin that owns this device or instance id, or null.</summary>
     private IDeviceControlPlugin? PluginFor(string deviceId)
     {
         if (integrations is null || cfg is null) return null;
@@ -199,8 +181,7 @@ public sealed class DeviceOutletControl : IOutletControl
         var instanceId = InstanceFor(deviceId);
         foreach (var i in integrations.All)
             if (i is IDeviceSourcePlugin device && i is IDeviceControlPlugin control
-                && (string.Equals(device.InstanceId, deviceId, StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(device.InstanceId, instanceId, StringComparison.OrdinalIgnoreCase)))
+                && (device.Owns(cfg, deviceId) || device.Owns(cfg, instanceId)))
                 return control;
         return null;
     }

@@ -71,6 +71,21 @@ public static class IntegrationReports
                    LastError = kv.Value.LastError, Count = kv.Value.Count,
                }, StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>One report for several instances: failed when any failed.</summary>
+    public static IntegrationReport? Combine(IEnumerable<IntegrationReport?> reports)
+    {
+        var all = reports.OfType<IntegrationReport>().ToList();
+        if (all.Count < 2) return all.FirstOrDefault();
+        return new IntegrationReport
+        {
+            Ok = all.Any(r => r.Ok == false) ? false : all.All(r => r.Ok == true) ? true : null,
+            LastAttemptUtc = all.Max(r => r.LastAttemptUtc),
+            LastSuccessUtc = all.Max(r => r.LastSuccessUtc),
+            LastError = all.FirstOrDefault(r => r.Ok == false)?.LastError,
+            Count = all.Sum(r => r.Count),
+        };
+    }
+
     public static IntegrationReport? Freshest(IEnumerable<ProcessInfo> processes, string id)
         => processes.Where(p => (DateTime.UtcNow - p.TimestampUtc).TotalSeconds <= ProcessRegistry.StaleAfterSeconds)
                     .OrderByDescending(p => p.TimestampUtc)

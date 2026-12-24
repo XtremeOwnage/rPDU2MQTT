@@ -47,11 +47,8 @@ public interface IPduInstances
 /// <summary>An integration that supplies PDU instances. The host attaches it once at startup.</summary>
 public interface IPduInstanceProvider
 {
-    PduAttachment Attach(Config cfg, ISnapshotCache snapshots);
+    IPduInstances Attach(Config cfg, ISnapshotCache snapshots);
 }
-
-/// <summary>The instances, and the reader that polls them.</summary>
-public sealed record PduAttachment(IPduInstances Instances, IDeviceReader? Reader);
 
 /// <summary>Used when no PDU plugin is loaded.</summary>
 public sealed class NoPduInstances : IPduInstances
