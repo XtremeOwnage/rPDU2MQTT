@@ -1406,7 +1406,7 @@ nodes feeding them, and breaker tiers. A recorded channel the bridge no longer r
 changed automatically):
 
 - a channel mapped to more than one breaker,
-- a channel drawing power that no breaker is mapped to,
+- a node drawing power with no breaker mapped to it or above it,
 - a breaker marked unused whose channel is drawing power,
 - a double-pole breaker with a clamp on one leg only,
 - a breaker reading more current than its rating,

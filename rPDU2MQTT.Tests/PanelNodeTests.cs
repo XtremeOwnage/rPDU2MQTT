@@ -56,12 +56,10 @@ public class PanelNodeTests
     {
         var g = Build(Wiring(), new() { ["ch5|realpower"] = 240, ["ch1|realpower"] = 1100, ["ch2|realpower"] = 1150 });
 
-        // The channel already is the circuit: a tier above it would carry the same 240 W under a second name.
         Assert.Null(Node(g, "breaker:main_panel:B06"));
         Assert.Equal(240, Node(g, "ch5")!.Value);
         var fed = Assert.Single(g.Links, l => l.Source == "main" && l.Target == "ch5");
         Assert.Equal(240, fed.Value);
-        // An unused slot is not a tier either.
         Assert.Null(Node(g, "breaker:main_panel:B09"));
     }
 
@@ -85,9 +83,9 @@ public class PanelNodeTests
         var g = Build(Wiring(), new() { ["ch5|realpower"] = 240, ["ch1|realpower"] = 1100, ["ch2|realpower"] = 1150 });
 
         var range = Node(g, "breaker:main_panel:1,3")!;
-        Assert.Equal("Range", range.Label);                // the directory's own words name the tier
+        Assert.Equal("Range", range.Label);
         Assert.Equal("breaker", range.Kind);
-        Assert.Equal(2250, range.Value);                   // one tier, worth both its legs
+        Assert.Equal(2250, range.Value);
         Assert.Contains(g.Links, l => l.Source == "main" && l.Target == "breaker:main_panel:1,3");
         Assert.Contains(g.Links, l => l.Source == "breaker:main_panel:1,3" && l.Target == "ch1");
     }
@@ -96,13 +94,12 @@ public class PanelNodeTests
     public void AChannelNamedAfterItself_TakesTheNameOfTheBreakerMeasuringIt()
     {
         var flow = Wiring();
-        flow.Nodes.Single(n => n.Id == "ch5").Label = "ch5";      // an input number, not a circuit
+        flow.Nodes.Single(n => n.Id == "ch5").Label = "ch5";
         flow.Nodes.Single(n => n.Id == "ch1").Label = "Range leg A";
 
         var g = Build(flow, new() { ["ch5|realpower"] = 240, ["ch1|realpower"] = 1100, ["ch2|realpower"] = 1150 });
 
         Assert.Equal("Kitchen lights", Node(g, "ch5")!.Label);
-        // A name someone has given the channel is left alone.
         Assert.Equal("Range leg A", Node(g, "ch1")!.Label);
     }
 
@@ -110,15 +107,12 @@ public class PanelNodeTests
     public void ThePanelDoesNotCountACircuitTwice_EvenWhereItWasWiredStraightToTheChannel()
     {
         var flow = Wiring();
-        // How the schedule used to wire a mapped circuit: straight from the panel to the channel.
         flow.Links.Add(new EnergyFlowLink { From = "main", To = "ch5" });
         flow.Links.Add(new EnergyFlowLink { From = "main", To = "ch1" });
 
         var g = Build(flow, new() { ["ch5|realpower"] = 240, ["ch1|realpower"] = 1100, ["ch2|realpower"] = 1150 });
 
-        // The single-channel breaker is that channel, so the panel feeds it once — not twice over two names.
         Assert.Single(g.Links, l => l.Source == "main" && l.Target == "ch5");
-        // A leg of a double-pole hangs under the breaker, so the link straight from the panel is dropped.
         Assert.DoesNotContain(g.Links, l => l.Source == "main" && l.Target == "ch1");
         Assert.Equal(2490, Node(g, "main")!.Value);
     }
@@ -164,7 +158,6 @@ public class PanelNodeTests
     public void ABreakerWhoseChannelIsNotANode_KeepsATierOfItsOwn_RatherThanVanishing()
     {
         var flow = Wiring();
-        // A clamp pointing at something the config does not have: the breaker is still in the directory.
         flow.Clamps.Single(c => c.Channel == "ch5").Channel = "nothing_reads_this";
 
         var g = Build(flow, new() { ["ch5|realpower"] = 240 });
@@ -211,15 +204,47 @@ public class PanelNodeTests
         Assert.Contains(found, x => x.Kind == PanelAudit.UnusedLive && x.Channels.Contains("ch9"));
         Assert.Contains(found, x => x.Kind == PanelAudit.ChannelUnmapped && x.Channels.Contains("ch7"));
         Assert.Contains(found, x => x.Kind == PanelAudit.HalfClamped && x.Breakers.Contains("main_panel/1,3"));
-        // A channel barely reading is noise, not a circuit nobody mapped.
         Assert.DoesNotContain(found, x => x.Kind == PanelAudit.ChannelUnmapped && x.Channels.Contains("ch5"));
     }
+
+    [Fact]
+    public void NodesAtOrUnderABreaker_AreNotReportedAsUnmapped()
+    {
+        var flow = Wiring();
+        flow.Panels[0].Breakers.Add(new BreakerConfig { Slot = 22, Number = "22" });
+        flow.Panels[0].Breakers.Add(new BreakerConfig { Slot = 5, Number = "5", Node = "water_heater" });
+        flow.Links.Add(new() { From = "breaker:main_panel:22", To = "strip" });
+        flow.Links.Add(new() { From = "strip", To = "tree" });
+        flow.Links.Add(new() { From = "ch5", To = "lamp" });
+        flow.Parents["element"] = "water_heater";
+
+        Assert.Empty(Unmapped(flow, "water_heater", "strip", "tree", "lamp", "element"));
+    }
+
+    [Fact]
+    public void NodesWithNoBreakerAbove_AreReportedAsUnmapped()
+    {
+        var flow = Wiring();
+        flow.Panels.Add(new PanelConfig { Id = "sub", Name = "Sub", Node = "sub" });
+        flow.Links.Add(new() { From = "breaker:main_panel:1,3", To = "sub" });
+        flow.Links.Add(new() { From = "sub", To = "subload" });
+        flow.Links.Add(new() { From = "main", To = "direct" });
+        flow.Links.Add(new() { From = "breaker:main_panel:99", To = "stale" });
+        flow.Links.Add(new() { From = "loop_a", To = "loop_b" });
+        flow.Links.Add(new() { From = "loop_b", To = "loop_a" });
+
+        string[] nodes = ["orphan", "subload", "direct", "stale", "loop_a"];
+        Assert.Equal(nodes, Unmapped(flow, nodes));
+    }
+
+    private static string[] Unmapped(EnergyFlowConfig flow, params string[] nodes)
+        => [.. PanelAudit.Check(flow, new Fixed(nodes.ToDictionary(n => n + "|realpower", _ => 41.0)), nodes)
+            .Where(x => x.Kind == PanelAudit.ChannelUnmapped).SelectMany(x => x.Channels)];
 
     [Fact]
     public void AClampPointedAtABreakersOwnTier_IsReported()
     {
         var flow = Wiring();
-        // What picking a breaker tier in the channel list leaves behind: a breaker measured by itself.
         flow.Clamps.Single(c => c.Channel == "ch5").Channel = "breaker:main_panel:B06";
 
         var f = Assert.Single(PanelAudit.Check(flow, new Fixed(new()), null), x => x.Kind == PanelAudit.ChannelIsATier);
@@ -254,8 +279,6 @@ public class PanelNodeTests
     public void ACircuitWiredFromSomewhereElseAsWell_IsReported()
     {
         var flow = Wiring();
-        // The circuit is beneath its panel through the directory, and wired again from another node: on the
-        // graph it hangs off both, and its power is counted under each.
         flow.Nodes.Add(new() { Id = "shed_feed", Kind = "breaker" });
         flow.Links.Add(new() { From = "shed_feed", To = "ch5" });
 
@@ -269,7 +292,6 @@ public class PanelNodeTests
     public void ACircuitFedByItsOwnPanel_IsNotReportedTwice()
     {
         var flow = Wiring();
-        // The link the schedule wrote before the breaker was a tier: the same feed, said twice.
         flow.Links.Add(new() { From = "main", To = "ch5" });
 
         Assert.DoesNotContain(PanelAudit.Check(flow, new Fixed(new()), null), x => x.Kind == PanelAudit.CircuitMultiFed);

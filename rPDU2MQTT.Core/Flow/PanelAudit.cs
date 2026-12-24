@@ -2,15 +2,12 @@ using rPDU2MQTT.Models.Config;
 
 namespace rPDU2MQTT.Core.Flow;
 
-/// <summary>Something the panel mapping says that cannot all be true, or that the live readings contradict (#457).</summary>
+/// <summary>A problem found in the panel mapping (#457).</summary>
 /// <param name="Kind">What was found, for the page to group and style by.</param>
 /// <param name="Breakers">The breakers involved, as "panel/number".</param>
 public sealed record PanelFinding(string Kind, string Severity, string Message, IReadOnlyList<string> Breakers, IReadOnlyList<string> Channels);
 
-/// <summary>
-/// Checks the panel mapping against itself and against what the channels are reading (#457). Every finding is a
-/// report naming what is involved; nothing here changes the mapping.
-/// </summary>
+/// <summary>Checks the panel mapping against itself and the live readings (#457).</summary>
 public static class PanelAudit
 {
     public const string ChannelShared = "channel-shared";
@@ -22,10 +19,10 @@ public static class PanelAudit
     public const string PanelMultiFed = "panel-multi-fed";
     public const string CircuitMultiFed = "circuit-multi-fed";
 
-    /// <summary>Power below this, in watts, is noise rather than a circuit drawing something.</summary>
+    /// <summary>Power at or below this, in watts, is ignored as noise.</summary>
     public const double Floor = 5;
 
-    /// <param name="channels">Node ids that could be monitor channels, so one drawing power with no breaker can be named.</param>
+    /// <param name="channels">Node ids to check for a missing breaker.</param>
     public static IReadOnlyList<PanelFinding> Check(EnergyFlowConfig? flow, IFlowValueSource? live, IEnumerable<string>? channels = null,
         string metric = FlowGraphBuilder.DefaultMetric)
     {
@@ -36,7 +33,7 @@ public static class PanelAudit
         string Ref(BreakerChain c) => Circuits.RefOf(c);
         double? Read(string node, string m = "") => live is not null && live.TryGetValue(node, string.IsNullOrEmpty(m) ? metric : m, out var v) ? v : null;
 
-        // What feeds each node, as the config wires it by hand.
+        // Configured feeders of each node.
         var feeders = new Dictionary<string, List<string>>(ids);
         void Feeds(string? from, string? to)
         {
@@ -48,8 +45,7 @@ public static class PanelAudit
         foreach (var (child, parent) in f.Parents) Feeds(parent, child);
         List<string> FedBy(string? node) => node is not null && feeders.TryGetValue(node, out var list) ? list : [];
 
-        // A panel is fed from one place. Two feeders split its power across both on the diagram, and the
-        // supply that is not really there is counted anyway.
+        // Panels with more than one feeder.
         foreach (var panel in f.Panels)
         {
             var fed = FedBy(panel.Node);
@@ -59,7 +55,7 @@ public static class PanelAudit
                     [], [.. fed]));
         }
 
-        // One channel measuring two breakers: at most one of them is right, and both are reporting its power.
+        // Channels mapped to more than one breaker.
         var byChannel = new Dictionary<string, List<BreakerChain>>(ids);
         foreach (var chain in map.Chains)
             foreach (var ch in PanelNodes.Channels(chain))
@@ -78,13 +74,13 @@ public static class PanelAudit
             var state = BreakerState.Of(b.State);
             var chans = PanelNodes.Channels(chain);
 
-            // A clamp pointed at a breaker's own tier: nothing reads that, so the breaker measures itself.
+            // Clamps pointed at a breaker's own tier.
             foreach (var ch in chans.Where(c => c.StartsWith("breaker:", StringComparison.OrdinalIgnoreCase)))
                 found.Add(new PanelFinding(ChannelIsATier, "bad",
                     $"{Ref(chain)} is mapped to {ch}, which is a breaker's own tier rather than something that reads. Pick the monitor channel measuring the circuit; until then the breaker has no power.",
                     [Ref(chain)], [ch]));
 
-            // A breaker written off as unused, with its channel drawing power.
+            // Unused breakers drawing power.
             if (state == BreakerState.Unused)
                 foreach (var ch in chans)
                     if (Read(ch) is { } w && w > Floor)
@@ -92,20 +88,20 @@ public static class PanelAudit
                             $"{Ref(chain)} is marked unused, but {ch} is drawing {Math.Round(w)} W. Either it feeds something after all, or the clamp is on another circuit.",
                             [Ref(chain)], [ch]));
 
-            // Half of a 240 V circuit is not the circuit: one clamp on a two-pole breaker leaves its power unknown.
+            // Double-pole breakers with one leg measured.
             if (Math.Max(1, b.Poles) == 2 && !chain.Legs.Any(l => l.Clamp?.Whole == true) && chain.Legs.Count(l => l.Channel is not null) == 1)
                 found.Add(new PanelFinding(HalfClamped, "warn",
                     $"{Ref(chain)} is a double-pole breaker with only one leg measured, so its power stays unknown. Clamp the other leg, or tick “one CT measures the whole circuit”.",
                     [Ref(chain)], [.. chans]));
 
-            // More current than the breaker is rated for: the mapping, the clamp's rating, or the circuit is wrong.
+            // Breakers over their rating.
             if (b.Amps is > 0 && PanelMap.Power(chain, live, "current", out var gap) is { } amps && gap == PowerGap.None && amps > b.Amps.Value)
                 found.Add(new PanelFinding(OverRating, "bad",
                     $"{Ref(chain)} reads {Math.Round(amps, 1)} A on a {b.Amps} A breaker. A breaker over its rating trips; check that the clamp is on the right wire and its rating is right.",
                     [Ref(chain)], [.. chans]));
         }
 
-        // A circuit hanging off the graph twice: beneath its panel, and wired again from somewhere else.
+        // Circuits also fed from outside their panel.
         foreach (var b in PanelNodes.For(f))
         {
             var extra = FedBy(b.Id).Where(x => !ids.Equals(x, b.PanelNode)).ToList();
@@ -115,12 +111,30 @@ public static class PanelAudit
                 [Ref(b.Chain)], [.. extra]));
         }
 
-        // A channel drawing power that no breaker claims: something is metered that the directory does not know about.
+        // Nodes drawing power with no breaker at or above them.
         var mapped = new HashSet<string>(byChannel.Keys, ids);
+        foreach (var chain in map.Chains)
+        {
+            mapped.Add(PanelNodes.IdFor(chain.Panel.Id, chain.Breaker.Number));
+            if (!string.IsNullOrWhiteSpace(chain.Breaker.Node)) mapped.Add(chain.Breaker.Node.Trim());
+        }
         var panelNodes = new HashSet<string>(f.Panels.Select(p => p.Node).Where(x => !string.IsNullOrWhiteSpace(x))!, ids);
+        // Stops at a panel: its feeding breaker does not cover its circuits.
+        bool UnderBreaker(string node)
+        {
+            var seen = new HashSet<string>(ids);
+            var queue = new Queue<string>([node]);
+            while (queue.TryDequeue(out var at))
+            {
+                if (!seen.Add(at) || panelNodes.Contains(at)) continue;
+                if (mapped.Contains(at)) return true;
+                foreach (var from in FedBy(at)) queue.Enqueue(from);
+            }
+            return false;
+        }
         foreach (var node in (channels ?? []).Distinct(ids))
         {
-            if (mapped.Contains(node) || panelNodes.Contains(node)) continue;
+            if (panelNodes.Contains(node) || UnderBreaker(node)) continue;
             if (Read(node) is not { } w || w <= Floor) continue;
             found.Add(new PanelFinding(ChannelUnmapped, "warn",
                 $"{node} is drawing {Math.Round(w)} W and no breaker is mapped to it. Map it to the breaker it measures, so its power is counted as a circuit.",
