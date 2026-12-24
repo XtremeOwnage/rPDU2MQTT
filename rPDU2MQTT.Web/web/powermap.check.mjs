@@ -82,6 +82,11 @@ kube.value = 24;
 const wired = sandbox.powerMap({ ...graph, links: links.filter(l => l.target !== 'b1') }, devices, [{ source: 'panel', target: 'b1' }]);
 if (!wired.edges.some(e => e.to === 'b1' && e.value === 0)) fail('a link left out at zero is not drawn');
 
+// Cable widths are in proportion to the load, and only a cable that carries something has an arrow.
+const cable = (to) => query(sec, 'g', true).find(g => g.attrs['data-to'] === to), widthOf = (to) => Number(query(cable(to), 'path', true)[0].attrs['stroke-width']);
+if (Math.abs(widthOf('pdu:rack-2') / widthOf('pdu:rack-1') - 294 / 134) > 0.1) fail(`294 W and 134 W are drawn ${widthOf('pdu:rack-2')} and ${widthOf('pdu:rack-1')} wide`);
+if (!query(cable('pdu:rack-2'), 'path', true)[1].attrs.d || query(cable('device:old nas'), 'path', true)[1].attrs.d) fail('the arrows do not show which cables carry load');
+
 // The wheel zooms about the pointer, a drag pans, and a drag is not a click.
 const pane = query(sec, '.pm-pane', true)[0];
 pane.clientWidth = 800; pane.clientHeight = 600;
@@ -112,7 +117,12 @@ if (query(sec, '.pm-pane', true).length || !query(sec, '.sankey-svg', true).leng
 
 // Layout: no two cards overlap, and every cable has a route.
 for (let i = 1; i <= 24; i++) { node(`p${i}`, `B1-${i}`, 'solar', 100); link(`p${i}`, 'string', 100); }
-node('string', 'B1', 'solar', 2400); link('string', 'panel', 2400);
+node('string', 'B1', 'solar', 2400); link('string', 'inv', 2400);
+node('inv', 'Inverter', 'inverter', 2000); link('inv', 'panel', 2000);
+node('grid', 'Grid', 'grid', 100); link('grid', 'inv', 100);
+node('grid#export', 'Grid (export)', 'grid', 900); link('inv', 'grid#export', 900);
+node('grid#untracked', 'Grid: Untracked', 'unmeasured', 0); link('grid', 'grid#untracked', 0);
+node('battery', 'Battery', 'battery', 400); link('battery', 'inv', 400);
 const map = sandbox.powerMap(graph, devices);
 for (const pane of [[], [900, 900], [1600, 700]]) {
 const at = sandbox.pmLayout(map, ...pane);
@@ -122,12 +132,29 @@ for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++
   const [a, p] = boxes[i], [b, q] = boxes[j];
   if (p.x < q.x + q.w && q.x < p.x + p.w && p.y < q.y + q.h && q.y < p.y + p.h) fail(`${a} and ${b} overlap`);
 }
-if (at.routes.some(r => !r.d || /NaN|undefined/.test(r.d))) fail('a cable has no route');
+if (at.routes.some(r => r.turns.length < 2 || r.turns.flat().some(v => !Number.isFinite(v)))) fail('a cable has no route');
 map.edges.forEach((e, i) => map.edges.forEach((f, j) => {
   if (i < j && e.outlet != null && f.outlet != null && Math.abs(at.routes[i].x - at.routes[j].x) < 100 && Math.abs(at.routes[i].y - at.routes[j].y) < 18)
     fail(`the pills of outlets ${e.outlet} and ${f.outlet} overlap`);
 }));
-map.edges.forEach((e) => { if (at.box.get(e.from).y >= at.box.get(e.to).y) fail(`${e.from} is drawn below ${e.to}`); });
+// Regions hold their own cards only, and sit inside one another or apart.
+at.regions.forEach((r, i) => at.regions.slice(i + 1).forEach(q => {
+  const cross = r.x < q.x + q.w && q.x < r.x + r.w && r.y < q.y + q.h && q.y < r.y + r.h;
+  const holds = (a, b) => b.x >= a.x && b.y >= a.y && b.x + b.w <= a.x + a.w && b.y + b.h <= a.y + a.h;
+  if (cross && !holds(r, q) && !holds(q, r)) fail(`the regions ${r.id} and ${q.id} overlap`);
+}));
+boxes.forEach(([id, b]) => at.regions.forEach(r => {
+  if (b.x < r.x + r.w && r.x < b.x + b.w && b.y < r.y + r.h && r.y < b.y + b.h && !(b.x >= r.x && b.x + b.w <= r.x + r.w && b.y >= r.y && b.y + b.h <= r.y + r.h)) fail(`${id} lies across the border of ${r.id}`);
+}));
+const region = (id) => at.regions.find(r => r.id === id) || fail(`no region ${id}: ${at.regions.map(r => r.id).join(', ')}`);
+const isIn = (id, r) => { const b = at.box.get(id); return b.x >= r.x && b.x < r.x + r.w && b.y >= r.y && b.y < r.y + r.h; };
+if (!isIn('p1', region('region:solar')) || !isIn('string', region('region:solar')) || isIn('panel', region('region:solar'))) fail('the solar region does not hold the solar nodes');
+if (!isIn('b1', region('region:panel')) || !isIn('device:kube06', region('region:panel'))) fail('the panel region does not hold what the panel feeds');
+for (const [side, id] of [['grid-import', 'grid'], ['grid-import', 'grid#untracked'], ['grid-export', 'grid#export'], ['battery', 'battery']]) if (!isIn(id, region(`region:${side}:inv`))) fail(`${id} is not in the ${side} region`);
+const inv = at.box.get('inv');
+if (!(region('region:grid-export:inv').x > inv.x + inv.w)) fail('grid export is not right of the inverter');
+for (const side of ['grid-import', 'battery']) { const r = region(`region:${side}:inv`); if (!(r.x + r.w < inv.x)) fail(`${side} is not left of the inverter`); }
+map.edges.forEach((e) => { if ([e.from, e.to].some(id => /^(grid|battery)/.test(id))) return; if (at.box.get(e.from).y >= at.box.get(e.to).y) fail(`${e.from} is drawn below ${e.to}`); });
 // No cable runs through a card it does not belong to.
 map.edges.forEach((e, i) => at.routes[i].turns.slice(1).forEach((q, k) => {
   const p = at.routes[i].turns[k];
@@ -136,8 +163,56 @@ map.edges.forEach((e, i) => at.routes[i].turns.slice(1).forEach((q, k) => {
   });
 }));
 }
+// Inputs in series are a chain whose load adds up, and strings in parallel share a region.
+{
+  const n = [{ id: 'mppt', label: 'MPPT', kind: 'node', value: 90, inputWiring: 'parallel' }, { id: 'pv', label: 'Solar', kind: 'solar', value: 90 }], l = [{ source: 'mppt', target: 'pv', value: 90, known: true }], order = [];
+  for (const s of ['x', 'y']) {
+    n.push({ id: s, label: s, kind: 'solar', value: 45, inputWiring: 'series' }); l.push({ source: s, target: 'mppt', value: 45, known: true });
+    for (const i of [3, 1, 2]) { n.push({ id: s + i, label: s + i, kind: 'solar', value: i === 2 ? null : 20 }); l.push({ source: s + i, target: s, value: i === 2 ? 0 : 20, known: i !== 2 }); order.push({ source: s + i, target: s }); }
+  }
+  const chain = (m) => m.edges.filter(e => e.series && e.from.startsWith('x')).map(e => `${e.from}>${e.to}:${e.value}`).sort().join(' ');
+  const pv = sandbox.powerMap({ nodes: n, links: l }, [], order);
+  if (chain(pv) !== 'x1>x2:40 x2>x:40 x3>x1:20') fail(`the panels are not chained in link order: ${chain(pv)}`);
+  if (chain(sandbox.powerMap({ nodes: n, links: l }, [], order, 'current')) !== 'x1>x2:20 x2>x:20 x3>x1:20') fail('panels in series do not share one current');
+  for (const pane of [[], [900, 900], [400, 900]]) {
+    const at = sandbox.pmLayout(pv, ...pane), titles = at.regions.map(r => r.title).sort().join(', ');
+    if (titles !== '2 in parallel, Solar') fail(`the wiring is not shown: ${titles}`);
+    if (at.box.size !== n.length || at.routes.some((r, i) => r.turns.length < 2 && !pv.edges[i].framed)) fail('a string is not drawn');
+    // A string frames its panels, and its cable leaves from the frame.
+    const x = at.box.get('x'), out = at.routes[pv.edges.findIndex(e => e.from === 'x')].turns[0];
+    if ([1, 2, 3].map(i => at.box.get('x' + i)).some(p => p.x < x.x || p.y < x.y || p.x + p.w > x.x + x.w || p.y + p.h > x.y + x.h)) fail('a string does not frame its panels');
+    if (Math.abs(out[1] - x.y - x.h) > 1) fail('the cable of a string does not leave from its frame');
+  }
+}
+// Cables do not cross or lie on each other where a clear way exists.
+{
+  const legs = (r) => r.turns.slice(1).map((p, k) => [Math.min(p[0], r.turns[k][0]), Math.min(p[1], r.turns[k][1]), Math.max(p[0], r.turns[k][0]), Math.max(p[1], r.turns[k][1])]);
+  const n = [], l = [], add = (id, kind, value, more) => n.push({ id, label: id, kind, value, ...more }), join = (source, target, value) => l.push({ source, target, value, known: true });
+  add('Solar', 'solar', 12600); add('inv', 'inverter', 12600); join('Solar', 'inv', 12600);
+  for (const [id, value] of [['MPPT_1', 2790], ['MPPT_2', 7010], ['MPPT_3', 2760]]) { add(id, 'node', value); join(id, 'Solar', value); }
+  for (const [id, to, watts] of [['B1', 'MPPT_2', 348], ['B2', 'MPPT_2', 350], ['C1', 'MPPT_3', 309]]) {
+    add(id, 'solar', watts * 12, { inputWiring: 'series' }); join(id, to, watts * 12);
+    for (let i = 1; i <= 12; i++) { add(`${id}-${i}`, 'solar', watts); join(`${id}-${i}`, id, watts); }
+  }
+  const pv = sandbox.powerMap({ nodes: n, links: l }, []);
+  pv.edges.forEach(e => { e.room = Math.max(4, e.value / 500); });
+  for (const pane of [[], [1500, 800], [900, 900], [400, 900]]) {
+    const at = sandbox.pmLayout(pv, ...pane);
+    at.routes.forEach((a, i) => at.routes.slice(i + 1).forEach((b, k) => {
+      const [p, q] = [pv.edges[i], pv.edges[i + 1 + k]];
+      if (legs(a).some(s => legs(b).some(t => s[0] < t[2] + 1 && t[0] < s[2] + 1 && s[1] < t[3] + 1 && t[1] < s[3] + 1)))
+        fail(`the cable of ${p.from} meets the cable of ${q.from} at ${pane.join(' by ')}`);
+    }));
+  }
+}
+// Series and parallel are offered on the DC side only.
+{
+  const kinds = { pv: 'solar', mppt: 'node', inv: 'inverter', grid: 'grid', bat: 'battery', panel: 'panel', load: 'node' };
+  const dc = sandbox.dcSide(id => kinds[id], [['pv', 'mppt'], ['mppt', 'inv'], ['grid', 'inv'], ['inv', 'bat'], ['inv', 'panel'], ['panel', 'load']].map(([From, To]) => ({ From, To })));
+  if ([...dc].sort().join() !== 'bat,mppt,pv') fail(`the DC side is ${[...dc].join(', ')}`);
+}
 const wide = sandbox.pmLayout(map), fitted = sandbox.pmLayout(map, 900, 900);
 if (!(fitted.width < wide.width)) fail('a crowded node does not stack its loads');
 
-console.log('power map: outlets, feeds, states, idle loads, zoom, pan and layout');
+console.log('power map: outlets, feeds, states, idle loads, widths, regions, zoom, pan and layout');
 process.exit(0);

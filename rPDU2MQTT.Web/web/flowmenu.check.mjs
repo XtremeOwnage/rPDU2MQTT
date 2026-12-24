@@ -84,7 +84,7 @@ const sec = query(getEl('sections'), '.section', true).find(s => s.classList.con
 if (!sec) fail('the Flow page did not open');
 
 const barFor = (id) => query(sec, 'rect', true).find(r => (r.attrs || {})['data-node'] === id);
-const menu = () => query(sec, '.ctx-menu');
+const menu = () => query(query(sec, '.flow-stage') || {}, '.ctx-menu');
 const items = () => query(menu() || {}, '.ctx-menu-item', true);
 const itemSaying = (t) => items().find(b => (b.textContent || '') === t);
 const rightClick = (id) => {

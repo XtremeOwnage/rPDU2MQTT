@@ -155,7 +155,10 @@ export function pmPath(turns: number[][], r: number): PmPath {
   return { pts, at, length: at[at.length - 1] };
 }
 
-const PM_DOT_GAP = 48, PM_DOT_SPEED = 26, PM_DOT_MS = 33;
+const PM_DOT_GAP = 48, PM_DOT_MS = 33;
+
+/// Steps, so a small change of load does not make the dots jump.
+const pmDotSpeed = (width: number) => 16 * Math.max(1, Math.round(Math.sqrt(width)));
 
 /// Dots along the lines, on a canvas of their own so the drawing is not repainted.
 export function pmDots(canvas: any, live: () => boolean, lines: () => { path: PmPath; width: number }[], view: () => PmView) {
@@ -169,12 +172,12 @@ export function pmDots(canvas: any, live: () => boolean, lines: () => { path: Pm
     g.setTransform(ratio, 0, 0, ratio, 0, 0);
     g.clearRect(0, 0, cw, ch);
     if (!live()) return;
-    const v = view(), from = (now / 1000 * PM_DOT_SPEED) % PM_DOT_GAP;
+    const v = view();
     g.fillStyle = colour;
     g.beginPath();
     lines().forEach(({ path, width }) => {
-      const r = Math.max(0.8, Math.min(width * 0.42, 2.4) * v.z);
-      for (let s = from, i = 1; s < path.length; s += PM_DOT_GAP) {
+      const r = Math.max(0.8, Math.min(width * 0.3 + 0.5, 6) * v.z);
+      for (let s = (now / 1000 * pmDotSpeed(width)) % PM_DOT_GAP, i = 1; s < path.length; s += PM_DOT_GAP) {
         while (path.at[i] < s) i++;
         const t = (s - path.at[i - 1]) / (path.at[i] - path.at[i - 1] || 1), a = path.pts[i - 1], b = path.pts[i];
         const x = v.x + (a[0] + (b[0] - a[0]) * t) * v.z, y = v.y + (a[1] + (b[1] - a[1]) * t) * v.z;

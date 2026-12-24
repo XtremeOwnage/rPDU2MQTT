@@ -28,6 +28,7 @@ title: Nodes
 | Kind | `Kind`: `node`, `panel`, `breaker`, `inverter`, `battery`, `solar`, `grid`, `load` |
 | Counts toward | `Balance` list: Solar, Grid, Battery, Home or nothing |
 | Mode | `Mode`. See [How a node gets its value](index.md#how-a-node-gets-its-value) |
+| Inputs wired in | `InputWiring`: `series` or `parallel`. Shown on DC nodes that something feeds. See [Series and parallel](index.md#series-and-parallel) |
 | Gauge max | `Max`, in the metric's unit |
 | Live value bindings | `Sources[]` |
 | Fed by / Feeds | `Links` |

@@ -162,6 +162,7 @@ const kinds = query(query(aCard(), '.sa-string-head'), 'select.sa-type');
 kinds.value = 'q';
 kinds.onchange({});
 const typed = flow().Nodes.filter(n => order().includes(n.Id));
+if (!query(sec, '.sa-type', true).every(k => query(k, 'option', true).some(o => o.textContent === '400 W · Q PEAK 400'))) fail('the panel type lists do not show the wattage');
 if (!typed.length || !typed.every(n => n.Sources.every(s => s.Settings?.PanelType === 'q'))) fail('setting a string’s panel type did not reach every panel');
 const rating = () => query(aCard(), '.sa-string-rating')?.textContent || '';
 if (!/Voc 91 V/.test(rating()) || !/Isc 11\.1 A/.test(rating()) || !/0\.80 kWp/.test(rating())) fail(`the string rating is wrong: ${rating()}`);
