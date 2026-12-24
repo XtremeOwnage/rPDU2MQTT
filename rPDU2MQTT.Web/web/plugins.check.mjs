@@ -10,8 +10,8 @@ const fail = (m) => { console.error('plugins check FAILED: ' + m); process.exit(
 
 const config = { Pdus: {}, DisabledPlugins: ['vertiv'], EnergyFlow: { Nodes: [], Links: [] } };
 const plugins = [
-  { key: 'tigo', name: 'Tigo TAP', version: '1.0.0', bundled: true, disabled: false, integrations: ['tigo'] },
-  { key: 'vertiv', name: 'Vertiv rPDU', version: '1.0.0', bundled: true, disabled: true, integrations: [] },
+  { key: 'tigo', name: 'Tigo TAP', version: '1.0.0', bundled: true, disabled: false, integrations: ['tigo'], capabilities: ['values', 'pages'] },
+  { key: 'vertiv', name: 'Vertiv rPDU', version: '1.0.0', bundled: true, disabled: true, integrations: [], capabilities: ['device'] },
   { key: 'emoncms', name: 'EmonCMS', description: 'Exports readings to EmonCMS.', version: '1.0.0', bundled: true, disabled: false, integrations: ['emoncms', 'emoncms-source'],
     capabilities: ['destination', 'configures', 'history', 'actions', 'source', 'values'] },
 ];
@@ -55,5 +55,25 @@ const descs = query(emon, '.desc', true).map(d => d.textContent);
 if (!descs.includes('Exports readings to EmonCMS.')) fail('the plugin description is not shown');
 if (!descs.includes('Provides: Node value source, Destination, History provider')) fail(`the plugin's capabilities are not listed: ${descs.join(' | ')}`);
 if (query(emon, 'input', true).length !== 1 || row('EmonCMS feeds')) fail('a plugin has more than its one switch');
+
+const names = () => ['Tigo TAP', 'Vertiv rPDU', 'EmonCMS'].filter(row).join(', ');
+const inputs = query(sec, 'input', true);
+const expect = (kinds, state, want) => {
+  for (const box of inputs.filter(i => i.attrs.type === 'checkbox' && !i.classList.contains('switch'))) {
+    box.checked = kinds.includes(box.value); box.onchange();
+  }
+  const radio = inputs.find(i => i.attrs.type === 'radio' && i.value === state);
+  radio.checked = true; radio.onchange();
+  if (names() !== want) fail(`kinds "${kinds}" and state "${state}" show: ${names()}`);
+};
+expect(['source'], '', 'Tigo TAP, Vertiv rPDU, EmonCMS');
+expect(['destination'], '', 'EmonCMS');
+expect(['pages'], '', 'Tigo TAP');
+expect(['destination', 'pages'], '', 'Tigo TAP, EmonCMS');
+expect(['source'], 'Not loaded', 'Vertiv rPDU');
+expect([], 'Loaded', 'Tigo TAP, EmonCMS');
+if (sw('Tigo TAP').checked) fail('filtering lost an unsaved switch');
+expect([], 'Failed', '');
+expect([], '', 'Tigo TAP, Vertiv rPDU, EmonCMS');
 
 console.log('plugins: each plugin has a description, what it provides, and a switch that edits DisabledPlugins, the PDU pages leave the nav when Vertiv is not loaded, the EmonCMS page when EmonCMS is not, and Floor Plans when its plugin is not');

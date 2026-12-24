@@ -74,7 +74,8 @@ public class VertivPluginTests
                 a => !a.IsDynamic && a.Location.StartsWith(Path.Combine(copy, "vertiv")));
 
             var listed = new Plugins.PluginCatalog(found).Plugins;
-            Assert.Contains(listed, p => p is { Key: "vertiv", Name: "Vertiv rPDU", Disabled: true, Bundled: true });
+            var listedVertiv = Assert.Single(listed, p => p is { Key: "vertiv", Name: "Vertiv rPDU", Disabled: true, Bundled: true });
+            Assert.Equal(["device", "control"], listedVertiv.Capabilities!);
             Assert.Contains(listed, p => p is { Key: "tigo", Name: "Tigo TAP", Disabled: false });
         }
         finally { try { Directory.Delete(copy, true); } catch { } }
@@ -96,11 +97,13 @@ public class VertivPluginTests
             var off = Assert.Single(Plugins.PluginLoader.LoadAll(Path.Combine(copy, "none"), copy, [], null));
             Assert.True(off is { Disabled: true, DefaultOff: true });
             Assert.Empty(off.Integrations);
-            Assert.True(Assert.Single(new Plugins.PluginCatalog([off]).Plugins).DefaultOff);
+            var listedOff = Assert.Single(new Plugins.PluginCatalog([off]).Plugins);
+            Assert.True(listedOff.DefaultOff);
 
             var on = Assert.Single(Plugins.PluginLoader.LoadAll(Path.Combine(copy, "none"), copy, [], null, ["Kasa"]), p => p.Integrations.Count > 0);
             Assert.False(on.Disabled);
             Assert.Contains(on.Integrations, i => i.Id == "kasa");
+            Assert.Equal(Assert.Single(new Plugins.PluginCatalog([on]).Plugins).Capabilities!, listedOff.Capabilities!);
 
             Assert.True(Assert.Single(Plugins.PluginLoader.LoadAll(Path.Combine(copy, "none"), copy, ["kasa"], null, ["kasa"])).Disabled);
         }
