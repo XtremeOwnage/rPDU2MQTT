@@ -121,6 +121,7 @@ node('string', 'B1', 'solar', 2400); link('string', 'inv', 2400);
 node('inv', 'Inverter', 'inverter', 2000); link('inv', 'panel', 2000);
 node('grid', 'Grid', 'grid', 100); link('grid', 'inv', 100);
 node('grid#export', 'Grid (export)', 'grid', 900); link('inv', 'grid#export', 900);
+node('grid#untracked', 'Grid: Untracked', 'unmeasured', 0); link('grid', 'grid#untracked', 0);
 node('battery', 'Battery', 'battery', 400); link('battery', 'inv', 400);
 const map = sandbox.powerMap(graph, devices);
 for (const pane of [[], [900, 900], [1600, 700]]) {
@@ -149,9 +150,10 @@ const region = (id) => at.regions.find(r => r.id === id) || fail(`no region ${id
 const isIn = (id, r) => { const b = at.box.get(id); return b.x >= r.x && b.x < r.x + r.w && b.y >= r.y && b.y < r.y + r.h; };
 if (!isIn('p1', region('region:solar')) || !isIn('string', region('region:solar')) || isIn('panel', region('region:solar'))) fail('the solar region does not hold the solar nodes');
 if (!isIn('b1', region('region:panel')) || !isIn('device:kube06', region('region:panel'))) fail('the panel region does not hold what the panel feeds');
-for (const [side, id] of [['grid', 'grid'], ['grid', 'grid#export'], ['battery', 'battery']]) if (!isIn(id, region(`region:${side}:inv`))) fail(`${id} is not in the ${side} region`);
+for (const [side, id] of [['grid-import', 'grid'], ['grid-import', 'grid#untracked'], ['grid-export', 'grid#export'], ['battery', 'battery']]) if (!isIn(id, region(`region:${side}:inv`))) fail(`${id} is not in the ${side} region`);
 const inv = at.box.get('inv');
-if (!(region('region:grid:inv').x > inv.x + inv.w) || !(region('region:battery:inv').x + region('region:battery:inv').w < inv.x)) fail('the grid and battery are not beside the inverter');
+if (!(region('region:grid-export:inv').x > inv.x + inv.w)) fail('grid export is not right of the inverter');
+for (const side of ['grid-import', 'battery']) { const r = region(`region:${side}:inv`); if (!(r.x + r.w < inv.x)) fail(`${side} is not left of the inverter`); }
 map.edges.forEach((e) => { if ([e.from, e.to].some(id => /^(grid|battery)/.test(id))) return; if (at.box.get(e.from).y >= at.box.get(e.to).y) fail(`${e.from} is drawn below ${e.to}`); });
 // No cable runs through a card it does not belong to.
 map.edges.forEach((e, i) => at.routes[i].turns.slice(1).forEach((q, k) => {
@@ -174,8 +176,12 @@ map.edges.forEach((e, i) => at.routes[i].turns.slice(1).forEach((q, k) => {
   if (chain(sandbox.powerMap({ nodes: n, links: l }, [], order, 'current')) !== 'x1>x2:20 x2>x:20 x3>x1:20') fail('panels in series do not share one current');
   for (const pane of [[], [900, 900], [400, 900]]) {
     const at = sandbox.pmLayout(pv, ...pane), titles = at.regions.map(r => r.title).sort().join(', ');
-    if (titles !== '2 in parallel, 3 in series, 3 in series, Solar') fail(`the wiring is not shown: ${titles}`);
-    if (at.box.size !== n.length || at.routes.some(r => !r || r.turns.length < 2)) fail('a string is not drawn');
+    if (titles !== '2 in parallel, Solar') fail(`the wiring is not shown: ${titles}`);
+    if (at.box.size !== n.length || at.routes.some((r, i) => r.turns.length < 2 && !pv.edges[i].framed)) fail('a string is not drawn');
+    // A string frames its panels, and its cable leaves from the frame.
+    const x = at.box.get('x'), out = at.routes[pv.edges.findIndex(e => e.from === 'x')].turns[0];
+    if ([1, 2, 3].map(i => at.box.get('x' + i)).some(p => p.x < x.x || p.y < x.y || p.x + p.w > x.x + x.w || p.y + p.h > x.y + x.h)) fail('a string does not frame its panels');
+    if (Math.abs(out[1] - x.y - x.h) > 1) fail('the cable of a string does not leave from its frame');
   }
 }
 // Series and parallel are offered on the DC side only.

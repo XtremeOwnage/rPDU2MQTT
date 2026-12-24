@@ -5836,6 +5836,7 @@ function powerMap(graph     , devices       , wiring        = [], metric = 'real
       e.status = known.length ? 'on' : 'none';
       e.series = true;
       e.to = panels[i + 1]?.from ?? string.id;
+      e.framed = i === panels.length - 1;
     });
   });
 
@@ -5870,7 +5871,7 @@ function pmSpread(want          , gap          , weight          )           {
   return at;
 }
 
-const PM_GAP = 28, PM_PILL_W = 128, PM_PILL_H = 22, PM_ROWS = 5, PM_HEAD = 24, PM_PAD = 14, PM_SIDE = 64;
+const PM_GAP = 28, PM_PILL_W = 128, PM_PILL_H = 22, PM_ROWS = 5, PM_HEAD = 24, PM_PAD = 14, PM_SIDE = 64, PM_FRAME = 58;
 const PM_CABLE_MIN = 1.5, PM_CABLE_MAX = 34;
 
 /// Cable width in proportion to the load; the largest load is `widest`.
@@ -5897,6 +5898,8 @@ const PM_IN = 'port-in', PM_OUT = 'port-out';
 const pmIsPort = (n        ) => n.kind === PM_IN || n.kind === PM_OUT;
 /// `w` by `h` with a card or region of `cw` by `ch` in it, `c` right of the middle and `inset` down; `pin` and `pout` are where each cable meets it.
 
+/// Grid import or battery on the left of a node, grid export on its right. `loads` are the nodes only one of them feeds.
+
 function pmCardSize(n        , edges          , least = n.least || 0) {
   const lines = pmWrap(n.label);
   const into = edges.filter(e => e.to === n.id), out = edges.filter(e => e.from === n.id);
@@ -5922,7 +5925,7 @@ function pmGroups(map       , within               )                            
     const all = (ids          , set             ) => ids.length > 0 && ids.every(i => set.has(i));
     const ids              = new Set(nodes.filter(n => n.kind === 'solar').map(n => n.id));
     if (ids.size) grow(ids, n => !PM_WIRING.includes(n.kind) && kids.get(n.id) .length > 0 && (all(kids.get(n.id) , ids) || all(feeders.get(n.id) , ids)));
-    if (ids.size > 1) found.push({ id: 'region:solar', title: 'Solar', kind: 'solar', ids });
+    if (ids.size > 1 && !nodes.some(n => n.series && n.series.length + 1 === ids.size)) found.push({ id: 'region:solar', title: 'Solar', kind: 'solar', ids });
   }
   /// A node and all that feeds only it.
   const supply = (id        ) => {
@@ -5937,7 +5940,7 @@ function pmGroups(map       , within               )                            
   // A node on one string is kept level with those on several.
   if (parallel.length) nodes.filter(n => feeders.get(n.id) .length === 1 && byId.get(feeders.get(n.id) [0]) .series)
     .forEach(n => found.push({ id: 'supply:' + n.id, title: '', kind: n.kind, ids: supply(n.id), bare: true }));
-  nodes.filter(n => n.series).forEach(n => found.push({ id: 'region:' + n.id, title: `${n.series .length} in series`, kind: n.kind, ids: new Set([n.id, ...n.series ]) }));
+  nodes.filter(n => n.series).forEach(n => found.push({ id: 'region:' + n.id, title: '', kind: n.kind, ids: new Set([n.id, ...n.series ]), string: n }));
   if (within != null) nodes.filter(n => n.id !== within).forEach(n => {
     const own = feeders.get(n.id) .filter(f => !pmIsPort(byId.get(f) ) && !feeders.get(f) .length && kids.get(f) .length === 1);
     if (own.length > 2) found.push({ id: 'region:' + n.id, title: '', kind: n.kind, ids: new Set([n.id, ...own]) });
@@ -5968,13 +5971,9 @@ function pmGroups(map       , within               )                            
     };
     return [...next.keys()].some(visit);
   };
-  // The panels alone, once their string has a border or stands on its own.
-  nodes.filter(n => n.series && byId.has(n.series[0])).forEach(n => {
-    if (!found.some(g => g.ids.has(n.id) && !(within != null && g.ids.size === nodes.length))) found.push({ id: 'chain:' + n.id, title: '', kind: n.kind, ids: new Set(n.series), chain: n.series });
-  });
   const groups            = [], taken = new Set        ();
   found.forEach(g => {
-    if (within != null && g.ids.size === nodes.length) return;
+    if (within != null && !g.string && g.ids.size === nodes.length) return;
     if ([...g.ids].some(id => taken.has(id)) || loops([...groups, g])) return;
     groups.push(g);
     g.ids.forEach(id => taken.add(id));
@@ -5982,11 +5981,17 @@ function pmGroups(map       , within               )                            
 
   const sides           = [];
   if (within == null) nodes.filter(n => PM_SOURCES.includes(n.kind)).forEach(n => {
-    const ends = new Set([...kids.get(n.id) , ...feeders.get(n.id) ]), [of] = ends;
+    const loads = kids.get(n.id) .filter(k => !kids.get(k) .length && feeders.get(k) .length === 1 && !PM_WIRING.includes(byId.get(k) .kind));
+    const rest = [...kids.get(n.id) , ...feeders.get(n.id) ], own = rest.some(id => !loads.includes(id)) ? loads : [];
+    const ends = new Set(rest.filter(id => !own.includes(id))), [of] = ends;
     if (ends.size !== 1 || PM_SOURCES.includes(byId.get(of) .kind) || (taken.has(of) && !groups.some(g => g.root === of))) return;
-    const held = sides.find(s => s.of === of && s.kind === n.kind);
-    if (held) held.ids.push(n.id); else sides.push({ of, kind: n.kind, ids: [n.id] });
+    const right = n.kind === 'grid' && !kids.get(n.id) .length, title = n.kind === 'battery' ? 'Battery' : right ? 'Grid export' : 'Grid import';
+    let side = sides.find(s => s.of === of && s.title === title);
+    if (!side) sides.push(side = { of, kind: n.kind, title, right, ids: [], loads: new Map() });
+    side.ids.push(n.id);
+    side.loads.set(n.id, own);
   });
+  sides.sort((a, b) => b.title.localeCompare(a.title));
   return { groups, sides };
 }
 
@@ -6002,19 +6007,28 @@ function pmJoin(...legs              )             {
   return out;
 }
 
-/// Panels in series: along a row, then back along the next, and out at the bottom.
-function pmChain(panels          , edges          , rows        )         {
+/// Inputs in series, framed by the node they make up: along a row, then back along the next. Cables meet the frame.
+function pmString(string        , panels          , edges          , rows        )         {
   const sizes = panels.map(n => pmCardSize(n, [])), w = Math.max(...sizes.map(s => s.w)), h = Math.max(...sizes.map(s => s.h));
   const cols = Math.ceil(panels.length / rows), dx = w + 32, dy = h + 24 + Math.max(...edges.map(pmRoom)) / 2;
   const box = new Map               (), routes = new Map                 ();
+  const width = Math.max((cols - 1) * dx + w + PM_PAD * 2, 250), height = PM_FRAME + (Math.ceil(panels.length / cols) - 1) * dy + h + PM_PAD;
+  const most = Math.floor((width - 64) / PM_CHAR), label = string.label;
+  box.set(string.id, { x: 0, y: 0, w: width, h: height, lines: [label.length > most ? label.slice(0, most - 1) + '…' : label] });
   panels.forEach((n, i) => {
     const row = Math.floor(i / cols), at = i % cols;
-    box.set(n.id, { x: (row % 2 ? cols - 1 - at : at) * dx, y: row * dy, w, h, lines: sizes[i].lines });
+    box.set(n.id, { x: PM_PAD + (row % 2 ? cols - 1 - at : at) * dx, y: PM_FRAME + row * dy, w, h, lines: sizes[i].lines });
   });
-  const width = (cols - 1) * dx + w, height = (Math.ceil(panels.length / cols) - 1) * dy + h;
-  edges.forEach(e => {
-    const a = box.get(e.from) , b = box.get(e.to), x = a.x + w / 2, y = a.y + h / 2;
-    const turns = !b ? [[x, a.y + h], [x, height]] : a.y !== b.y ? [[x, a.y + h], [x, b.y]] : b.x > a.x ? [[a.x + w, y], [b.x, y]] : [[a.x, y], [b.x + w, y]];
+  const side = (mine          , y        ) => {
+    let x = (width - pmSum(mine.map(pmRoom))) / 2;
+    mine.forEach(e => { x += pmRoom(e) / 2; routes.set(e, { turns: [[x, y]], x, y, row: 0 }); x += pmRoom(e) / 2; });
+  };
+  side(edges.filter(e => !box.has(e.from)), 0);
+  side(edges.filter(e => !box.has(e.to)), height);
+  edges.filter(e => !routes.has(e)).forEach(e => {
+    if (e.framed) { routes.set(e, { turns: [], x: 0, y: 0, row: 0 }); return; }
+    const a = box.get(e.from) , b = box.get(e.to) , x = a.x + w / 2, y = a.y + h / 2;
+    const turns = a.y !== b.y ? [[x, a.y + h], [x, b.y]] : b.x > a.x ? [[a.x + w, y], [b.x, y]] : [[a.x, y], [b.x + w, y]];
     routes.set(e, { turns, x, y, row: 0 });
   });
   return { width, height, box, routes, regions: [] };
@@ -6025,11 +6039,11 @@ function pmLevel(map       , rows        , within               , inside = false
   const { groups, sides } = pmGroups(map, within);
   if (!groups.length && !sides.length) return pmFlat(map, rows, new Map(), inside, head);
   const byId = new Map(map.nodes.map(n => [n.id, n]));
-  const beside = new Set(sides.flatMap(s => s.ids)), aside = (e        ) => beside.has(e.from) || beside.has(e.to);
-  const edges = map.edges.filter(e => !aside(e)), sideEdges = (s        ) => map.edges.filter(e => s.ids.includes(e.from) || s.ids.includes(e.to));
+  const beside = new Set(sides.flatMap(s => [...s.ids, ...[...s.loads.values()].flat()])), aside = (e        ) => beside.has(e.from) || beside.has(e.to);
+  const edges = map.edges.filter(e => !aside(e)), sideEdges = (s        ) => map.edges.filter(e => (e.from === s.of && s.ids.includes(e.to)) || (e.to === s.of && s.ids.includes(e.from)));
   const seat = new Map                 ();
   groups.forEach(g => g.ids.forEach(id => seat.set(id, g)));
-  const least = (id        ) => Math.max(0, ...sides.filter(s => s.of === id).map(s => pmSum(sideEdges(s).map(pmRoom)) + 14));
+  const least = (id        ) => Math.max(0, ...[true, false].map(right => pmSum(sides.filter(s => s.of === id && s.right === right).flatMap(sideEdges).map(pmRoom)) + 14));
 
   const inner = new Map(groups.map(g => {
     const nodes = map.nodes.filter(n => g.ids.has(n.id)).map(n => g.root === n.id ? { ...n, least: least(n.id) } : n), mine           = [];
@@ -6043,7 +6057,7 @@ function pmLevel(map       , rows        , within               , inside = false
       nodes.push(port); mine.push(leg);
       (b ? ins : outs).set(e, leg);
     });
-    return [g, { plan: g.chain ? pmChain(g.chain.map(id => byId.get(id) ), mine, rows) : pmLevel({ nodes, edges: mine }, rows, g.root ?? g.id, true, g.title ? PM_HEAD : 0), ins, outs }]         ;
+    return [g, { plan: g.string ? pmString(g.string, g.string.series .map(id => byId.get(id) ), mine, rows) : pmLevel({ nodes, edges: mine }, rows, g.root ?? g.id, true, g.title ? PM_HEAD : 0), ins, outs }]         ;
   }));
 
   const outer        = {
@@ -6058,22 +6072,37 @@ function pmLevel(map       , rows        , within               , inside = false
     outer.edges.push(leg); across.set(e, leg);
   });
 
-  const boxOf = (s        ) => {
-    const cards = s.ids.map(id => {
-      const own = sideEdges(s).filter(e => e.from === id || e.to === id);
-      return { id, ...pmCardSize(byId.get(id) , [], pmSum(own.map(pmRoom)) + 10) };
+  // The boxes on one side of a node, one above the other.
+  const wingOf = (of                    , right         ) => {
+    const mine = sides.filter(s => s.of === of && s.right === right);
+    if (!mine.length) return undefined;
+    const cards                                                                                                           = [], frames                                           = [];
+    let y = 0;
+    mine.forEach((side, k) => {
+      const top = y + (k ? 16 : 0);
+      y = top + PM_HEAD + PM_PAD;
+      const add = (id        , x        , tall        , by         ) => {
+        const size = pmCardSize(byId.get(id) , [], tall);
+        cards.push({ id, side, x: PM_PAD + x, y, ...size, by });
+        y += size.h + 14;
+      };
+      side.ids.forEach(id => {
+        add(id, 0, pmSum(sideEdges(side).filter(e => e.from === id || e.to === id).map(pmRoom)) + 10);
+        side.loads.get(id) .forEach(load => add(load, 26, 0, id));
+      });
+      frames.push({ side, y: top, h: y - top });
     });
-    const w = Math.max(...cards.map(c => c.w)), tall = pmSum(cards.map(c => c.h)) + (cards.length - 1) * 14;
-    return { side: s, cards, w: w + PM_PAD * 2, h: PM_HEAD + PM_PAD * 2 + tall, middle: PM_HEAD + PM_PAD + tall / 2 };
+    const w = Math.max(...cards.map(c => c.x + c.w)) + PM_PAD, mains = cards.filter(c => !c.by).map(c => c.y + c.h / 2);
+    return { cards, frames, w, h: y, middle: pmSum(mains) / mains.length };
   };
-  const wings = new Map                                                                                               ();
+  const wings = new Map                                                                                                           ();
   const units = new Map                ();
   const wrap = (id        , of                    , w        , h        , middle        , more                 ) => {
-    const mine = sides.filter(s => s.of === of).map(boxOf), left = mine.find(b => b.side.kind === 'battery'), right = mine.find(b => b.side.kind === 'grid');
+    const left = wingOf(of, false), right = wingOf(of, true), mine = [left, right].filter(b => !!b);
     const l = left ? left.w + PM_SIDE : 0, r = right ? right.w + PM_SIDE : 0;
-    const inset = Math.max(0, ...mine.map(b => b.middle - middle));
-    units.set(id, { w: l + w + r, h: Math.max(inset + h, ...mine.map(b => inset + middle - b.middle + b.h)), c: (l - r) / 2, cw: w, ch: h, inset, ...more });
-    if (mine.length) wings.set(id, { left, right, middle });
+    const inset = Math.max(0, ...mine.map(b => b .middle - middle));
+    units.set(id, { w: l + w + r, h: Math.max(inset + h, ...mine.map(b => inset + middle - b .middle + b .h)), c: (l - r) / 2, cw: w, ch: h, inset, ...more });
+    if (mine.length) wings.set(id, { of: of , left, right, middle });
   };
   inner.forEach(({ plan, ins, outs }, g) => {
     const pin = new Map                (), pout = new Map                (), half = plan.width / 2;
@@ -6098,7 +6127,7 @@ function pmLevel(map       , rows        , within               , inside = false
   inner.forEach(({ plan: p }, g) => {
     const b = plan.box.get(g.id) ;
     at.set(g, b);
-    if (!g.chain && !g.bare) regions.push({ id: g.id, title: g.title, kind: g.kind, x: b.x, y: b.y, w: b.w, h: b.h });
+    if (!g.string && !g.bare) regions.push({ id: g.id, title: g.title, kind: g.kind, x: b.x, y: b.y, w: b.w, h: b.h });
     p.regions.forEach(r => regions.push({ ...r, x: r.x + b.x, y: r.y + b.y }));
     p.box.forEach((c, id) => { if (byId.has(id) && g.ids.has(id)) box.set(id, { ...c, x: c.x + b.x, y: c.y + b.y }); });
   });
@@ -6115,26 +6144,30 @@ function pmLevel(map       , rows        , within               , inside = false
     const o = b && at.get(b) ;
     routes.set(e, last ? { ...last, turns, x: last.x + o .x, y: last.y + o .y } : { ...mid, turns });
   });
-  wings.forEach(({ left, right, middle }, id) => {
-    const core = plan.box.get(id) ;
+  wings.forEach(({ of: id, left, right, middle }, unit) => {
+    const core = plan.box.get(unit) , of = box.get(id) ;
     [left, right].forEach((wing, k) => {
       if (!wing) return;
-      const { side, cards } = wing, x = k ? core.x + core.w + PM_SIDE : core.x - PM_SIDE - wing.w, y = core.y + middle - wing.middle;
-      regions.push({ id: `region:${side.kind}:${id}`, title: side.kind === 'grid' ? 'Grid' : 'Battery', kind: side.kind, x, y, w: wing.w, h: wing.h });
-      const of = box.get(side.of) , bend = k ? core.x + core.w + PM_SIDE / 2 : core.x - PM_SIDE / 2;
-      const all = cards.flatMap(c => map.edges.filter(e => e.from === c.id || e.to === c.id));
-      let cy = y + PM_HEAD + PM_PAD, from = of.y + of.h / 2 - pmSum(all.map(pmRoom)) / 2;
-      cards.forEach(c => {
-        box.set(c.id, { x: x + PM_PAD, y: cy, w: wing.w - PM_PAD * 2, h: c.h, lines: c.lines });
-        const own = all.filter(e => e.from === c.id || e.to === c.id);
-        let to = cy + c.h / 2 - pmSum(own.map(pmRoom)) / 2;
+      const x = k ? core.x + core.w + PM_SIDE : core.x - PM_SIDE - wing.w, y = core.y + middle - wing.middle, bend = k ? core.x + core.w + PM_SIDE / 2 : core.x - PM_SIDE / 2;
+      wing.frames.forEach(({ side, y: top, h }) => regions.push({ id: `region:${side.title.toLowerCase().replace(' ', '-')}:${unit}`, title: side.title, kind: side.kind, x, y: y + top, w: wing.w, h }));
+      const linked = (c        ) => map.edges.filter(e => (e.from === c && e.to === id) || (e.to === c && e.from === id));
+      let from = of.y + of.h / 2 - pmSum(wing.cards.filter(c => !c.by).flatMap(c => linked(c.id)).map(pmRoom)) / 2;
+      wing.cards.forEach(c => {
+        const b = { x: x + c.x, y: y + c.y, w: wing.w - c.x - PM_PAD, h: c.h, lines: c.lines };
+        box.set(c.id, b);
+        if (c.by) {
+          const main = box.get(c.by) , down = main.x + 13;
+          map.edges.filter(e => e.from === c.by && e.to === c.id).forEach(e => routes.set(e, { turns: [[down, main.y + main.h], [down, b.y + b.h / 2], [b.x, b.y + b.h / 2]], x: down, y: b.y, row: 0 }));
+          return;
+        }
+        const own = linked(c.id);
+        let to = b.y + b.h / 2 - pmSum(own.map(pmRoom)) / 2;
         own.forEach(e => {
           const y0 = from + pmRoom(e) / 2, y1 = to + pmRoom(e) / 2;
-          const turns = pmJoin([[k ? of.x + of.w : of.x, y0], [bend, y0], [bend, y1], [k ? x + PM_PAD : x + wing.w - PM_PAD, y1]]);
-          routes.set(e, { turns: e.from === side.of ? turns : turns.reverse(), x: bend, y: y1, row: 0 });
+          const turns = pmJoin([[k ? of.x + of.w : of.x, y0], [bend, y0], [bend, y1], [k ? b.x : b.x + b.w, y1]]);
+          routes.set(e, { turns: e.from === id ? turns : turns.reverse(), x: bend, y: y1, row: 0 });
           from += pmRoom(e); to += pmRoom(e);
         });
-        cy += c.h + 14;
       });
     });
   });
@@ -6338,7 +6371,7 @@ function pmFlat(map       , rows        , units                     , inside    
     const pull = (g     ) => room[g.edge] ** 2;
     const want = l.map((s, i) => mine[i].length
       ? pmSum(mine[i].map(g => pull(g) * (up ? g.from.x + offOut(g) - offIn(g) : g.to.x + offIn(g) - offOut(g)))) / pmSum(mine[i].map(pull)) : s.x);
-    pmSpread(want, l.map((s, i) => i ? apart(l[i - 1], s) : 0), mine.map(m => pmSum(m.map(pull)) || 1)).forEach((x, i) => { l[i].x = x; });
+    pmSpread(want, l.map((s, i) => i ? apart(l[i - 1], s) : 0), mine.map(m => pmSum(m.map(pull)) ** 3 || 1)).forEach((x, i) => { l[i].x = x; });
   };
   for (let pass = 0; pass < 8; pass++) {
     for (let d = layers.length - 2; d >= 0; d--) settle(d, false);
@@ -6360,8 +6393,12 @@ function pmFlat(map       , rows        , units                     , inside    
     const least = list.map(g => room[g.edge]), wish = least.map(w => Math.max(w, arriving ? 34 : 15));
     const spare = Math.max(0, (s.cw ?? s.w) - 20 - pmSum(least)), k = Math.min(1, spare / (pmSum(wish) - pmSum(least) || 1));
     const each = least.map((w, i) => w + (wish[i] - w) * k);
-    let x = s.x + (s.c || 0) - pmSum(each) / 2;
-    list.forEach((g, i) => { if (arriving) g.tx = x + each[i] / 2; else g.sx = x + each[i] / 2; x += each[i]; });
+    const x = s.x + (s.c || 0) - pmSum(each) / 2;
+    // The widest cable runs straight where the card has room for it.
+    const at = each.map((w, i) => pmSum(each.slice(0, i)) + w / 2 + x), wide = least.indexOf(Math.max(...least));
+    const by = (arriving ? list[wide].sx : entry(list[wide])) - at[wide], spareEach = ((s.cw ?? s.w) - 12 - pmSum(each)) / 2;
+    const move = Math.abs(by) <= spareEach ? by : 0;
+    list.forEach((g, i) => { if (arriving) g.tx = at[i] + move; else g.sx = at[i] + move; });
   };
   layers.forEach((l, d) => l.forEach(s => {
     fan(s, segs[d].filter(g => g.from === s), false);
@@ -6708,6 +6745,7 @@ function makeFlowMap(menu     , active               , onStill            ) {
 
   /// Under the name: what the cable's pill does not already say.
   const subOf = (n        )         => {
+    if (n.series) return `${reading(n.value)} · ${n.series.length} in series`;
     if (n.value == null || n.status === 'none') return n.status === 'none' && n.note ? n.note : PM_STATUS.none;
     const feeds = feedsOf(n.id);
     if (n.kind !== 'outlet' || feeds.length !== 1 || feeds[0].outlet == null) return reading(n.value);
@@ -6746,6 +6784,7 @@ function makeFlowMap(menu     , active               , onStill            ) {
     stage.classList[ids ? 'add' : 'remove']('pm-focus');
     parts.node.forEach((p, id) => p.g.classList[ids?.has(id) ? 'add' : 'remove']('on-path'));
     parts.edge.forEach((p, i) => {
+      if (!p) return;
       const e = map.edges[i], on = ids?.has(e.from) && ids.has(e.to) ? 'add' : 'remove';
       [p.g, p.tag].forEach(g => g?.classList[on]('on-path'));
     });
@@ -6859,6 +6898,7 @@ function makeFlowMap(menu     , active               , onStill            ) {
     });
     map.edges.forEach((e, i) => {
       const r = at.routes[i];
+      if (e.framed) { parts.edge.push(null); return; }
       const g = svgEl('g', { class: 'pm-cable', 'data-from': e.from, 'data-to': e.to });
       const line = svgEl('path', { class: 'pm-line' }), head = svgEl('path', { class: 'pm-head' });
       g.append(line, head);
@@ -6875,12 +6915,13 @@ function makeFlowMap(menu     , active               , onStill            ) {
       svg.appendChild(g);
       p.tag = g;
     });
-    map.nodes.forEach(n => {
-      const b = at.box.get(n.id) , cy = b.y + b.h / 2, tx = b.x + 54, top = b.y + (b.h - 34 - b.lines.length * 17) / 2;
+    // Frames go beneath the cards in them.
+    [...map.nodes.filter(n => n.series), ...map.nodes.filter(n => !n.series)].forEach(n => {
+      const b = at.box.get(n.id) , h = n.series ? 51 : b.h, cy = b.y + h / 2, tx = b.x + 54, top = b.y + (h - 34 - b.lines.length * 17) / 2;
       const g = svgEl('g', { class: 'pm-node', 'data-node': n.id, tabindex: 0, role: 'button' });
       g.append(
-        svgEl('rect', { class: 'pm-card', x: b.x, y: b.y, width: b.w, height: b.h, rx: 9 }),
-        svgEl('rect', { class: 'pm-bar', x: b.x + 6, y: b.y + 6, width: 5, height: b.h - 12, rx: 2.5 }),
+        svgEl('rect', { class: 'pm-card' + (n.series ? ' pm-frame' : ''), x: b.x, y: b.y, width: b.w, height: b.h, rx: 9 }),
+        svgEl('rect', { class: 'pm-bar', x: b.x + 6, y: b.y + 6, width: 5, height: h - 12, rx: 2.5 }),
         svgEl('rect', { class: 'pm-ring', x: b.x + 17, y: cy - 15, width: 30, height: 30, rx: 8 }),
         svgEl('path', { class: 'pm-icon', d: PM_ICONS[n.kind] || PM_ICONS.outlet, transform: `translate(${b.x + 22.4} ${cy - 9.6}) scale(.8)` }));
       b.lines.forEach((t, i) => {
@@ -6910,7 +6951,7 @@ function makeFlowMap(menu     , active               , onStill            ) {
 
     const first = Math.min(...[...boxes.values()].map(b => b.y));
     const lead = Math.min(...[...boxes.values()].filter(b => b.y < first + 60).map(b => b.x));
-    dots = pmDots(canvas, running, () => parts.edge.filter(p => p.flowing && (!stage.classList.contains('pm-focus') || p.g.classList.contains('on-path'))), () => zoom.view());
+    dots = pmDots(canvas, running, () => parts.edge.filter(p => p?.flowing && (!stage.classList.contains('pm-focus') || p.g.classList.contains('on-path'))), () => zoom.view());
     const show = (v        ) => {
       const t = `translate(${v.x.toFixed(2)}px,${v.y.toFixed(2)}px) scale(${v.z.toFixed(4)})`;
       wires.style.transform = t; svg.style.transform = t;
@@ -7010,6 +7051,147 @@ function makeFlowMap(menu     , active               , onStill            ) {
   }
 }
 
+// ── flow-export.ts ──────────────────────────────────────────────
+// The drawing on the Flow page as a standalone SVG or PNG.
+
+const FX_PAD = 16, FX_TITLE = 24, FX_SIDE_MAX = 8192, FX_AREA_MAX = 50e6;
+const FX_SHAPES = ['path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'text', 'tspan'];
+/// Properties written onto each shape, with the value that needs no writing.
+const FX_LINE                     = [['stroke-width', '1px'], ['stroke-dasharray', 'none'], ['stroke-linecap', 'butt'], ['stroke-linejoin', 'miter'], ['paint-order', 'normal']];
+const FX_TEXT                     = [['font-family', ''], ['font-size', ''], ['font-weight', '400'], ['font-style', 'normal'], ['text-anchor', 'start'], ['dominant-baseline', 'auto']];
+
+/// Reads any CSS colour as a hex and an opacity, which every SVG reader takes.
+function fxColours() {
+  const g = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true }) ;
+  const known = new Map                          ();
+  return (css        )                   => {
+    if (!known.has(css)) {
+      g.clearRect(0, 0, 1, 1);
+      g.fillStyle = css;
+      g.fillRect(0, 0, 1, 1);
+      const [r, b, c, a] = g.getImageData(0, 0, 1, 1).data;
+      known.set(css, ['#' + [r, b, c].map(v => v.toString(16).padStart(2, '0')).join(''), Math.round(a / 2.55) / 100]);
+    }
+    return known.get(css) ;
+  };
+}
+
+/// A copy of an SVG element with its computed style written onto it, or null when it is not shown.
+function fxCopy(from     , colour                                   )      {
+  const name = String(from.tagName).toLowerCase(), cs = getComputedStyle(from);
+  if (cs.display === 'none' || name === 'title' || from.classList?.contains('flow-stream')) return null;
+  const to = from.cloneNode(false);
+  ['class', 'style', 'tabindex', 'role', 'aria-label', 'pointer-events'].forEach(a => to.removeAttribute(a));
+  [...to.attributes].filter((a     ) => a.name.startsWith('data-')).forEach((a     ) => to.removeAttribute(a.name));
+  if (cs.opacity !== '1') to.setAttribute('opacity', cs.opacity);
+  if (FX_SHAPES.includes(name)) {
+    (['fill', 'stroke']         ).forEach(p => {
+      const css = cs.getPropertyValue(p);
+      to.removeAttribute(p + '-opacity');
+      if (css === 'none' || css.startsWith('url(')) { to.setAttribute(p, css); return; }
+      const [hex, alpha] = colour(css), shown = alpha * Number(cs.getPropertyValue(p + '-opacity') || 1);
+      to.setAttribute(p, hex);
+      if (shown < 1) to.setAttribute(p + '-opacity', String(Math.round(shown * 100) / 100));
+    });
+    [...FX_LINE, ...(name === 'text' || name === 'tspan' ? FX_TEXT : [])].forEach(([p, plain]) => {
+      const v = cs.getPropertyValue(p);
+      if (v && v !== plain) to.setAttribute(p, v); else to.removeAttribute(p);
+    });
+  }
+  from.childNodes.forEach((c     ) => {
+    const copy = c.nodeType === 3 ? c.cloneNode() : c.nodeType === 1 ? fxCopy(c, colour) : null;
+    if (copy) to.appendChild(copy);
+  });
+  return to;
+}
+
+/// The treemap's boxes as SVG.
+function fxBoxes(box     , colour                                   )        {
+  const o = box.getBoundingClientRect(), out        = [], ruler = document.createElement('canvas').getContext('2d') ;
+  const paint = (css        ) => { const [hex, alpha] = colour(css); return { fill: hex, 'fill-opacity': alpha }; };
+  [box, ...box.querySelectorAll('.treemap-root, .treemap-cell, .treemap-rest')].forEach((c     ) => {
+    const r = c.getBoundingClientRect(), cs = getComputedStyle(c), line = parseFloat(cs.borderTopWidth) || 0, [stroke, alpha] = colour(cs.borderTopColor);
+    out.push(svgEl('rect', { x: r.left - o.left + line / 2, y: r.top - o.top + line / 2, width: Math.max(0, r.width - line), height: Math.max(0, r.height - line),
+      rx: parseFloat(cs.borderTopLeftRadius) || 0, ...paint(cs.backgroundColor),
+      ...(line ? { stroke, 'stroke-opacity': alpha, 'stroke-width': line, ...(cs.borderTopStyle === 'dashed' ? { 'stroke-dasharray': '4 3' } : {}) } : {}) }));
+    if (c === box) return;
+    [...c.children].forEach((s     ) => {
+      const b = s.getBoundingClientRect(), st = getComputedStyle(s);
+      if (b.top + b.height / 2 > r.bottom || b.left >= r.right) return;
+      ruler.font = `${st.fontWeight} ${st.fontSize} ${st.fontFamily}`;
+      const room = Math.min(b.right, r.right) - b.left + 1;
+      let text = s.textContent || '';
+      if (ruler.measureText(text).width > room) {
+        while (text && ruler.measureText(text + '…').width > room) text = text.slice(0, -1);
+        text += '…';
+      }
+      const t = svgEl('text', { x: b.left - o.left, y: b.top - o.top + b.height / 2, 'dominant-baseline': 'central', ...paint(st.color), opacity: st.opacity,
+        'font-family': st.fontFamily, 'font-size': st.fontSize, 'font-weight': st.fontWeight });
+      t.textContent = text;
+      out.push(t);
+    });
+  });
+  return out;
+}
+
+/// What the stage shows, whole, whatever the zoom.
+function fxParts(stage     , colour                                   )           {
+  const drawings = (host     )                => {
+    const title = host.querySelector('.flow-tree-title')?.textContent || '', map = host.querySelector('.treemap');
+    if (map) { const r = map.getBoundingClientRect(); return { nodes: fxBoxes(map, colour), w: r.width, h: r.height, title }; }
+    const sheets = [...host.querySelectorAll('svg.pm-svg, svg.sankey-svg, svg.sunburst-svg')];
+    if (!sheets.length) return null;
+    const v = sheets[0].viewBox.baseVal;
+    return { w: v.width, h: v.height, title, nodes: sheets.map(s => {
+      const sheet = svgEl('svg', { viewBox: s.getAttribute('viewBox'), width: v.width, height: v.height });
+      [...s.children].forEach(c => { const copy = fxCopy(c, colour); if (copy) sheet.appendChild(copy); });
+      return sheet;
+    }) };
+  };
+  const halves = [...stage.querySelectorAll('.flow-tree-half')];
+  return (halves.length ? halves : [stage]).map(drawings).filter((p)              => !!p);
+}
+
+function flowPicture(stage     )                                                  {
+  const colour = fxColours(), parts = fxParts(stage, colour), body = getComputedStyle(document.body);
+  if (!parts.length) return null;
+  const top = FX_PAD + (parts.some(p => p.title) ? FX_TITLE : 0);
+  const w = Math.ceil(parts.reduce((sum, p) => sum + p.w + FX_PAD, FX_PAD)), h = Math.ceil(top + Math.max(...parts.map(p => p.h)) + FX_PAD);
+  const svg = svgEl('svg', { viewBox: `0 0 ${w} ${h}`, width: w, height: h });
+  svg.appendChild(svgEl('rect', { width: w, height: h, fill: colour(body.backgroundColor)[0] }));
+  let x = FX_PAD;
+  parts.forEach(p => {
+    if (p.title) {
+      const t = svgEl('text', { x, y: FX_PAD + 12, fill: colour(body.color)[0], 'font-family': body.fontFamily, 'font-size': 14, 'font-weight': 600 });
+      t.textContent = p.title;
+      svg.appendChild(t);
+    }
+    const g = svgEl('g', { transform: `translate(${x} ${top})` });
+    g.append(...p.nodes);
+    svg.appendChild(g);
+    x += p.w + FX_PAD;
+  });
+  return { markup: new XMLSerializer().serializeToString(svg), w, h };
+}
+
+/// Saves what the stage shows. False when there is nothing to save.
+async function exportFlow(stage     , type               , name        )                   {
+  const picture = stage?.isConnected ? flowPicture(stage) : null;
+  if (!picture) return false;
+  const { markup, w, h } = picture;
+  if (type === 'svg') { saveFile(markup, `${name}.svg`, 'image/svg+xml'); return true; }
+  const img = new Image();
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(markup);
+  await img.decode();
+  const k = Math.min(2, FX_SIDE_MAX / Math.max(w, h), Math.sqrt(FX_AREA_MAX / (w * h)));
+  const canvas = Object.assign(document.createElement('canvas'), { width: Math.round(w * k), height: Math.round(h * k) });
+  canvas.getContext('2d') .drawImage(img, 0, 0, canvas.width, canvas.height);
+  const blob              = await new Promise(done => canvas.toBlob(done, 'image/png'));
+  if (!blob) throw new Error('The browser could not draw the picture.');
+  saveFile(blob, `${name}.png`, 'image/png');
+  return true;
+}
+
 // ── sections/flow.ts ────────────────────────────────────────────
 // The Sankey: the energy hierarchy drawn as ribbons for one metric at one moment.
 
@@ -7105,7 +7287,19 @@ function addFlowSection(nav     , sections     ) {
   modeSel.onchange = () => { try { localStorage.setItem('rpdu-flow-mode', modeSel.value); } catch { /* this session only */ } refit = true; redrawBoth(); };
   const viewBtn = btn('View ▾');
   viewBtn.title = 'Hide empty/small/no-data nodes, unmeasured load, animation, routing, groups and tags.';
-  bar.append(modeSel, metricSel, drillSlot, instSel.wrap, viewBtn, refresh, count, dayNote);
+  const exportBtn = btn('Export ▾');
+  exportBtn.title = 'Save the drawing as a picture.';
+  const exportSlot = el('span', { class: 'flow-export' }, exportBtn);
+  const exportMenu = makeMenu(exportSlot);
+  exportSlot.appendChild(exportMenu.el);
+  const exportAs = async (type               ) => {
+    const at = new Date(), stamp = `${hist.day() || at.toLocaleDateString('en-CA')}-${at.toTimeString().slice(0, 5).replace(':', '')}`;
+    try {
+      if (!await exportFlow(stage, type, `flow-${modeSel.value}-${metricSel.value}-${stamp}`)) toast('Nothing to export.', false);
+    } catch (e     ) { toast(`Export failed: ${e?.message || e}`, false); }
+  };
+  exportBtn.onclick = (e     ) => exportMenu.open(e, [{ label: 'PNG', run: () => exportAs('png') }, { label: 'SVG', run: () => exportAs('svg') }]);
+  bar.append(modeSel, metricSel, drillSlot, instSel.wrap, viewBtn, exportSlot, refresh, count, dayNote);
   head.appendChild(bar);
   const hist = historyControl(() => load(), true);
   const strip = timelineStrip(s => { if (s) pickMoment(s.from); }, undefined, { moment: true });

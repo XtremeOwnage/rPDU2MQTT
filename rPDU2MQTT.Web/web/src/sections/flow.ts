@@ -18,6 +18,7 @@ import { makeMenu } from '../context-menu.js';
 import { openHistorySheet } from '../history-sheet.js';
 import { drawSunburst } from '../sunburst.js';
 import { makeFlowMap } from '../flow-map.js';
+import { exportFlow } from '../flow-export.js';
 import { drawTreemap } from '../treemap.js';
 import { findHub } from '../flow-tree.js';
 import { sourceColor } from '../charts.js';
@@ -117,7 +118,19 @@ export function addFlowSection(nav: any, sections: any) {
   modeSel.onchange = () => { try { localStorage.setItem('rpdu-flow-mode', modeSel.value); } catch { /* this session only */ } refit = true; redrawBoth(); };
   const viewBtn = btn('View ▾');
   viewBtn.title = 'Hide empty/small/no-data nodes, unmeasured load, animation, routing, groups and tags.';
-  bar.append(modeSel, metricSel, drillSlot, instSel.wrap, viewBtn, refresh, count, dayNote);
+  const exportBtn = btn('Export ▾');
+  exportBtn.title = 'Save the drawing as a picture.';
+  const exportSlot = el('span', { class: 'flow-export' }, exportBtn);
+  const exportMenu = makeMenu(exportSlot);
+  exportSlot.appendChild(exportMenu.el);
+  const exportAs = async (type: 'svg' | 'png') => {
+    const at = new Date(), stamp = `${hist.day() || at.toLocaleDateString('en-CA')}-${at.toTimeString().slice(0, 5).replace(':', '')}`;
+    try {
+      if (!await exportFlow(stage, type, `flow-${modeSel.value}-${metricSel.value}-${stamp}`)) toast('Nothing to export.', false);
+    } catch (e: any) { toast(`Export failed: ${e?.message || e}`, false); }
+  };
+  exportBtn.onclick = (e: any) => exportMenu.open(e, [{ label: 'PNG', run: () => exportAs('png') }, { label: 'SVG', run: () => exportAs('svg') }]);
+  bar.append(modeSel, metricSel, drillSlot, instSel.wrap, viewBtn, exportSlot, refresh, count, dayNote);
   head.appendChild(bar);
   const hist = historyControl(() => load(), true);
   const strip = timelineStrip(s => { if (s) pickMoment(s.from); }, undefined, { moment: true });

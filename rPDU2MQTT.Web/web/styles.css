@@ -1832,6 +1832,8 @@
   border: 1px solid var(--line); border-radius: var(--r-sm); box-shadow: var(--shadow-lg);
 }
 .ctx-menu[hidden] { display: none; }
+.flow-export { position: relative; display: inline-flex; }
+.flow-export .ctx-menu { top: calc(100% + 4px) !important; left: 0 !important; min-width: 100px; }
 .ctx-menu-head { padding: 6px 10px 4px; color: var(--faint); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ctx-menu-item {
   display: block; width: 100%; text-align: left; padding: 6px 10px; background: none; border: 0;
@@ -2130,6 +2132,7 @@ button.btn-bad { border-color:var(--bad); background:var(--bad-bg); color:var(--
 :is(.pm-node, .pm-cable, .pm-region) { --pm-tint: var(--series-4); }
 .pm-node { cursor: pointer; outline: none; }
 .pm-card { fill: color-mix(in srgb, var(--pm-tint) 9%, var(--panel)); stroke: color-mix(in srgb, var(--pm-tint) 45%, var(--line)); }
+.pm-frame { fill: color-mix(in srgb, var(--pm-tint) 6%, transparent); stroke: color-mix(in srgb, var(--pm-tint) 55%, transparent); stroke-width: 1.5; }
 .pm-region rect { fill: color-mix(in srgb, var(--pm-tint) 5%, transparent); stroke: color-mix(in srgb, var(--pm-tint) 55%, transparent); stroke-width: 1.5; }
 .pm-region-name { fill: color-mix(in srgb, var(--pm-tint) 65%, var(--fg)); font: 700 15px var(--sans); }
 .pm-node:hover .pm-card, .pm-node:focus-visible .pm-card { stroke: var(--accent); }

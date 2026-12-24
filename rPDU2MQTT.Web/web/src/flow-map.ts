@@ -64,6 +64,7 @@ export function makeFlowMap(menu: any, active: () => boolean, onStill: () => voi
 
   /// Under the name: what the cable's pill does not already say.
   const subOf = (n: PmNode): string => {
+    if (n.series) return `${reading(n.value)} · ${n.series.length} in series`;
     if (n.value == null || n.status === 'none') return n.status === 'none' && n.note ? n.note : PM_STATUS.none;
     const feeds = feedsOf(n.id);
     if (n.kind !== 'outlet' || feeds.length !== 1 || feeds[0].outlet == null) return reading(n.value);
@@ -102,6 +103,7 @@ export function makeFlowMap(menu: any, active: () => boolean, onStill: () => voi
     stage.classList[ids ? 'add' : 'remove']('pm-focus');
     parts.node.forEach((p, id) => p.g.classList[ids?.has(id) ? 'add' : 'remove']('on-path'));
     parts.edge.forEach((p, i) => {
+      if (!p) return;
       const e = map.edges[i], on = ids?.has(e.from) && ids.has(e.to) ? 'add' : 'remove';
       [p.g, p.tag].forEach(g => g?.classList[on]('on-path'));
     });
@@ -215,6 +217,7 @@ export function makeFlowMap(menu: any, active: () => boolean, onStill: () => voi
     });
     map.edges.forEach((e, i) => {
       const r = at.routes[i];
+      if (e.framed) { parts.edge.push(null); return; }
       const g = svgEl('g', { class: 'pm-cable', 'data-from': e.from, 'data-to': e.to });
       const line = svgEl('path', { class: 'pm-line' }), head = svgEl('path', { class: 'pm-head' });
       g.append(line, head);
@@ -231,12 +234,13 @@ export function makeFlowMap(menu: any, active: () => boolean, onStill: () => voi
       svg.appendChild(g);
       p.tag = g;
     });
-    map.nodes.forEach(n => {
-      const b = at.box.get(n.id)!, cy = b.y + b.h / 2, tx = b.x + 54, top = b.y + (b.h - 34 - b.lines.length * 17) / 2;
+    // Frames go beneath the cards in them.
+    [...map.nodes.filter(n => n.series), ...map.nodes.filter(n => !n.series)].forEach(n => {
+      const b = at.box.get(n.id)!, h = n.series ? 51 : b.h, cy = b.y + h / 2, tx = b.x + 54, top = b.y + (h - 34 - b.lines.length * 17) / 2;
       const g = svgEl('g', { class: 'pm-node', 'data-node': n.id, tabindex: 0, role: 'button' });
       g.append(
-        svgEl('rect', { class: 'pm-card', x: b.x, y: b.y, width: b.w, height: b.h, rx: 9 }),
-        svgEl('rect', { class: 'pm-bar', x: b.x + 6, y: b.y + 6, width: 5, height: b.h - 12, rx: 2.5 }),
+        svgEl('rect', { class: 'pm-card' + (n.series ? ' pm-frame' : ''), x: b.x, y: b.y, width: b.w, height: b.h, rx: 9 }),
+        svgEl('rect', { class: 'pm-bar', x: b.x + 6, y: b.y + 6, width: 5, height: h - 12, rx: 2.5 }),
         svgEl('rect', { class: 'pm-ring', x: b.x + 17, y: cy - 15, width: 30, height: 30, rx: 8 }),
         svgEl('path', { class: 'pm-icon', d: PM_ICONS[n.kind] || PM_ICONS.outlet, transform: `translate(${b.x + 22.4} ${cy - 9.6}) scale(.8)` }));
       b.lines.forEach((t, i) => {
@@ -266,7 +270,7 @@ export function makeFlowMap(menu: any, active: () => boolean, onStill: () => voi
 
     const first = Math.min(...[...boxes.values()].map(b => b.y));
     const lead = Math.min(...[...boxes.values()].filter(b => b.y < first + 60).map(b => b.x));
-    dots = pmDots(canvas, running, () => parts.edge.filter(p => p.flowing && (!stage.classList.contains('pm-focus') || p.g.classList.contains('on-path'))), () => zoom.view());
+    dots = pmDots(canvas, running, () => parts.edge.filter(p => p?.flowing && (!stage.classList.contains('pm-focus') || p.g.classList.contains('on-path'))), () => zoom.view());
     const show = (v: PmView) => {
       const t = `translate(${v.x.toFixed(2)}px,${v.y.toFixed(2)}px) scale(${v.z.toFixed(4)})`;
       wires.style.transform = t; svg.style.transform = t;

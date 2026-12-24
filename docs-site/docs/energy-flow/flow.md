@@ -32,6 +32,7 @@ title: Flow diagrams
 | Showing | The whole diagram, or one node and everything under it |
 | History | Show a past moment |
 | View menu | Hide small branches, ribbon style (curved, wiring, wiring rounded), hide empty, hide no data, animate flow |
+| Export | Save the whole drawing as PNG or SVG, in the current theme |
 | Refresh | Redraw now |
 
 Mouse:
@@ -64,8 +65,8 @@ Mouse:
 **Energy Flow › Flow**, view **Map**. A card per node, with the outlet and load on each cable. The metric, node, history and View menu work as in the other views. Ribbon style does not apply.
 
 - Cable width is proportional to the load. The largest load on the map has the widest cable. Arrows point the way the energy goes.
-- Solar, grid, battery, each panel and each PDU with its loads are bordered regions. Grid and battery stand beside the node they connect to.
-- Inputs wired in [series](index.md#series-and-parallel) are drawn as a chain in link order, the cable growing with each one's load. Inputs in parallel share a bordered region.
+- Solar, grid, battery, each panel and each PDU with its loads are bordered regions. Grid import and battery are left of the node they connect to, grid export right.
+- A node whose inputs are in [series](index.md#series-and-parallel) is drawn as the frame around them. The inputs are a chain in link order, the cable growing with each one's load, and the node's own cable leaves from the frame. Inputs in parallel share a bordered region.
 - Colors follow the node type: solar yellow, grid import red, grid export green, battery blue.
 
 | Status | Meaning |

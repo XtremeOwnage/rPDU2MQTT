@@ -56,6 +56,7 @@ const MODULES = [
   'power-map.ts',
   'map-view.ts',
   'flow-map.ts',
+  'flow-export.ts',
   'sections/flow.ts',
   'sections/node-editor.ts',
   'sections/nodes.ts',
