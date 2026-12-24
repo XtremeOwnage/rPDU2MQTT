@@ -26,6 +26,33 @@ public static class PluginApi
         return null;
     }
 
+    /// <summary>Full names of the interfaces an assembly's integrations implement, read without loading it.</summary>
+    public static IReadOnlySet<string> IntegrationInterfaces(string file)
+    {
+        var found = new HashSet<string>();
+        try
+        {
+            using var stream = File.OpenRead(file);
+            using var pe = new PEReader(stream);
+            if (!pe.HasMetadata) return found;
+            var md = pe.GetMetadataReader();
+            foreach (var handle in md.TypeDefinitions)
+            {
+                var type = md.GetTypeDefinition(handle);
+                if ((type.Attributes & (TypeAttributes.Abstract | TypeAttributes.Interface)) != 0) continue;
+                var names = type.GetInterfaceImplementations()
+                                .Select(i => md.GetInterfaceImplementation(i).Interface)
+                                .Where(i => i.Kind == HandleKind.TypeReference)
+                                .Select(i => md.GetTypeReference((TypeReferenceHandle)i))
+                                .Select(r => $"{md.GetString(r.Namespace)}.{md.GetString(r.Name)}")
+                                .ToList();
+                if (names.Contains(typeof(Core.Integrations.IIntegration).FullName!)) found.UnionWith(names);
+            }
+        }
+        catch (Exception ex) when (ex is BadImageFormatException or IOException or UnauthorizedAccessException) { }
+        return found;
+    }
+
     /// <summary>Null if compatible, otherwise the reason.</summary>
     public static string? Incompatible(Version built, Version host)
     {

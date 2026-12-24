@@ -8,6 +8,14 @@ title: Plugins
 
 **System › Plugins**. One switch per plugin found, bundled or in `/app/plugins`, with its description and what it provides: PDU source, node value source, destination, history provider, outlet control, GUI pages. Changes apply on **Save** and a restart.
 
+Filters above the list:
+
+| Filter | Options |
+| --- | --- |
+| Text | Name or description |
+| Kind | Sources, Destinations, History, Outlet control, GUI pages |
+| State | Loaded, Not loaded, Failed |
+
 ![Plugins page](../assets/screenshots/plugins.webp)
 
 | Field | Meaning |

@@ -37,21 +37,26 @@ public sealed class IntegrationRegistry
 
     public static bool Has<T>(IIntegration integration) where T : class => integration is T;
 
+    private static readonly (string Name, Type[] Interfaces)[] CapabilityTypes =
+    [
+        ("destination", [typeof(IMeasurementDestination)]),
+        ("configures", [typeof(IConfigurationPublisher)]),
+        ("history", [typeof(Flow.IMeasurementHistory)]),
+        ("source", [typeof(Flow.IFlowValueSource)]),
+        ("device", [typeof(IDeviceSourcePlugin), typeof(IPduInstanceProvider)]),
+        ("control", [typeof(IDeviceControlPlugin)]),
+        ("values", [typeof(IValueSourcePlugin)]),
+        ("discovers", [typeof(INodeProvider)]),
+        ("actions", [typeof(IIntegrationApi)]),
+        ("pages", [typeof(IGuiPageProvider)]),
+        ("tests-unsaved", [typeof(IProbesUnsavedSettings)]),
+    ];
+
     /// <summary>Capability names for display.</summary>
     public static IReadOnlyList<string> Capabilities(IIntegration integration)
-    {
-        var names = new List<string>();
-        if (integration is IMeasurementDestination) names.Add("destination");
-        if (integration is IConfigurationPublisher) names.Add("configures");
-        if (integration is Flow.IMeasurementHistory) names.Add("history");
-        if (integration is Flow.IFlowValueSource) names.Add("source");
-        if (integration is IDeviceSourcePlugin || integration is IPduInstanceProvider) names.Add("device");
-        if (integration is IDeviceControlPlugin) names.Add("control");
-        if (integration is IValueSourcePlugin) names.Add("values");
-        if (integration is INodeProvider) names.Add("discovers");
-        if (integration is IIntegrationApi) names.Add("actions");
-        if (integration is IGuiPageProvider) names.Add("pages");
-        if (integration is IProbesUnsavedSettings) names.Add("tests-unsaved");
-        return names;
-    }
+        => CapabilityTypes.Where(c => c.Interfaces.Any(t => t.IsInstanceOfType(integration))).Select(c => c.Name).ToList();
+
+    /// <summary>Capability names for a set of implemented interfaces, by full name.</summary>
+    public static IReadOnlyList<string> Capabilities(IReadOnlySet<string> interfaces)
+        => CapabilityTypes.Where(c => c.Interfaces.Any(t => interfaces.Contains(t.FullName!))).Select(c => c.Name).ToList();
 }
