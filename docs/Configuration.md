@@ -1241,7 +1241,7 @@ Per connection:
   - a panel: a `solar` node with `Type: tigo` sources for `realpower`, `voltage`, `current` and
     `temperature`, `Settings.Optimizer: <serial>`;
   - a link panel → string;
-  - a string: a `solar` node tagged `pv-string`, linked string → MPPT node.
+  - a string: a `solar` node tagged `pv-string` with `InputWiring: series`, linked string → MPPT node.
 - `Optimizer` also accepts the label serial (`4-DFA5A5Y`).
 - **Edit** also assigns a panel type, per panel or for a whole string. Strings with typed panels show rated
   Voc (sum), Isc (highest) and kWp at STC.

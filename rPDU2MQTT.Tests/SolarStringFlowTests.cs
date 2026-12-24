@@ -99,4 +99,64 @@ public class SolarStringFlowTests
         Assert.Equal(expected, g.Nodes.Single(n => n.Id == "s").Value);
         if (metric == "current") Assert.All(g.Edges.Where(l => l.Target == "s"), l => Assert.False(l.Known));
     }
+
+    // Two series strings of panels in parallel.
+    [Theory]
+    [InlineData("realpower", 200.0, 100.0, 300.0)]
+    [InlineData("voltage", 68.0, 66.0, 68.0)]
+    [InlineData("current", 7.0, 3.0, 10.0)]
+    public void InputWiring_CombinesEachMetric(string metric, double a, double b, double both)
+    {
+        var flow = new EnergyFlowConfig();
+        flow.Nodes.Add(new() { Id = "both", InputWiring = "parallel" });
+        var readings = new Dictionary<string, double>();
+        foreach (var (s, volts, amps, watts) in new[] { ("a", 34.0, 7.0, 100.0), ("b", 33.0, 3.0, 50.0) })
+        {
+            flow.Nodes.Add(new() { Id = s, InputWiring = "Series" });
+            flow.Links.Add(new() { From = s, To = "both" });
+            foreach (var p in new[] { s + "0", s + "1" })
+            {
+                flow.Nodes.Add(new() { Id = p, Kind = "solar" });
+                flow.Links.Add(new() { From = p, To = s });
+                (readings[p + "|voltage"], readings[p + "|current"], readings[p + "|realpower"]) = (volts, amps, watts);
+            }
+        }
+
+        var g = FlowGraphBuilder.Build(new PduData(), flow, metric, new Fixed(readings));
+
+        double? Value(string id) => g.Nodes.Single(n => n.Id == id).Value;
+        Assert.Equal(a, Value("a"));
+        Assert.Equal(b, Value("b"));
+        Assert.Equal(both, Value("both"));
+        Assert.Equal("series", g.Nodes.Single(n => n.Id == "a").InputWiring);
+        Assert.Equal("parallel", g.Nodes.Single(n => n.Id == "both").InputWiring);
+    }
+
+    [Fact]
+    public void InputWiring_AppliesOnlyToTheDcSide()
+    {
+        var flow = new EnergyFlowConfig();
+        foreach (var (id, kind) in new[] { ("pv", "solar"), ("mppt", "node"), ("inv", "inverter"), ("grid", "grid"), ("bat", "battery"), ("panel", "panel"), ("load", "node") })
+            flow.Nodes.Add(new() { Id = id, Kind = kind, InputWiring = "series" });
+        foreach (var (from, to) in new[] { ("pv", "mppt"), ("mppt", "inv"), ("grid", "inv"), ("inv", "bat"), ("inv", "panel"), ("panel", "load") })
+            flow.Links.Add(new() { From = from, To = to });
+
+        var g = FlowGraphBuilder.Build(new PduData(), flow, "realpower",
+            new Fixed(new() { ["pv|realpower"] = 100, ["grid|realpower"] = 100, ["bat|realpower"] = 20, ["load|realpower"] = 50 }));
+
+        Assert.Equal(["bat", "mppt", "pv"], g.Nodes.Where(n => n.InputWiring is not null).Select(n => n.Id));
+    }
+
+    [Fact]
+    public void InputWiring_LeavesANodesOwnReadingAlone()
+    {
+        var flow = new EnergyFlowConfig();
+        flow.Nodes.Add(new() { Id = "mppt", InputWiring = "parallel" });
+        foreach (var s in new[] { "a", "b" }) { flow.Nodes.Add(new() { Id = s, Kind = "solar" }); flow.Links.Add(new() { From = s, To = "mppt" }); }
+
+        var g = FlowGraphBuilder.Build(new PduData(), flow, "voltage",
+            new Fixed(new() { ["mppt|voltage"] = 400, ["a|voltage"] = 410, ["b|voltage"] = 411 }));
+
+        Assert.Equal(400, g.Nodes.Single(n => n.Id == "mppt").Value);
+    }
 }

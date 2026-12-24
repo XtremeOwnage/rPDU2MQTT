@@ -87,6 +87,30 @@ export const MODBUS_REGISTER_TYPES = ['holding', 'input'];
 export const MODBUS_DATATYPES = ['uint16', 'int16', 'uint32', 'int32', 'float32'];
 export const MODBUS_WORDORDERS = ['big', 'little'];
 
+// Mirrors [AllowedValues] on EnergyFlowNode.InputWiring.
+export const INPUT_WIRINGS: [string, string][] = [
+  ['', 'Not set'],
+  ['series', 'Series (volts add, amps shared)'],
+  ['parallel', 'Parallel (amps add, volts shared)'],
+];
+
+const AC_KINDS = ['inverter', 'grid', 'panel', 'breaker', 'pdu', 'outlet', 'load'];
+// Mirrors InputWiring.DcSide.
+export function dcSide(kindOf: (id: string) => string | undefined, links: any[]): Set<string> {
+  const feeders = new Map<string, string[]>(), dc = new Set<string>();
+  links.forEach(l => feeders.set(l.To, [...(feeders.get(l.To) || []), l.From]));
+  const ac = (id: string) => AC_KINDS.includes(kindOf(id) || 'node');
+  links.flatMap(l => [l.From, l.To]).forEach(id => { if (['solar', 'battery'].includes(kindOf(id) || '')) dc.add(id); });
+  for (let size = -1; size !== dc.size;) {
+    size = dc.size;
+    feeders.forEach((from, id) => {
+      if (dc.has(id)) from.forEach(f => { if (!ac(f)) dc.add(f); });
+      else if (!ac(id) && from.every(f => dc.has(f))) dc.add(id);
+    });
+  }
+  return dc;
+}
+
 // How an unmeasured node is valued — mirrors [AllowedValues] on EnergyFlowNode.Mode.
 export const NODE_MODES: [string, string, string][] = [
   ['none', 'None (nothing inferred)', 'Never inferred — contributes nothing unless it has a real value or children, so an unmeasured node simply drops out instead of showing a fabricated figure. The default for a new node.'],

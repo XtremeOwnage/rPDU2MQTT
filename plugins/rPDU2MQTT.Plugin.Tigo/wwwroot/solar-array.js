@@ -173,7 +173,7 @@ function mpptIssues(mpptId        )                                    {
 const typeSelect = (current               , empty        ) => {
   const pick = el('select', { class: 'sa-type' })                     ;
   pick.appendChild(el('option', { value: '', text: empty }));
-  saTypes().forEach(t => pick.appendChild(el('option', { value: t.Id, text: saTypeName(t) })));
+  saTypes().forEach(t => pick.appendChild(el('option', { value: t.Id, text: (t.Watts ? `${t.Watts} W · ` : '') + saTypeName(t) })));
   pick.value = current && saTypes().some(t => t.Id === current) ? current : '';
   pick.onclick = (e     ) => e.stopPropagation?.();
   return pick;
@@ -655,7 +655,7 @@ function mount(sec     , host     ) {
       if (!name) return;
       let id = 'pv_' + saSlug(name);
       for (let n = 2; saNode(id); n++) id = `pv_${saSlug(name)}_${n}`;
-      saNodes().push({ Id: id, Label: name, Kind: 'solar', Tags: [STRING_TAG] });
+      saNodes().push({ Id: id, Label: name, Kind: 'solar', Tags: [STRING_TAG], InputWiring: 'series' });
       editing = true;
       changed();
     };

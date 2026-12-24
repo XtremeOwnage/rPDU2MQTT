@@ -425,30 +425,24 @@ public static class FlowGraphBuilder
         foreach (var id in legMissing) expectsReading.Add(id);
         bool Unavailable(string id) => expectsReading.Contains(id);
 
-        // A solar node fed only by solar nodes supplies the sum of those reporting.
+        // A DC node whose inputs are wired in series or parallel is worked out from those reporting, and so is a solar node fed only by solar nodes.
         var rolledUp = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var partial = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         bool IsSolar(string id) => kind.TryGetValue(id, out var k) && k == "solar";
-        // Panels in a pv-string are in series: voltage adds, current is shared.
-        bool Series(string id) => tags.TryGetValue(id, out var t) && t.Contains("pv-string", StringComparer.OrdinalIgnoreCase);
-        bool SharedCurrent(string id) => Series(id) && string.Equals(metric, "current", StringComparison.OrdinalIgnoreCase);
-        double? Combine(string id, List<double> values)
-        {
-            var series = Series(id);
-            if (SharedCurrent(id)) return values.Max();
-            if (series && string.Equals(metric, "voltage", StringComparison.OrdinalIgnoreCase)) return values.Sum();
-            return FlowUnits.IsAdditive(metric) ? values.Sum() : null;
-        }
+        var dcSide = InputWiring.DcSide(kind, incoming);
+        var inputWiring = flow.Nodes.Where(n => !string.IsNullOrEmpty(n.Id) && dcSide.Contains(n.Id)).GroupBy(n => n.Id, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => InputWiring.Of(g.First()), StringComparer.OrdinalIgnoreCase);
+        string? Wiring(string id) => inputWiring.GetValueOrDefault(id);
         for (var grew = true; grew;)
         {
             grew = false;
             foreach (var (id, feeders) in incoming)
             {
-                if (leaf.ContainsKey(id) || !IsSolar(id) || Mode(id) != "auto" || Unavailable(id) || feeders.Count == 0) continue;
-                if (!feeders.All(f => (leaf.ContainsKey(f) || Unavailable(f)) && IsSolar(f) && outgoing.TryGetValue(f, out var o) && o.Count == 1)) continue;
+                if (leaf.ContainsKey(id) || (Wiring(id) is null && !IsSolar(id)) || Mode(id) != "auto" || Unavailable(id) || feeders.Count == 0) continue;
+                if (!feeders.All(f => (leaf.ContainsKey(f) || Unavailable(f)) && (Wiring(id) is not null || IsSolar(f)) && outgoing.TryGetValue(f, out var o) && o.Count == 1)) continue;
                 if (!feeders.Any(leaf.ContainsKey)) continue;
                 var values = feeders.Where(leaf.ContainsKey).Select(f => leaf[f]).ToList();
-                if (Combine(id, values) is not { } combined) continue;
+                if (InputWiring.Combine(Wiring(id), metric, values) is not { } combined) continue;
                 leaf[id] = combined;
                 rolledUp.Add(id);
                 if (feeders.Any(f => Unavailable(f) || partial.Contains(f))) partial.Add(id);
@@ -480,8 +474,8 @@ public static class FlowGraphBuilder
         {
             // An intensive metric — voltage, frequency, power factor, state of charge, temperature.
             if (!FlowUnits.IsAdditive(metric)) return false;
-            // Series panels share one current; it doesn't flow from each into the string.
-            if (SharedCurrent(to)) return false;
+            // Inputs in series share one current; it doesn't flow in from each.
+            if (InputWiring.Shared(Wiring(to), metric)) return false;
 
             if (leaf.ContainsKey(from)) return !Undetermined(from, to);   // a measured producer supplies a real figure
             if (Inert(Mode(from))) return true;              // 'none'/'static': deliberately contributes nothing
@@ -769,6 +763,7 @@ public static class FlowGraphBuilder
                 Balance = EnergyBalance.RoleOf(flow, id, KindOf(id), within.TryGetValue(BaseOf(id), out var holder) ? holder : within[id]),
                 Description = notes.TryGetValue(BaseOf(id), out var note) ? note : null,
                 Partial = partial.Contains(id),
+                InputWiring = Wiring(id),
             })
             .OrderBy(n => n.Id, StringComparer.OrdinalIgnoreCase)
             .ToList();

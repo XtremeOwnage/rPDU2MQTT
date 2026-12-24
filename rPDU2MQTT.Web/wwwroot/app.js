@@ -1274,6 +1274,30 @@ const MODBUS_REGISTER_TYPES = ['holding', 'input'];
 const MODBUS_DATATYPES = ['uint16', 'int16', 'uint32', 'int32', 'float32'];
 const MODBUS_WORDORDERS = ['big', 'little'];
 
+// Mirrors [AllowedValues] on EnergyFlowNode.InputWiring.
+const INPUT_WIRINGS                     = [
+  ['', 'Not set'],
+  ['series', 'Series (volts add, amps shared)'],
+  ['parallel', 'Parallel (amps add, volts shared)'],
+];
+
+const AC_KINDS = ['inverter', 'grid', 'panel', 'breaker', 'pdu', 'outlet', 'load'];
+// Mirrors InputWiring.DcSide.
+function dcSide(kindOf                                    , links       )              {
+  const feeders = new Map                  (), dc = new Set        ();
+  links.forEach(l => feeders.set(l.To, [...(feeders.get(l.To) || []), l.From]));
+  const ac = (id        ) => AC_KINDS.includes(kindOf(id) || 'node');
+  links.flatMap(l => [l.From, l.To]).forEach(id => { if (['solar', 'battery'].includes(kindOf(id) || '')) dc.add(id); });
+  for (let size = -1; size !== dc.size;) {
+    size = dc.size;
+    feeders.forEach((from, id) => {
+      if (dc.has(id)) from.forEach(f => { if (!ac(f)) dc.add(f); });
+      else if (!ac(id) && from.every(f => dc.has(f))) dc.add(id);
+    });
+  }
+  return dc;
+}
+
 // How an unmeasured node is valued — mirrors [AllowedValues] on EnergyFlowNode.Mode.
 const NODE_MODES                             = [
   ['none', 'None (nothing inferred)', 'Never inferred — contributes nothing unless it has a real value or children, so an unmeasured node simply drops out instead of showing a fabricated figure. The default for a new node.'],
@@ -5725,8 +5749,8 @@ const pmWorst = (all            )           => {
 };
 
 /// The cards and cables for a flow graph and the outlet conditions that go with it.
-/// `wiring` has the links the graph leaves out at zero.
-function powerMap(graph     , devices       , wiring        = [])        {
+/// `wiring` has the links the graph leaves out at zero, in the order they are configured.
+function powerMap(graph     , devices       , wiring        = [], metric = 'realpower')        {
   const outlets = new Map             (), pdus = new Map             ();
   (devices || []).forEach((d     ) => {
     pdus.set(d.node, d);
@@ -5795,6 +5819,27 @@ function powerMap(graph     , devices       , wiring        = [])        {
     });
   });
 
+  const order = new Map(wiring.map((l     , i        ) => [pair(l), i]                    ));
+  cards.forEach(string => {
+    if (string.node?.inputWiring !== 'series') return;
+    const panels = edges.filter(e => e.to === string.id && !edges.some(x => x.to === e.from) && edges.filter(x => x.from === e.from).length === 1);
+    if (panels.length < 2) return;
+    const rank = (e        ) => order.get(e.from + '\n' + e.to) ?? Infinity, name = (e        ) => cards.get(e.from) .label;
+    panels.sort((a, b) => (rank(a) === rank(b) ? 0 : rank(a) - rank(b)) || name(a).localeCompare(name(b), undefined, { numeric: true }));
+    string.series = panels.map(e => e.from);
+    // Inputs in series share one current; their watts add up along the string.
+    const amps = /^current/.test(metric), seen           = [];
+    const known = panels.map(e => e.value).filter((v)              => v != null);
+    panels.forEach((e, i) => {
+      if (e.value != null) seen.push(e.value);
+      e.value = amps ? (known.length ? Math.max(...known) : null) : seen.length ? pmSum(seen) : null;
+      e.status = known.length ? 'on' : 'none';
+      e.series = true;
+      e.to = panels[i + 1]?.from ?? string.id;
+      e.framed = i === panels.length - 1;
+    });
+  });
+
   return { nodes: [...cards.values()], edges };
 }
 
@@ -5809,24 +5854,31 @@ function pmWrap(label        )           {
   return [head, cut(label.slice(head.length).trim())];
 }
 
-/// Least-squares positions in the given order, each at least its gap from the one before.
-function pmSpread(want          , gap          )           {
+/// Least-squares positions in the given order, each at least its gap from the one before. The heavier stay nearer to what they want.
+function pmSpread(want          , gap          , weight          )           {
   const off           = [];
   want.forEach((_, i) => off.push(i ? off[i - 1] + gap[i] : 0));
-  const blocks                               = [];
+  const blocks                                             = [];
   want.forEach((w, i) => {
-    blocks.push({ sum: w - off[i], n: 1 });
-    while (blocks.length > 1 && blocks[blocks.length - 2].sum / blocks[blocks.length - 2].n > blocks[blocks.length - 1].sum / blocks[blocks.length - 1].n) {
+    blocks.push({ sum: (w - off[i]) * weight[i], mass: weight[i], n: 1 });
+    while (blocks.length > 1 && blocks[blocks.length - 2].sum / blocks[blocks.length - 2].mass > blocks[blocks.length - 1].sum / blocks[blocks.length - 1].mass) {
       const b = blocks.pop() , a = blocks[blocks.length - 1];
-      a.sum += b.sum; a.n += b.n;
+      a.sum += b.sum; a.mass += b.mass; a.n += b.n;
     }
   });
   const at           = [];
-  blocks.forEach(b => { for (let i = 0; i < b.n; i++) at.push(b.sum / b.n + off[at.length]); });
+  blocks.forEach(b => { for (let i = 0; i < b.n; i++) at.push(b.sum / b.mass + off[at.length]); });
   return at;
 }
 
-const PM_GAP = 28, PM_PILL_W = 128, PM_PILL_H = 22, PM_LANE = 7, PM_ROWS = 5;
+const PM_GAP = 28, PM_PILL_W = 128, PM_PILL_H = 22, PM_ROWS = 5, PM_HEAD = 24, PM_PAD = 14, PM_SIDE = 64, PM_FRAME = 58, PM_LINK = 12;
+const PM_CABLE_MIN = 1.5, PM_CABLE_MAX = 34;
+
+/// Cable width in proportion to the load; the largest load is `widest`.
+const pmCable = (v               , widest        ) =>
+  v == null || v <= 0 ? 1.2 : Math.max(PM_CABLE_MIN, PM_CABLE_MAX * Math.min(1, v / widest));
+const pmRoom = (e        ) => (e.room ?? 2) + 3;
+const pmSum = (v          ) => v.reduce((a, b) => a + b, 0);
 
 /// The map split into the parts no cable joins.
 function pmParts(map       )          {
@@ -5842,14 +5894,294 @@ function pmParts(map       )          {
   return [...parts.values()];
 }
 
+const PM_IN = 'port-in', PM_OUT = 'port-out';
+const pmIsPort = (n        ) => n.kind === PM_IN || n.kind === PM_OUT;
+/// `w` by `h` with a card or region of `cw` by `ch` in it, `c` right of the middle and `inset` down; `pin` and `pout` are where each cable meets it, `slides` when its cable may leave anywhere along the bottom.
+
+/// Grid import or battery on the left of a node, grid export on its right. `loads` are the nodes only one of them feeds.
+
+function pmCardSize(n        , edges          , least = n.least || 0) {
+  const lines = pmWrap(n.label);
+  const into = edges.filter(e => e.to === n.id), out = edges.filter(e => e.from === n.id);
+  const need = Math.max(pmSum(into.map(pmRoom)), pmSum(out.map(pmRoom))) + 20;
+  const w = Math.max(n.kind === 'outlet' ? 168 : 138, Math.max(...lines.map(t => t.length)) * PM_CHAR + 64, Math.min(into.length * 34, 272), need);
+  return { w, h: Math.max(34 + lines.length * 17, least), lines };
+}
+
+const PM_SOURCES = ['grid', 'battery'];
+const PM_WIRING = [...PM_SOURCES, 'inverter', 'panel', 'pdu', 'breaker', 'outlet'];
+
+/// Which nodes share a border, and which stand beside the node they connect to.
+function pmGroups(map       , within               )                                         {
+  const nodes = map.nodes.filter(n => !pmIsPort(n)), byId = new Map(map.nodes.map(n => [n.id, n]));
+  const kids = new Map                  (map.nodes.map(n => [n.id, []])), feeders = new Map                  (map.nodes.map(n => [n.id, []]));
+  map.edges.forEach(e => { kids.get(e.from) .push(e.to); feeders.get(e.to) .push(e.from); });
+  const grow = (ids             , joins                        ) => {
+    for (let size = -1; size !== ids.size;) { size = ids.size; nodes.forEach(n => { if (!ids.has(n.id) && joins(n)) ids.add(n.id); }); }
+    return ids;
+  };
+  const found            = [];
+  if (within == null) {
+    const all = (ids          , set             ) => ids.length > 0 && ids.every(i => set.has(i));
+    const ids              = new Set(nodes.filter(n => n.kind === 'solar').map(n => n.id));
+    if (ids.size) grow(ids, n => !PM_WIRING.includes(n.kind) && kids.get(n.id) .length > 0 && (all(kids.get(n.id) , ids) || all(feeders.get(n.id) , ids)));
+    if (ids.size > 1 && !nodes.some(n => n.series && n.series.length + 1 === ids.size)) found.push({ id: 'region:solar', title: 'Solar', kind: 'solar', ids });
+  }
+  /// A node and all that feeds only it.
+  const supply = (id        ) => {
+    const ids = new Set([id]);
+    return grow(ids, f => !PM_SOURCES.includes(f.kind) && kids.get(f.id) .length > 0 && kids.get(f.id) .every(k => ids.has(k)));
+  };
+  const parallel = nodes.filter(n => n.id !== within && n.node?.inputWiring === 'parallel' && feeders.get(n.id) .length > 1);
+  parallel.forEach(n => {
+    const ids = supply(n.id);
+    found.push({ id: 'region:' + n.id, title: `${feeders.get(n.id) .length} in parallel`, kind: [...ids].some(id => byId.get(id) .kind === 'solar') ? 'solar' : n.kind, ids });
+  });
+  // A node on one string is kept level with those on several.
+  if (parallel.length) nodes.filter(n => feeders.get(n.id) .length === 1 && byId.get(feeders.get(n.id) [0]) .series)
+    .forEach(n => found.push({ id: 'supply:' + n.id, title: '', kind: n.kind, ids: supply(n.id), bare: true }));
+  nodes.filter(n => n.series).forEach(n => found.push({ id: 'region:' + n.id, title: '', kind: n.kind, ids: new Set([n.id, ...n.series ]), string: n }));
+  if (within != null) nodes.filter(n => n.id !== within).forEach(n => {
+    const own = feeders.get(n.id) .filter(f => !pmIsPort(byId.get(f) ) && !feeders.get(f) .length && kids.get(f) .length === 1);
+    if (own.length > 2) found.push({ id: 'region:' + n.id, title: '', kind: n.kind, ids: new Set([n.id, ...own]) });
+  });
+  const loads = (root        ) => {
+    const ids = new Set([root.id]);
+    return grow(ids, n => ![...PM_SOURCES, 'solar', 'inverter'].includes(n.kind) && feeders.get(n.id) .length > 0 && feeders.get(n.id) .every(f => ids.has(f)));
+  };
+  found.push(...nodes.filter(n => (n.kind === 'panel' || n.kind === 'pdu') && n.id !== within)
+    .map(n => ({ id: 'region:' + n.id, title: n.kind === 'panel' ? n.label : '', kind: n.kind, root: n.id, ids: loads(n) }))
+    .filter(g => g.ids.size > 2).sort((a, b) => b.ids.size - a.ids.size));
+
+  // Boxed nodes must not feed one another in a circle.
+  const loops = (groups           ) => {
+    const seat = new Map                ();
+    groups.forEach(g => g.ids.forEach(id => seat.set(id, g.id)));
+    const next = new Map                     (), state = new Map                ();
+    map.edges.forEach(e => {
+      const a = seat.get(e.from) || e.from, b = seat.get(e.to) || e.to;
+      if (a !== b) next.set(a, (next.get(a) || new Set()).add(b));
+    });
+    const visit = (id        )          => {
+      if (state.get(id)) return state.get(id) === 1;
+      state.set(id, 1);
+      const round = [...next.get(id) || []].some(visit);
+      state.set(id, 2);
+      return round;
+    };
+    return [...next.keys()].some(visit);
+  };
+  const groups            = [], taken = new Set        ();
+  found.forEach(g => {
+    if (within != null && !g.string && g.ids.size === nodes.length) return;
+    if ([...g.ids].some(id => taken.has(id)) || loops([...groups, g])) return;
+    groups.push(g);
+    g.ids.forEach(id => taken.add(id));
+  });
+
+  const sides           = [];
+  if (within == null) nodes.filter(n => PM_SOURCES.includes(n.kind)).forEach(n => {
+    const loads = kids.get(n.id) .filter(k => !kids.get(k) .length && feeders.get(k) .length === 1 && !PM_WIRING.includes(byId.get(k) .kind));
+    const rest = [...kids.get(n.id) , ...feeders.get(n.id) ], own = rest.some(id => !loads.includes(id)) ? loads : [];
+    const ends = new Set(rest.filter(id => !own.includes(id))), [of] = ends;
+    if (ends.size !== 1 || PM_SOURCES.includes(byId.get(of) .kind) || (taken.has(of) && !groups.some(g => g.root === of))) return;
+    const right = n.kind === 'grid' && !kids.get(n.id) .length, title = n.kind === 'battery' ? 'Battery' : right ? 'Grid export' : 'Grid import';
+    let side = sides.find(s => s.of === of && s.title === title);
+    if (!side) sides.push(side = { of, kind: n.kind, title, right, ids: [], loads: new Map() });
+    side.ids.push(n.id);
+    side.loads.set(n.id, own);
+  });
+  sides.sort((a, b) => b.title.localeCompare(a.title));
+  return { groups, sides };
+}
+
+/// Turns joined end to end, without repeats or points on a straight run.
+function pmJoin(...legs              )             {
+  const out             = [], same = (a        , b        ) => Math.abs(a - b) < 0.01;
+  legs.flat().forEach(p => {
+    const b = out[out.length - 1], a = out[out.length - 2];
+    if (b && same(b[0], p[0]) && same(b[1], p[1])) return;
+    if (a && ((same(a[0], b[0]) && same(b[0], p[0])) || (same(a[1], b[1]) && same(b[1], p[1])))) out.pop();
+    out.push(p);
+  });
+  return out;
+}
+
+/// Inputs in series, framed by the node they make up: along a row, then back along the next. Cables meet the frame.
+function pmString(string        , panels          , edges          , rows        )         {
+  const sizes = panels.map(n => pmCardSize(n, [])), w = Math.max(...sizes.map(s => s.w)), h = Math.max(...sizes.map(s => s.h));
+  const cols = Math.ceil(panels.length / rows), dx = w + PM_LINK, dy = h + PM_LINK;
+  const box = new Map               (), routes = new Map                 ();
+  const width = Math.max((cols - 1) * dx + w + PM_PAD * 2, 250), height = PM_FRAME + (Math.ceil(panels.length / cols) - 1) * dy + h + PM_PAD;
+  const most = Math.floor((width - 64) / PM_CHAR), label = string.label;
+  box.set(string.id, { x: 0, y: 0, w: width, h: height, lines: [label.length > most ? label.slice(0, most - 1) + '…' : label] });
+  panels.forEach((n, i) => {
+    const row = Math.floor(i / cols), at = i % cols;
+    box.set(n.id, { x: PM_PAD + (row % 2 ? cols - 1 - at : at) * dx, y: PM_FRAME + row * dy, w, h, lines: sizes[i].lines });
+  });
+  const side = (mine          , y        ) => {
+    let x = (width - pmSum(mine.map(pmRoom))) / 2;
+    mine.forEach(e => { x += pmRoom(e) / 2; routes.set(e, { turns: [[x, y]], x, y, row: 0 }); x += pmRoom(e) / 2; });
+  };
+  side(edges.filter(e => !box.has(e.from)), 0);
+  side(edges.filter(e => !box.has(e.to)), height);
+  edges.filter(e => !routes.has(e)).forEach(e => {
+    if (e.framed) { routes.set(e, { turns: [], x: 0, y: 0, row: 0 }); return; }
+    const a = box.get(e.from) , b = box.get(e.to) , x = a.x + w / 2, y = a.y + h / 2;
+    const turns = a.y !== b.y ? [[x, a.y + h], [x, b.y]] : b.x > a.x ? [[a.x + w, y], [b.x, y]] : [[a.x, y], [b.x + w, y]];
+    routes.set(e, { turns, x, y, row: 0 });
+  });
+  return { width, height, box, routes, regions: [] };
+}
+
+/// The regions of a map laid out on their own, then placed as one card each.
+function pmLevel(map       , rows        , within               , inside = false, head = 0)         {
+  const { groups, sides } = pmGroups(map, within);
+  if (!groups.length && !sides.length) return pmFlat(map, rows, new Map(), inside, head);
+  const byId = new Map(map.nodes.map(n => [n.id, n]));
+  const beside = new Set(sides.flatMap(s => [...s.ids, ...[...s.loads.values()].flat()])), aside = (e        ) => beside.has(e.from) || beside.has(e.to);
+  const edges = map.edges.filter(e => !aside(e)), sideEdges = (s        ) => map.edges.filter(e => (e.from === s.of && s.ids.includes(e.to)) || (e.to === s.of && s.ids.includes(e.from)));
+  const seat = new Map                 ();
+  groups.forEach(g => g.ids.forEach(id => seat.set(id, g)));
+  const least = (id        ) => Math.max(0, ...[true, false].map(right => pmSum(sides.filter(s => s.of === id && s.right === right).flatMap(sideEdges).map(pmRoom)) + 14));
+
+  const inner = new Map(groups.map(g => {
+    const nodes = map.nodes.filter(n => g.ids.has(n.id)).map(n => g.root === n.id ? { ...n, least: least(n.id) } : n), mine           = [];
+    const ins = new Map                (), outs = new Map                ();
+    edges.forEach((e, i) => {
+      const a = g.ids.has(e.from), b = g.ids.has(e.to);
+      if (!a && !b) return;
+      if (a && b) { mine.push(e); return; }
+      const port = { id: `port:${i}`, ids: [], label: '', kind: b ? PM_IN : PM_OUT, value: null, status: 'on'             };
+      const leg = b ? { ...e, from: port.id } : { ...e, to: port.id, outlet: undefined };
+      nodes.push(port); mine.push(leg);
+      (b ? ins : outs).set(e, leg);
+    });
+    return [g, { plan: g.string ? pmString(g.string, g.string.series .map(id => byId.get(id) ), mine, rows) : pmLevel({ nodes, edges: mine }, rows, g.root ?? g.id, true, g.title ? PM_HEAD : 0), ins, outs }]         ;
+  }));
+
+  const outer        = {
+    nodes: [...map.nodes.filter(n => !seat.has(n.id) && !beside.has(n.id)), ...groups.map(g => ({ id: g.id, ids: [], label: g.title || byId.get(g.root )?.label || g.id, kind: g.kind, value: null, status: 'on'             }))],
+    edges: [],
+  };
+  const across = new Map                ();
+  edges.forEach(e => {
+    const a = seat.get(e.from), b = seat.get(e.to);
+    if (a && a === b) return;
+    const leg = { ...e, from: a?.id || e.from, to: b?.id || e.to, outlet: b ? undefined : e.outlet };
+    outer.edges.push(leg); across.set(e, leg);
+  });
+
+  // The boxes on one side of a node, one above the other.
+  const wingOf = (of                    , right         ) => {
+    const mine = sides.filter(s => s.of === of && s.right === right);
+    if (!mine.length) return undefined;
+    const cards                                                                                                           = [], frames                                           = [];
+    let y = 0;
+    mine.forEach((side, k) => {
+      const top = y + (k ? 16 : 0);
+      y = top + PM_HEAD + PM_PAD;
+      const add = (id        , x        , tall        , by         ) => {
+        const size = pmCardSize(byId.get(id) , [], tall);
+        cards.push({ id, side, x: PM_PAD + x, y, ...size, by });
+        y += size.h + 14;
+      };
+      side.ids.forEach(id => {
+        add(id, 0, pmSum(sideEdges(side).filter(e => e.from === id || e.to === id).map(pmRoom)) + 10);
+        side.loads.get(id) .forEach(load => add(load, 26, 0, id));
+      });
+      frames.push({ side, y: top, h: y - top });
+    });
+    const w = Math.max(...cards.map(c => c.x + c.w)) + PM_PAD, mains = cards.filter(c => !c.by).map(c => c.y + c.h / 2);
+    return { cards, frames, w, h: y, middle: pmSum(mains) / mains.length };
+  };
+  const wings = new Map                                                                                                           ();
+  const units = new Map                ();
+  const wrap = (id        , of                    , w        , h        , middle        , more                 ) => {
+    const left = wingOf(of, false), right = wingOf(of, true), mine = [left, right].filter(b => !!b);
+    const l = left ? left.w + PM_SIDE : 0, r = right ? right.w + PM_SIDE : 0;
+    const inset = Math.max(0, ...mine.map(b => b .middle - middle));
+    units.set(id, { w: l + w + r, h: Math.max(inset + h, ...mine.map(b => inset + middle - b .middle + b .h)), c: (l - r) / 2, cw: w, ch: h, inset, ...more });
+    if (mine.length) wings.set(id, { of: of , left, right, middle });
+  };
+  inner.forEach(({ plan, ins, outs }, g) => {
+    const pin = new Map                (), pout = new Map                (), half = plan.width / 2;
+    ins.forEach((leg, e) => pin.set(outer.edges.indexOf(across.get(e) ), plan.routes.get(leg) .turns[0][0] - half));
+    outs.forEach((leg, e) => pout.set(outer.edges.indexOf(across.get(e) ), plan.routes.get(leg) .turns.slice(-1)[0][0] - half));
+    const root = g.root && plan.box.get(g.root);
+    wrap(g.id, g.root, plan.width, plan.height, root ? root.y + root.h / 2 : 0, { pin, pout, slides: !!g.string });
+  });
+  const text = new Map                  ();
+  sides.filter(s => !seat.has(s.of)).forEach(s => {
+    if (units.has(s.of)) return;
+    const size = pmCardSize(byId.get(s.of) , outer.edges, least(s.of));
+    text.set(s.of, size.lines);
+    wrap(s.of, s.of, size.w, size.h, size.h / 2, {});
+  });
+
+  const plan = pmFlat(outer, rows, units, inside, head);
+  const box = new Map               (), routes = new Map                 (), regions             = [];
+  const at = new Map                ();
+  const shift = (turns            , b       ) => turns.map(([x, y]) => [x + b.x, y + b.y]);
+  plan.box.forEach((b, id) => { if (!inner.has(groups.find(g => g.id === id) )) box.set(id, text.has(id) ? { ...b, lines: text.get(id)  } : b); });
+  inner.forEach(({ plan: p }, g) => {
+    const b = plan.box.get(g.id) ;
+    at.set(g, b);
+    if (!g.string && !g.bare) regions.push({ id: g.id, title: g.title, kind: g.kind, x: b.x, y: b.y, w: b.w, h: b.h });
+    p.regions.forEach(r => regions.push({ ...r, x: r.x + b.x, y: r.y + b.y }));
+    p.box.forEach((c, id) => { if (byId.has(id) && g.ids.has(id)) box.set(id, { ...c, x: c.x + b.x, y: c.y + b.y }); });
+  });
+  edges.forEach(e => {
+    const a = seat.get(e.from), b = seat.get(e.to);
+    if (a && a === b) {
+      const r = inner.get(a) .plan.routes.get(e) , o = at.get(a) ;
+      routes.set(e, { ...r, turns: shift(r.turns, o), x: r.x + o.x, y: r.y + o.y });
+      return;
+    }
+    const mid = plan.routes.get(across.get(e) ) ;
+    const first = a && inner.get(a) .plan.routes.get(inner.get(a) .outs.get(e) ) , last = b && inner.get(b) .plan.routes.get(inner.get(b) .ins.get(e) ) ;
+    const turns = pmJoin(first && !a .string ? shift(first.turns, at.get(a ) ) : [], mid.turns, last ? shift(last.turns, at.get(b ) ) : []);
+    const o = b && at.get(b) ;
+    routes.set(e, last ? { ...last, turns, x: last.x + o .x, y: last.y + o .y } : { ...mid, turns });
+  });
+  wings.forEach(({ of: id, left, right, middle }, unit) => {
+    const core = plan.box.get(unit) , of = box.get(id) ;
+    [left, right].forEach((wing, k) => {
+      if (!wing) return;
+      const x = k ? core.x + core.w + PM_SIDE : core.x - PM_SIDE - wing.w, y = core.y + middle - wing.middle, bend = k ? core.x + core.w + PM_SIDE / 2 : core.x - PM_SIDE / 2;
+      wing.frames.forEach(({ side, y: top, h }) => regions.push({ id: `region:${side.title.toLowerCase().replace(' ', '-')}:${unit}`, title: side.title, kind: side.kind, x, y: y + top, w: wing.w, h }));
+      const linked = (c        ) => map.edges.filter(e => (e.from === c && e.to === id) || (e.to === c && e.from === id));
+      let from = of.y + of.h / 2 - pmSum(wing.cards.filter(c => !c.by).flatMap(c => linked(c.id)).map(pmRoom)) / 2;
+      wing.cards.forEach(c => {
+        const b = { x: x + c.x, y: y + c.y, w: wing.w - c.x - PM_PAD, h: c.h, lines: c.lines };
+        box.set(c.id, b);
+        if (c.by) {
+          const main = box.get(c.by) , down = main.x + 13;
+          map.edges.filter(e => e.from === c.by && e.to === c.id).forEach(e => routes.set(e, { turns: [[down, main.y + main.h], [down, b.y + b.h / 2], [b.x, b.y + b.h / 2]], x: down, y: b.y, row: 0 }));
+          return;
+        }
+        const own = linked(c.id);
+        let to = b.y + b.h / 2 - pmSum(own.map(pmRoom)) / 2;
+        own.forEach(e => {
+          const y0 = from + pmRoom(e) / 2, y1 = to + pmRoom(e) / 2;
+          const turns = pmJoin([[k ? of.x + of.w : of.x, y0], [bend, y0], [bend, y1], [k ? b.x : b.x + b.w, y1]]);
+          routes.set(e, { turns: e.from === id ? turns : turns.reverse(), x: bend, y: y1, row: 0 });
+          from += pmRoom(e); to += pmRoom(e);
+        });
+      });
+    });
+  });
+  return { width: plan.width, height: plan.height, box, routes, regions };
+}
+
 /// Card positions and cable routes, arranged to show the map as large as the pane allows.
 function pmLayout(map       , paneW = 0, paneH = 0)           {
-  if (!map.nodes.length) return { width: 0, height: 0, box: new Map(), routes: [] };
+  if (!map.nodes.length) return { width: 0, height: 0, box: new Map(), routes: [], regions: [] };
   const parts = pmParts(map), scale = (w        , h        ) => paneW && paneH ? Math.min(paneW / w, paneH / h) : 1 / w;
 
   let best              = null;
   for (let rows = 1; rows <= (paneW && paneH ? PM_ROWS : 1); rows++) {
-    const all = parts.map(p => pmLayoutRows(p, rows));
+    const all = parts.map(p => pmLevel(p, rows, null));
     const widest = Math.max(...all.map(l => l.width)), total = all.reduce((sum, l) => sum + l.width, 0);
     for (let k = 0; k <= 12; k++) {
       const wrapAt = widest + (total - widest) * (paneW ? k / 12 : 1) + 1;
@@ -5865,23 +6197,22 @@ function pmLayout(map       , paneW = 0, paneH = 0)           {
       if (parts.length === 1 || !paneW) break;
     }
   }
-  const plan = best , box = new Map               (), routeOf = new Map                 ();
-  parts.forEach((p, i) => {
-    const { x, y } = plan.at[i], l = plan.all[i];
+  const plan = best , box = new Map               (), routeOf = new Map                 (), regions             = [];
+  plan.all.forEach((l, i) => {
+    const { x, y } = plan.at[i];
     l.box.forEach((b, id) => box.set(id, { ...b, x: b.x + x, y: b.y + y }));
-    p.edges.forEach((e, k) => {
-      const r = l.routes[k], turns = r.turns.map(([a, b]) => [a + x, b + y]);
-      routeOf.set(e, { ...r, turns, d: turns.length ? polyline(turns, 8) : '', x: r.x + x, y: r.y + y });
-    });
+    l.regions.forEach(r => regions.push({ ...r, x: r.x + x, y: r.y + y }));
+    l.routes.forEach((r, e) => routeOf.set(e, { ...r, turns: r.turns.map(([a, b]) => [a + x, b + y]), x: r.x + x, y: r.y + y }));
   });
-  return { width: plan.width, height: plan.height, box, routes: map.edges.map(e => routeOf.get(e) ) };
+  return { width: plan.width, height: plan.height, box, routes: map.edges.map(e => routeOf.get(e) ), regions };
 }
 
-function pmLayoutRows(map       , rows        )           {
+/// One level of the map in layers, top to bottom. `units` are nodes with a size of their own.
+function pmFlat(map       , rows        , units                     , inside         , head        )         {
   /// Where one load sits in its block: `dx` is where its cable enters the block's top edge.
 
   const box = new Map               ();
-  if (!map.nodes.length) return { width: 0, height: 0, box, routes: [] };
+  if (!map.nodes.length) return { width: 0, height: 0, box, routes: new Map(), regions: [] };
   const kids = new Map                  (), feeders = new Map                  ();
   map.edges.forEach(e => {
     kids.set(e.from, [...(kids.get(e.from) || []), e.to]);
@@ -5889,9 +6220,11 @@ function pmLayoutRows(map       , rows        )           {
   });
 
   const byId = new Map(map.nodes.map(n => [n.id, n]));
+  const plain = (id        ) => !units.has(id) && !pmIsPort(byId.get(id) );
+  const room = map.edges.map(pmRoom);
   const blockOf = new Map                (), blocks = new Map                  ();
   if (rows > 1) kids.forEach((_, from) => {
-    const ends = map.edges.map((e, i) => i).filter(i => map.edges[i].from === from && !kids.has(map.edges[i].to) && feeders.get(map.edges[i].to) .length === 1);
+    const ends = map.edges.map((e, i) => i).filter(i => map.edges[i].from === from && plain(map.edges[i].to) && !kids.has(map.edges[i].to) && feeders.get(map.edges[i].to) .length === 1);
     if (ends.length < 4) return;
     ends.sort((a, b) => (map.edges[a].outlet ?? 0) - (map.edges[b].outlet ?? 0));
     blocks.set('block:' + from, ends);
@@ -5899,7 +6232,7 @@ function pmLayoutRows(map       , rows        )           {
   });
   // The sources of one node stack above it the same way.
   if (rows > 1) feeders.forEach((_, to) => {
-    const ends = map.edges.map((e, i) => i).filter(i => map.edges[i].to === to && !feeders.has(map.edges[i].from) && kids.get(map.edges[i].from) .length === 1);
+    const ends = map.edges.map((e, i) => i).filter(i => map.edges[i].to === to && plain(map.edges[i].from) && !feeders.has(map.edges[i].from) && kids.get(map.edges[i].from) .length === 1);
     if (ends.length < 4) return;
     const name = (i        ) => byId.get(map.edges[i].from) .label;
     ends.sort((a, b) => name(a).localeCompare(name(b), undefined, { numeric: true }));
@@ -5908,43 +6241,56 @@ function pmLayoutRows(map       , rows        )           {
   });
   const seat = (id        ) => blockOf.get(id) || id;
 
-  const depth = new Map                ();
+  const ins = map.nodes.filter(n => n.kind === PM_IN), outs = map.nodes.filter(n => n.kind === PM_OUT);
+  const depth = new Map                (ins.map(n => [n.id, 0]));
   const down = (id        , seen             )         => {
     if (depth.has(id)) return depth.get(id) ;
     if (seen.has(id)) return 0;
     seen.add(id);
-    const d = Math.max(-1, ...(feeders.get(id) || []).map(f => down(f, seen))) + 1;
+    const d = Math.max(ins.length ? 0 : -1, ...(feeders.get(id) || []).map(f => down(f, seen))) + 1;
     seen.delete(id);
     depth.set(id, d);
     return d;
   };
   map.nodes.forEach(n => down(n.id, new Set()));
   // A feeder sits just above the first thing it feeds.
-  [...map.nodes].sort((a, b) => depth.get(b.id)  - depth.get(a.id) ).forEach(n => {
+  map.nodes.filter(n => n.kind !== PM_IN).sort((a, b) => depth.get(b.id)  - depth.get(a.id) ).forEach(n => {
     const under = (kids.get(n.id) || []).map(k => depth.get(k) );
     if (under.length) depth.set(n.id, Math.max(depth.get(n.id) , Math.min(...under) - 1));
   });
 
+  const lowest = Math.max(...map.nodes.filter(n => n.kind !== PM_OUT).map(n => depth.get(n.id) ));
+  outs.forEach(n => depth.set(n.id, lowest + 1));
+
   const layers           = Array.from({ length: Math.max(...depth.values()) + 1 }, () => []);
   const slot = new Map              (), lines = new Map                  ();
   const sizeOf = (n        ) => {
-    const text = pmWrap(n.label);
+    if (pmIsPort(n)) { lines.set(n.id, []); return { w: Math.max(...map.edges.map((e, i) => e.from === n.id || e.to === n.id ? room[i] : 0)), h: 0 }; }
+    const { lines: text, ...size } = pmCardSize(n, map.edges);
     lines.set(n.id, text);
-    const feeds = (feeders.get(n.id) || []).length;
-    return { w: Math.max(n.kind === 'outlet' ? 168 : 138, Math.max(...text.map(t => t.length)) * PM_CHAR + 64, Math.min(feeds * 34, 272)), h: 34 + text.length * 17 };
+    return size;
+  };
+  // Cables to the rows further from the top run down the gutter left of each column.
+  const gutters = (ends          , cols        , skip        , from                         ) => {
+    const count = Math.ceil(ends.length / cols), used = Array.from({ length: cols }, () => 0), dx = new Map                ();
+    ends.map((i, k) => ({ i, col: k % cols, order: from(Math.floor(k / cols)) })).filter(e => e.order !== skip).sort((a, b) => a.order - b.order).forEach(({ i, col }) => {
+      dx.set(i, -5 - used[col] - room[i] / 2);
+      used[col] += room[i] + 1;
+    });
+    return { count, dx, gap: Math.max(PM_GAP, ...used.map(u => u + 10)) };
   };
   const stack = (ends          ) => {
     const cells = new Map              (), sizes = ends.map(i => sizeOf(byId.get(map.edges[i].to) ));
     const w = Math.max(...sizes.map(s => s.w)), cols = Math.ceil(ends.length / rows);
-    const width = cols * (w + PM_GAP);
-    const lead = ends.some(i => map.edges[i].outlet != null) ? 26 + PM_PILL_H : 30;
+    const { dx, gap } = gutters(ends, cols, 0, row => row), width = cols * (w + gap);
+    const lead = ends.some(i => map.edges[i].outlet != null) ? 22 + PM_PILL_H : 26;
     let y = 0;
     for (let at = 0; at < ends.length; at += cols) {
-      const row = at / cols, h = Math.max(...sizes.slice(at, at + cols).map(s => s.h));
-      if (row) y += lead;
-      ends.slice(at, at + cols).forEach((i, c) => {
-        const x = c * (w + PM_GAP) + PM_GAP - width / 2;
-        cells.set(i, { id: map.edges[i].to, x, y, w, h: sizes[at + c].h, dx: row ? x - 5 - (row - 1) * 6 : x + w / 2, turn: row ? y - lead + 12 : 0 });
+      const row = at / cols, mine = ends.slice(at, at + cols), h = Math.max(...sizes.slice(at, at + cols).map(s => s.h)), thick = Math.max(...mine.map(i => room[i]));
+      if (row) y += lead + thick;
+      mine.forEach((i, c) => {
+        const x = c * (w + gap) + gap - width / 2;
+        cells.set(i, { id: map.edges[i].to, x, y, w, h: sizes[at + c].h, dx: row ? x + dx.get(i)  : x + w / 2, turn: row ? y - lead - thick / 2 + 8 : 0 });
       });
       y += h;
     }
@@ -5953,17 +6299,18 @@ function pmLayoutRows(map       , rows        )           {
   const stackAbove = (ends          ) => {
     const outs = new Map              (), sizes = ends.map(i => sizeOf(byId.get(map.edges[i].from) ));
     const w = Math.max(...sizes.map(s => s.w)), h = Math.max(...sizes.map(s => s.h)), cols = Math.ceil(ends.length / rows);
-    const width = cols * (w + PM_GAP), count = Math.ceil(ends.length / cols);
+    const count = Math.ceil(ends.length / cols), { dx, gap } = gutters(ends, cols, 0, row => count - 1 - row), width = cols * (w + gap);
+    const lead = 18 + Math.max(...ends.map(i => room[i]));
     ends.forEach((i, k) => {
-      const row = Math.floor(k / cols), up = count - 1 - row, x = (k % cols) * (w + PM_GAP) + PM_GAP - width / 2, y = row * (h + 24);
-      outs.set(i, { id: map.edges[i].from, x, y, w, h, dx: up ? x - 5 - (up - 1) * 6 : x + w / 2, turn: up ? y + h + 10 : 0 });
+      const row = Math.floor(k / cols), up = count - 1 - row, x = (k % cols) * (w + gap) + gap - width / 2, y = row * (h + lead);
+      outs.set(i, { id: map.edges[i].from, x, y, w, h, dx: up ? x + dx.get(i)  : x + w / 2, turn: up ? y + h + lead / 2 : 0 });
     });
-    return { w: width, h: count * h + (count - 1) * 24, outs };
+    return { w: width, h: count * h + (count - 1) * lead, outs };
   };
   const place = (n        ) => {
     const id = seat(n.id), ends = blocks.get(id);
     if (slot.has(id)) return;
-    const s       = { id, x: 0, card: true, ...(!ends ? sizeOf(n) : id.startsWith('above:') ? stackAbove(ends) : stack(ends)) };
+    const s       = { id, x: 0, card: true, ...(units.has(id) ? units.get(id)  : !ends ? sizeOf(n) : id.startsWith('above:') ? stackAbove(ends) : stack(ends)) };
     slot.set(id, s);
     layers[depth.get(n.id) ].push(s);
   };
@@ -5988,6 +6335,9 @@ function pmLayoutRows(map       , rows        )           {
   });
 
   const mean = (v          ) => v.reduce((a, b) => a + b, 0) / v.length;
+  /// Where a cable meets its slot, from the slot's middle.
+  const offOut = (g     ) => (g.from.c || 0) + (g.from.pout?.get(g.edge) ?? 0);
+  const offIn = (g     ) => (g.to.c || 0) + (g.to.pin?.get(g.edge) ?? 0);
   const near = (s      , d        , up         ) => up
     ? (segs[d - 1] || []).filter(g => g.to === s).map(g => g.from)
     : segs[d].filter(g => g.from === s).map(g => g.to);
@@ -6012,60 +6362,86 @@ function pmLayoutRows(map       , rows        )           {
   }
   best.forEach((l, d) => { layers[d] = l; });
 
-  layers.forEach(l => { let x = 0; l.forEach(s => { s.x = x + s.w / 2; x += s.w + PM_GAP; }); });
+  const isPort = (s      ) => byId.has(s.id) && pmIsPort(byId.get(s.id) );
+  const apart = (a      , b      ) => (a.w + b.w) / 2 + (isPort(a) && isPort(b) ? 3 : PM_GAP);
+  layers.forEach(l => l.forEach((s, i) => { s.x = i ? l[i - 1].x + apart(l[i - 1], s) : s.w / 2; }));
   const settle = (d        , up         ) => {
     const l = layers[d];
-    const want = l.map(s => { const n = near(s, d, up); return n.length ? mean(n.map(x => x.x)) : s.x; });
-    pmSpread(want, l.map((s, i) => i ? (s.w + l[i - 1].w) / 2 + PM_GAP : 0)).forEach((x, i) => { l[i].x = x; });
+    const mine = l.map(s => (up ? segs[d - 1] || [] : segs[d]).filter(g => (up ? g.to : g.from) === s));
+    const pull = (g     ) => room[g.edge] ** 2;
+    const want = l.map((s, i) => mine[i].length
+      ? pmSum(mine[i].map(g => pull(g) * (up ? g.from.x + offOut(g) - offIn(g) : g.to.x + offIn(g) - offOut(g)))) / pmSum(mine[i].map(pull)) : s.x);
+    pmSpread(want, l.map((s, i) => i ? apart(l[i - 1], s) : 0), mine.map(m => pmSum(m.map(pull)) ** 3 || 1)).forEach((x, i) => { l[i].x = x; });
   };
   for (let pass = 0; pass < 8; pass++) {
     for (let d = layers.length - 2; d >= 0; d--) settle(d, false);
     if (pass < 7) for (let d = 1; d < layers.length; d++) settle(d, true);
   }
-  const all = layers.flat();
-  const left = Math.min(...all.map(s => s.x - s.w / 2)) - 20;
+  const all = layers.flat(), margin = inside ? PM_PAD : 20;
+  const left = Math.min(...all.map(s => s.x - s.w / 2)) - margin;
   all.forEach(s => { s.x -= left; });
-  const width = Math.max(...all.map(s => s.x + s.w / 2)) + 20;
+  const width = Math.max(...all.map(s => s.x + s.w / 2)) + margin;
 
   // Cables leave and arrive side by side, in the order they fan out.
-  const entry = (g     ) => g.to.x + (g.to.cells?.get(g.edge)?.dx ?? 0);
-  const leave = (g     ) => g.from.x + (g.from.outs?.get(g.edge)?.dx ?? 0);
+  const entry = (g     ) => g.to.x + offIn(g) + (g.to.cells?.get(g.edge)?.dx ?? 0);
+  const leave = (g     ) => g.from.x + offOut(g) + (g.from.outs?.get(g.edge)?.dx ?? 0);
   const fan = (s      , list       , arriving         ) => {
     if (!list.length) return;
-    if (!arriving && s.outs) { list.forEach(g => { g.sx = leave(g); }); return; }
-    if (arriving && s.cells) { list.forEach(g => { g.tx = entry(g); }); return; }
+    if (!arriving && (s.outs || s.pout)) { list.forEach(g => { g.sx = leave(g); }); return; }
+    if (arriving && (s.cells || s.pin)) { list.forEach(g => { g.tx = entry(g); }); return; }
     list.sort((a, b) => arriving ? leave(a) - leave(b) : entry(a) - entry(b));
-    const step = list.length < 2 ? 0 : Math.min(arriving ? 34 : 15, (s.w - 28) / (list.length - 1));
-    list.forEach((g, i) => { const x = s.x + (i - (list.length - 1) / 2) * step; if (arriving) g.tx = x; else g.sx = x; });
+    const least = list.map(g => room[g.edge]), wish = least.map(w => Math.max(w, arriving ? 34 : 15));
+    const spare = Math.max(0, (s.cw ?? s.w) - 20 - pmSum(least)), k = Math.min(1, spare / (pmSum(wish) - pmSum(least) || 1));
+    const each = least.map((w, i) => w + (wish[i] - w) * k);
+    const x = s.x + (s.c || 0) - pmSum(each) / 2;
+    // The widest cable runs straight where the card has room for it.
+    const at = each.map((w, i) => pmSum(each.slice(0, i)) + w / 2 + x), wide = least.indexOf(Math.max(...least));
+    const by = (arriving ? list[wide].sx : entry(list[wide])) - at[wide], spareEach = ((s.cw ?? s.w) - 12 - pmSum(each)) / 2;
+    const move = Math.abs(by) <= spareEach ? by : 0;
+    list.forEach((g, i) => { if (arriving) g.tx = at[i] + move; else g.sx = at[i] + move; });
   };
   layers.forEach((l, d) => l.forEach(s => {
     fan(s, segs[d].filter(g => g.from === s), false);
     fan(s, (segs[d - 1] || []).filter(g => g.to === s), true);
   }));
 
-  const routes            = map.edges.map(() => ({ d: '', turns: [], x: 0, y: 0, row: 0 }));
+  const routes            = map.edges.map(() => ({ turns: [], x: 0, y: 0, row: 0 }));
   // A block may hang past its layer while nothing below is in its way.
   const held = new Set      ();
   for (;;) {
-    const top           = [24], tall = layers.map(l => Math.max(0, ...l.map(s => s.cells && !held.has(s) ? Math.max(...[...s.cells.values()].filter(c => !c.turn).map(c => c.h)) : s.h)));
+    const top           = [ins.length ? 0 : inside ? head + PM_PAD : 24], tall = layers.map(l => Math.max(0, ...l.map(s => s.cells && !held.has(s) ? Math.max(...[...s.cells.values()].filter(c => !c.turn).map(c => c.h)) : s.h)));
     const laneY             = [];
     segs.forEach((list, d) => {
       if (d === layers.length - 1) return;
       list.forEach(g => {
-        const alone = list.filter(o => o.from === g.from).length === 1;
-        if (Math.abs(g.sx - g.tx) < 1 || (alone && Math.abs(g.sx - g.tx) < g.from.w / 2 - 16)) g.sx = g.tx;
+        if (g.from.slides && list.filter(o => o.from === g.from).length === 1) {
+          const x = g.from.x + (g.from.c || 0), reach = (g.from.cw ?? g.from.w) / 2 - room[g.edge] / 2 - 14;
+          g.sx = Math.min(x + reach, Math.max(x - reach, g.tx));
+        }
+        const off = Math.abs(g.sx - g.tx) + room[g.edge] / 2 + 8;
+        const free = !g.from.pout && !g.from.outs && list.filter(o => o.from === g.from).length === 1;
+        const open = !g.to.pin && !g.to.cells && list.filter(o => o.to === g.to).length === 1;
+        if (free && off < (g.from.cw ?? g.from.w) / 2) g.sx = g.tx;
+        else if (open && off < (g.to.cw ?? g.to.w) / 2) g.tx = g.sx;
+        else if (Math.abs(g.sx - g.tx) < 1 && !g.to.pin) g.tx = g.sx;
       });
       const bent = list.filter(g => g.sx !== g.tx).sort((a, b) => Math.abs(b.sx - b.tx) - Math.abs(a.sx - a.tx));
-      const clash = (g     , o     , lane        ) => {
-        const apart = Math.max(g.sx, g.tx) + 12 < Math.min(o.sx, o.tx) || Math.max(o.sx, o.tx) + 12 < Math.min(g.sx, g.tx);
-        return (lane === o.lane && !apart) || (Math.abs(g.sx - o.tx) < 5 && lane > o.lane) || (Math.abs(g.tx - o.sx) < 5 && lane < o.lane);
-      };
-      const put        = [];
-      bent.forEach(g => {
-        let lane = 0;
-        while (lane < bent.length && put.some(o => clash(g, o, lane))) lane++;
-        g.lane = lane; put.push(g);
-      });
+      const both = (g     , o     ) => (room[g.edge] + room[o.edge]) / 2;
+      const spans = (g     , x        , by        ) => x > Math.min(g.sx, g.tx) - by && x < Math.max(g.sx, g.tx) + by;
+      /// What running `g` above `o` costs: crossings, and cables lying on each other.
+      const cost = (g     , o     ) => +spans(o, g.tx, both(g, o)) + +spans(g, o.sx, both(g, o)) + (Math.abs(g.tx - o.sx) < both(g, o) ? 3 : 0);
+      const over = bent.map(g => bent.map(o => g === o ? 0 : cost(o, g) - cost(g, o)));
+      const clear = (g     , o     ) => Math.max(g.sx, g.tx) + both(g, o) + 6 < Math.min(o.sx, o.tx) || Math.max(o.sx, o.tx) + both(g, o) + 6 < Math.min(g.sx, g.tx);
+      const put        = [], at = new Map(bent.map((g, i) => [g, i])), waiting = bent.map((_, i) => i);
+      const owed = bent.map((_, i) => pmSum(over.map(row => Math.max(0, row[i]))));
+      while (waiting.length) {
+        // Next is the cable that least needs another above it, the longest first.
+        const i = waiting.reduce((a, b) => owed[b] < owed[a] ? b : a), g = bent[i];
+        waiting.splice(waiting.indexOf(i), 1);
+        waiting.forEach(j => { owed[j] -= Math.max(0, over[i][j]); });
+        g.lane = Math.max(0, ...put.filter(o => over[at.get(o) ][i] || !clear(g, o)).map(o => o.lane + 1));
+        put.push(g);
+      }
       const lanes = Math.max(0, ...put.map(g => g.lane + 1));
 
       // Pills stand above the card they feed, stacked where they would touch.
@@ -6077,25 +6453,31 @@ function pmLayoutRows(map       , rows        )           {
         rowEnd[row] = g.tx + PM_PILL_W / 2;
         routes[g.edge].row = row;
       });
-      const y0 = top[d] + tall[d];
-      laneY[d] = Array.from({ length: lanes }, (_, i) => y0 + 18 + i * PM_LANE);
-      top[d + 1] = y0 + 34 + lanes * PM_LANE + (rowEnd.length ? rowEnd.length * PM_PILL_H + 10 : 0);
+      const thick = Array.from({ length: lanes }, (_, i) => Math.max(7, ...put.filter(g => g.lane === i).map(g => room[g.edge])));
+      let y = top[d] + tall[d] + (lanes ? 12 : 0);
+      laneY[d] = thick.map(t => { y += t; return y - t / 2; });
+      const port = layers[d + 1].every(isPort) || layers[d].every(isPort), titled = d === 0 && ins.length > 0;
+      top[d + 1] = Math.max(y + (port ? PM_PAD : lanes ? 20 : 34), titled ? head + PM_PAD : 0) + (rowEnd.length ? rowEnd.length * PM_PILL_H + 10 : 0);
     });
+    const floor = Math.max(...layers.map((l, d) => outs.length && d === layers.length - 1 ? 0 : top[d] + Math.max(0, ...l.map(s => s.h)))) + (inside ? PM_PAD : 24);
+    if (outs.length) top[layers.length - 1] = Math.max(top[layers.length - 1], floor);
 
+    const solid = new Map               ();
     layers.forEach((l, d) => l.filter(s => s.card).forEach(s => {
       const cells = s.cells || s.outs;
       if (cells) cells.forEach(c => box.set(c.id, { x: s.x + c.x, y: top[d] + c.y, w: c.w, h: c.h, lines: lines.get(c.id)  }));
-      else box.set(s.id, { x: s.x - s.w / 2, y: top[d], w: s.w, h: s.h, lines: lines.get(s.id)  });
+      else box.set(s.id, { x: s.x + (s.c || 0) - (s.cw ?? s.w) / 2, y: top[d] + (s.inset || 0), w: s.cw ?? s.w, h: s.ch ?? s.h, lines: lines.get(s.id) || [] });
+      solid.set(s.id, { x: s.x - s.w / 2, y: top[d], w: s.w, h: s.h, lines: [] });
     }));
     chains.forEach((chain, i) => {
       if (!chain.length) return;
       const pts             = [];
       chain.forEach((g, k) => {
         const d = depth.get(map.edges[i].from)  + k;
-        const y1 = g.from.card ? top[d] + g.from.h : top[d];
+        const y1 = g.from.card ? top[d] + (g.from.inset || 0) + (g.from.ch ?? g.from.h) : top[d];
         pts.push([g.sx, y1]);
         if (g.sx !== g.tx) pts.push([g.sx, laneY[d][g.lane]], [g.tx, laneY[d][g.lane]]);
-        pts.push([g.tx, top[d + 1]]);
+        pts.push([g.tx, top[d + 1] + (g.to.inset || 0)]);
       });
       const turns = pts.filter((p, k) => !k || k === pts.length - 1 || !(p[0] === pts[k - 1][0] && p[0] === pts[k + 1][0]));
       const exit = chain[0].from.outs?.get(i);
@@ -6115,11 +6497,11 @@ function pmLayoutRows(map       , rows        )           {
     const blocked = hanging.filter(({ s, x0, x1, y0, y1 }) => {
       const own = new Set([...s.cells .values()].map(c => c.id));
       const hits = (ax        , bx        , ay        , by        ) => Math.max(ax, bx) > x0 && Math.min(ax, bx) < x1 && Math.max(ay, by) > y0 && Math.min(ay, by) < y1;
-      return [...box].some(([id, b]) => !own.has(id) && hits(b.x, b.x + b.w, b.y - 40, b.y + b.h))
+      return [...solid].some(([id, b]) => id !== s.id && hits(b.x, b.x + b.w, b.y - 40, b.y + b.h))
         || map.edges.some((e, i) => !own.has(e.to) && routes[i].turns.some((p, k, t) => k > 0 && hits(p[0], t[k - 1][0], p[1], t[k - 1][1])));
     });
     if (blocked.length) { blocked.forEach(b => held.add(b.s)); continue; }
-    return { width: Math.ceil(width), height: Math.ceil(Math.max(...[...box.values()].map(b => b.y + b.h)) + 24), box, routes };
+    return { width: Math.ceil(width), height: outs.length ? top[layers.length - 1] : Math.ceil(floor), box, routes: new Map(map.edges.map((e, i) => [e, routes[i]])), regions: [] };
   }
 }
 
@@ -6278,7 +6660,10 @@ function pmPath(turns            , r        )         {
   return { pts, at, length: at[at.length - 1] };
 }
 
-const PM_DOT_GAP = 48, PM_DOT_SPEED = 26, PM_DOT_MS = 33;
+const PM_DOT_GAP = 48, PM_DOT_MS = 33;
+
+/// Steps, so a small change of load does not make the dots jump.
+const pmDotSpeed = (width        ) => 16 * Math.max(1, Math.round(Math.sqrt(width)));
 
 /// Dots along the lines, on a canvas of their own so the drawing is not repainted.
 function pmDots(canvas     , live               , lines                                         , view              ) {
@@ -6292,12 +6677,12 @@ function pmDots(canvas     , live               , lines                         
     g.setTransform(ratio, 0, 0, ratio, 0, 0);
     g.clearRect(0, 0, cw, ch);
     if (!live()) return;
-    const v = view(), from = (now / 1000 * PM_DOT_SPEED) % PM_DOT_GAP;
+    const v = view();
     g.fillStyle = colour;
     g.beginPath();
     lines().forEach(({ path, width }) => {
-      const r = Math.max(0.8, Math.min(width * 0.42, 2.4) * v.z);
-      for (let s = from, i = 1; s < path.length; s += PM_DOT_GAP) {
+      const r = Math.max(0.8, Math.min(width * 0.3 + 0.5, 6) * v.z);
+      for (let s = (now / 1000 * pmDotSpeed(width)) % PM_DOT_GAP, i = 1; s < path.length; s += PM_DOT_GAP) {
         while (path.at[i] < s) i++;
         const t = (s - path.at[i - 1]) / (path.at[i] - path.at[i - 1] || 1), a = path.pts[i - 1], b = path.pts[i];
         const x = v.x + (a[0] + (b[0] - a[0]) * t) * v.z, y = v.y + (a[1] + (b[1] - a[1]) * t) * v.z;
@@ -6348,8 +6733,12 @@ function makeFlowMap(menu     , active               , onStill            ) {
   let devices        = [], wiring        = [], devicesAt = 0, devicesFrom = '';
   let map        = { nodes: [], edges: [] };
   let drawn = '', find      = null, root      = null, stage      = null, banners      = null, zoom      = null, dots      = null;
+  const inside = (r          , b       ) => b.x >= r.x && b.y >= r.y && b.x + b.w <= r.x + r.w && b.y + b.h <= r.y + r.h;
+  let solar = new Set        ();
   let boxes                                     = new Map();
-  let traced                = null, sought = '', widest = 1;
+  let traced                = null, sought = '', widest = 0;
+  /// Room each cable was given, so a rising load only moves the cards when it outgrows it.
+  const rooms = new Map                ();
   /// Nodes and links already drawn in this view, which stay when they drop to zero.
   const seenNodes = new Map             (), seenLinks = new Map             ();
   const parts = { node: new Map             (), edge: []          };
@@ -6365,6 +6754,7 @@ function makeFlowMap(menu     , active               , onStill            ) {
 
   /// Under the name: what the cable's pill does not already say.
   const subOf = (n        )         => {
+    if (n.series) return `${reading(n.value)} · ${n.series.length} in series`;
     if (n.value == null || n.status === 'none') return n.status === 'none' && n.note ? n.note : PM_STATUS.none;
     const feeds = feedsOf(n.id);
     if (n.kind !== 'outlet' || feeds.length !== 1 || feeds[0].outlet == null) return reading(n.value);
@@ -6373,13 +6763,37 @@ function makeFlowMap(menu     , active               , onStill            ) {
     return formatMeasure(Math.round(other.value * 100) / 100, other.units) + (now .metric === 'energy_d' ? ' now' : ' today');
   };
   const pillOf = (e        ) => `Outlet ${e.outlet} · ${e.status === 'off' ? 'off' : reading(e.value)}`;
-  const cableWidth = (v               ) => v == null || v <= 0 ? 1.5 : 1.5 + 4.5 * Math.log10(1 + Math.min(1, v / widest) * 999) / 3;
+  const put = (g     , name        , value        ) => { if (g.getAttribute(name) !== value) g.setAttribute(name, value); };
+  const sizeCables = () => {
+    const most = Math.max(1e-9, ...map.edges.map(e => e.value ?? 0));
+    if (most > widest || most < widest / 2) widest = most;
+    const wide = map.edges.map(e => pmCable(e.value, widest)), keys = map.edges.map(e => [e.from, e.to, e.outlet].join('\n'));
+    const tight = wide.some((w, i) => w > (rooms.get(keys[i]) ?? 0));
+    if (tight) wide.forEach((w, i) => rooms.set(keys[i], Math.max(rooms.get(keys[i]) ?? 0, Math.min(34, Math.max(4, w * 1.6)))));
+    map.edges.forEach((e, i) => { e.room = rooms.get(keys[i]); });
+    return tight;
+  };
+  const tintOf = (n                    )         => !n ? KIND_COLOR.load
+    : solar.has(n.id) ? SOURCE_COLOR.solar : sourceColor(n.kind, !fedBy(n.id).length) || KIND_COLOR[n.kind] || KIND_COLOR.load;
+  /// A cable takes the colour of what feeds it, or of the grid or battery it feeds.
+  const cableTint = (e        ) => {
+    const [from, to] = [e.from, e.to].map(id => map.nodes.find(n => n.id === id));
+    return tintOf(to?.kind === 'grid' || to?.kind === 'battery' ? to : from);
+  };
+  /// The cable stops short of the card and an arrowhead covers the rest.
+  const shape = (p     ) => {
+    const t = p.turns              , [x, y] = t[t.length - 1], [a, b] = t[t.length - 2], leg = Math.hypot(x - a, y - b) || 1;
+    const ux = (x - a) / leg, uy = (y - b) / leg, long = p.flowing ? Math.min(leg * 0.7, 5 + p.width * 0.4) : 0, half = p.width / 2 + 3;
+    put(p.line, 'd', polyline([...t.slice(0, -1), [x - ux * long * 0.9, y - uy * long * 0.9]], 8 + p.width / 2));
+    put(p.head, 'd', p.flowing ? `M${[[x, y], [x - ux * long - uy * half, y - uy * long + ux * half], [x - ux * long + uy * half, y - uy * long - ux * half]].map(q => q.map(v => v.toFixed(1)).join(',')).join('L')}Z` : '');
+  };
 
   const trace = (ids                    ) => {
     if (!stage) return;
     stage.classList[ids ? 'add' : 'remove']('pm-focus');
     parts.node.forEach((p, id) => p.g.classList[ids?.has(id) ? 'add' : 'remove']('on-path'));
     parts.edge.forEach((p, i) => {
+      if (!p) return;
       const e = map.edges[i], on = ids?.has(e.from) && ids.has(e.to) ? 'add' : 'remove';
       [p.g, p.tag].forEach(g => g?.classList[on]('on-path'));
     });
@@ -6410,13 +6824,16 @@ function makeFlowMap(menu     , active               , onStill            ) {
     rows.push(el('div', { class: 'nh-value' + (n.value == null ? ' nh-unknown' : ''), text: reading(n.value) }));
     if (n.note) rows.push(el('div', { class: 'nh-warn', text: n.note }));
     if (n.ids.length === 1) rows.push(...readings);
-    const feeds = feedsOf(n.id);
+    if (n.series) {
+      rows.push(el('div', { class: 'nh-head', text: `${n.series.length} in series` }), ...n.series.map(id => row(nameOf(id), reading(map.nodes.find(x => x.id === id)?.value ?? null))));
+      return rows;
+    }
+    const feeds = feedsOf(n.id).filter(e => !e.series);
     if (feeds.length) rows.push(el('div', { class: 'nh-head', text: 'Fed by' }),
       ...feeds.map(e => row(nameOf(e.from) + (e.outlet != null ? ` · outlet ${e.outlet}` : ''), e.status === 'off' ? 'off' : reading(e.value))));
     return rows;
   };
 
-  const put = (g     , name        , value        ) => { if (g.getAttribute(name) !== value) g.setAttribute(name, value); };
   const say = (g     , text        ) => { if (g.textContent !== text) g.textContent = text; };
 
   /// Readings and states onto what is already drawn.
@@ -6425,16 +6842,20 @@ function makeFlowMap(menu     , active               , onStill            ) {
       const p = parts.node.get(n.id);
       if (!p) return;
       put(p.g, 'class', `pm-node is-${n.status}` + (p.g.classList.contains('on-path') ? ' on-path' : ''));
+      put(p.g, 'style', `--pm-tint:${tintOf(n)}`);
       say(p.sub, subOf(n));
       put(p.g, 'aria-label', `${n.label}, ${reading(n.value)}, ${n.note || PM_STATUS[n.status]}`);
     });
     map.edges.forEach((e, i) => {
       const p = parts.edge[i];
       if (!p) return;
-      p.width = cableWidth(e.value);
-      p.flowing = e.status !== 'off' && (e.value ?? 0) > 0;
+      // The frame says what is in series, so its links only show the order.
+      p.width = e.series ? 3 : pmCable(e.value, widest);
+      p.flowing = !e.series && e.status !== 'off' && (e.value ?? 0) > 0;
       put(p.g, 'class', `pm-cable is-${e.status}` + (p.g.classList.contains('on-path') ? ' on-path' : ''));
       put(p.line, 'stroke-width', p.width.toFixed(1));
+      put(p.g, 'style', `--pm-tint:${cableTint(e)}`);
+      shape(p);
       if (!p.text) return;
       const text = pillOf(e), half = text.length * 3.35 + 9;
       say(p.text, text);
@@ -6447,7 +6868,9 @@ function makeFlowMap(menu     , active               , onStill            ) {
   const running = () => !!now?.animate && active() && !!root && !still();
 
   const legend = () => el('div', { class: 'pm-legend' },
-    el('span', { class: 'pm-legend-item' }, el('span', { class: 'pm-key-cable' }), 'Wider for more'),
+    el('span', { class: 'pm-legend-item' }, el('span', { class: 'pm-key-cable' }), 'Width to scale'),
+    ...([['Solar', SOURCE_COLOR.solar], ['Grid import', SOURCE_COLOR.grid], ['Grid export', SOURCE_COLOR.gridExport], ['Battery', SOURCE_COLOR.battery]])
+      .map(([name, colour]) => el('span', { class: 'pm-legend-item' }, el('span', { class: 'pm-key-tint', style: { background: colour } }), name)),
     ...(Object.keys(PM_STATUS)              ).map(s => el('span', { class: 'pm-legend-item' }, el('span', { class: `pm-key is-${s}` }), PM_STATUS[s])));
 
   /// The card nearest the middle of the pane, to hold still over a redraw.
@@ -6470,15 +6893,27 @@ function makeFlowMap(menu     , active               , onStill            ) {
     pane.innerHTML = '';
     const at = pmLayout(map, pane.clientWidth || 0, pane.clientHeight || 0);
     boxes = at.box;
+    solar = new Set(map.nodes.filter(n => at.regions.some(r => r.kind === 'solar' && inside(r, at.box.get(n.id) ))).map(n => n.id));
     const sheet = (cls        ) => svgEl('svg', { viewBox: `0 0 ${at.width} ${at.height}`, width: at.width, height: at.height, class: 'pm-svg ' + cls });
     const wires = sheet('pm-wires'), svg = sheet('pm-cards'), canvas = el('canvas', { class: 'pm-dots' });
+    at.regions.forEach(r => {
+      const g = svgEl('g', { class: 'pm-region', 'data-region': r.id, style: `--pm-tint:${r.kind === 'grid' ? 'var(--muted)' : KIND_COLOR[r.kind] || KIND_COLOR.load}` });
+      g.append(svgEl('rect', { x: r.x, y: r.y, width: r.w, height: r.h, rx: 12 }));
+      if (r.title) {
+        const title = svgEl('text', { class: 'pm-region-name', x: r.x + 14, y: r.y + 23 });
+        title.textContent = r.title;
+        g.append(title);
+      }
+      wires.appendChild(g);
+    });
     map.edges.forEach((e, i) => {
       const r = at.routes[i];
+      if (e.framed) { parts.edge.push(null); return; }
       const g = svgEl('g', { class: 'pm-cable', 'data-from': e.from, 'data-to': e.to });
-      const line = svgEl('path', { d: r.d, class: 'pm-line' });
-      g.append(line);
+      const line = svgEl('path', { class: 'pm-line' }), head = svgEl('path', { class: 'pm-head' });
+      g.append(line, head);
       wires.appendChild(g);
-      parts.edge.push({ g, line, x: r.x, path: pmPath(r.turns, 8), width: 0, flowing: false });
+      parts.edge.push({ g, line, head, turns: r.turns, x: r.x, path: pmPath(r.turns, 8 + (e.room ?? 0) / 2), width: 0, flowing: false });
     });
     map.edges.forEach((e, i) => {
       if (e.outlet == null) return;
@@ -6490,20 +6925,21 @@ function makeFlowMap(menu     , active               , onStill            ) {
       svg.appendChild(g);
       p.tag = g;
     });
-    map.nodes.forEach(n => {
-      const b = at.box.get(n.id) , cy = b.y + b.h / 2, tx = b.x + 54;
+    // Frames go beneath the cards in them.
+    [...map.nodes.filter(n => n.series), ...map.nodes.filter(n => !n.series)].forEach(n => {
+      const b = at.box.get(n.id) , h = n.series ? 51 : b.h, cy = b.y + h / 2, tx = b.x + 54, top = b.y + (h - 34 - b.lines.length * 17) / 2;
       const g = svgEl('g', { class: 'pm-node', 'data-node': n.id, tabindex: 0, role: 'button' });
       g.append(
-        svgEl('rect', { class: 'pm-card', x: b.x, y: b.y, width: b.w, height: b.h, rx: 9 }),
-        svgEl('rect', { class: 'pm-bar', x: b.x + 6, y: b.y + 6, width: 5, height: b.h - 12, rx: 2.5 }),
+        svgEl('rect', { class: 'pm-card' + (n.series ? ' pm-frame' : ''), x: b.x, y: b.y, width: b.w, height: b.h, rx: 9 }),
+        svgEl('rect', { class: 'pm-bar', x: b.x + 6, y: b.y + 6, width: 5, height: h - 12, rx: 2.5 }),
         svgEl('rect', { class: 'pm-ring', x: b.x + 17, y: cy - 15, width: 30, height: 30, rx: 8 }),
         svgEl('path', { class: 'pm-icon', d: PM_ICONS[n.kind] || PM_ICONS.outlet, transform: `translate(${b.x + 22.4} ${cy - 9.6}) scale(.8)` }));
       b.lines.forEach((t, i) => {
-        const text = svgEl('text', { class: 'pm-name', x: tx, y: b.y + 20 + i * 17 });
+        const text = svgEl('text', { class: 'pm-name', x: tx, y: top + 20 + i * 17 });
         text.textContent = t;
         g.appendChild(text);
       });
-      const sub = svgEl('text', { class: 'pm-sub', x: tx, y: b.y + 21 + b.lines.length * 17 });
+      const sub = svgEl('text', { class: 'pm-sub', x: tx, y: top + 21 + b.lines.length * 17 });
       g.appendChild(sub);
       const current = () => map.nodes.find(x => x.id === n.id) || n;
       const openMenu = (e     ) => { e.preventDefault?.(); e.stopPropagation?.(); hideNodeCard(); now .onMenu(e, current()); };
@@ -6525,7 +6961,7 @@ function makeFlowMap(menu     , active               , onStill            ) {
 
     const first = Math.min(...[...boxes.values()].map(b => b.y));
     const lead = Math.min(...[...boxes.values()].filter(b => b.y < first + 60).map(b => b.x));
-    dots = pmDots(canvas, running, () => parts.edge.filter(p => p.flowing && (!stage.classList.contains('pm-focus') || p.g.classList.contains('on-path'))), () => zoom.view());
+    dots = pmDots(canvas, running, () => parts.edge.filter(p => p?.flowing && (!stage.classList.contains('pm-focus') || p.g.classList.contains('on-path'))), () => zoom.view());
     const show = (v        ) => {
       const t = `translate(${v.x.toFixed(2)}px,${v.y.toFixed(2)}px) scale(${v.z.toFixed(4)})`;
       wires.style.transform = t; svg.style.transform = t;
@@ -6566,10 +7002,10 @@ function makeFlowMap(menu     , active               , onStill            ) {
   const render = () => {
     const d = now;
     if (!d || !root) return;
-    map = powerMap(steady(d), d.live ? devices : [], wiring);
-    widest = Math.max(1e-9, ...map.edges.map(e => e.value ?? 0));
-    const shape = JSON.stringify([map.nodes.map(n => [n.id, n.label, n.kind]), map.edges.map(e => [e.from, e.to, e.outlet])]);
-    if (shape !== drawn) { redraw(); drawn = shape; }
+    map = powerMap(steady(d), d.live ? devices : [], wiring, d.metric);
+    const tight = sizeCables();
+    const layout = JSON.stringify([map.nodes.map(n => [n.id, n.label, n.kind]), map.edges.map(e => [e.from, e.to, e.outlet])]);
+    if (layout !== drawn || tight) { redraw(); drawn = layout; }
     paint();
     refocus();
   };
@@ -6596,7 +7032,7 @@ function makeFlowMap(menu     , active               , onStill            ) {
       if (d.key !== key) {
         if (key.split('\n')[0] !== d.key.split('\n')[0]) traced = null;
         key = d.key;
-        seenNodes.clear(); seenLinks.clear();
+        seenNodes.clear(); seenLinks.clear(); rooms.clear(); widest = 0;
       }
       now = d;
       banners.innerHTML = '';
@@ -6623,6 +7059,147 @@ function makeFlowMap(menu     , active               , onStill            ) {
     root?.remove();
     root = null; stage = null; banners = null;
   }
+}
+
+// ── flow-export.ts ──────────────────────────────────────────────
+// The drawing on the Flow page as a standalone SVG or PNG.
+
+const FX_PAD = 16, FX_TITLE = 24, FX_SIDE_MAX = 8192, FX_AREA_MAX = 50e6;
+const FX_SHAPES = ['path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'text', 'tspan'];
+/// Properties written onto each shape, with the value that needs no writing.
+const FX_LINE                     = [['stroke-width', '1px'], ['stroke-dasharray', 'none'], ['stroke-linecap', 'butt'], ['stroke-linejoin', 'miter'], ['paint-order', 'normal']];
+const FX_TEXT                     = [['font-family', ''], ['font-size', ''], ['font-weight', '400'], ['font-style', 'normal'], ['text-anchor', 'start'], ['dominant-baseline', 'auto']];
+
+/// Reads any CSS colour as a hex and an opacity, which every SVG reader takes.
+function fxColours() {
+  const g = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true }) ;
+  const known = new Map                          ();
+  return (css        )                   => {
+    if (!known.has(css)) {
+      g.clearRect(0, 0, 1, 1);
+      g.fillStyle = css;
+      g.fillRect(0, 0, 1, 1);
+      const [r, b, c, a] = g.getImageData(0, 0, 1, 1).data;
+      known.set(css, ['#' + [r, b, c].map(v => v.toString(16).padStart(2, '0')).join(''), Math.round(a / 2.55) / 100]);
+    }
+    return known.get(css) ;
+  };
+}
+
+/// A copy of an SVG element with its computed style written onto it, or null when it is not shown.
+function fxCopy(from     , colour                                   )      {
+  const name = String(from.tagName).toLowerCase(), cs = getComputedStyle(from);
+  if (cs.display === 'none' || name === 'title' || from.classList?.contains('flow-stream')) return null;
+  const to = from.cloneNode(false);
+  ['class', 'style', 'tabindex', 'role', 'aria-label', 'pointer-events'].forEach(a => to.removeAttribute(a));
+  [...to.attributes].filter((a     ) => a.name.startsWith('data-')).forEach((a     ) => to.removeAttribute(a.name));
+  if (cs.opacity !== '1') to.setAttribute('opacity', cs.opacity);
+  if (FX_SHAPES.includes(name)) {
+    (['fill', 'stroke']         ).forEach(p => {
+      const css = cs.getPropertyValue(p);
+      to.removeAttribute(p + '-opacity');
+      if (css === 'none' || css.startsWith('url(')) { to.setAttribute(p, css); return; }
+      const [hex, alpha] = colour(css), shown = alpha * Number(cs.getPropertyValue(p + '-opacity') || 1);
+      to.setAttribute(p, hex);
+      if (shown < 1) to.setAttribute(p + '-opacity', String(Math.round(shown * 100) / 100));
+    });
+    [...FX_LINE, ...(name === 'text' || name === 'tspan' ? FX_TEXT : [])].forEach(([p, plain]) => {
+      const v = cs.getPropertyValue(p);
+      if (v && v !== plain) to.setAttribute(p, v); else to.removeAttribute(p);
+    });
+  }
+  from.childNodes.forEach((c     ) => {
+    const copy = c.nodeType === 3 ? c.cloneNode() : c.nodeType === 1 ? fxCopy(c, colour) : null;
+    if (copy) to.appendChild(copy);
+  });
+  return to;
+}
+
+/// The treemap's boxes as SVG.
+function fxBoxes(box     , colour                                   )        {
+  const o = box.getBoundingClientRect(), out        = [], ruler = document.createElement('canvas').getContext('2d') ;
+  const paint = (css        ) => { const [hex, alpha] = colour(css); return { fill: hex, 'fill-opacity': alpha }; };
+  [box, ...box.querySelectorAll('.treemap-root, .treemap-cell, .treemap-rest')].forEach((c     ) => {
+    const r = c.getBoundingClientRect(), cs = getComputedStyle(c), line = parseFloat(cs.borderTopWidth) || 0, [stroke, alpha] = colour(cs.borderTopColor);
+    out.push(svgEl('rect', { x: r.left - o.left + line / 2, y: r.top - o.top + line / 2, width: Math.max(0, r.width - line), height: Math.max(0, r.height - line),
+      rx: parseFloat(cs.borderTopLeftRadius) || 0, ...paint(cs.backgroundColor),
+      ...(line ? { stroke, 'stroke-opacity': alpha, 'stroke-width': line, ...(cs.borderTopStyle === 'dashed' ? { 'stroke-dasharray': '4 3' } : {}) } : {}) }));
+    if (c === box) return;
+    [...c.children].forEach((s     ) => {
+      const b = s.getBoundingClientRect(), st = getComputedStyle(s);
+      if (b.top + b.height / 2 > r.bottom || b.left >= r.right) return;
+      ruler.font = `${st.fontWeight} ${st.fontSize} ${st.fontFamily}`;
+      const room = Math.min(b.right, r.right) - b.left + 1;
+      let text = s.textContent || '';
+      if (ruler.measureText(text).width > room) {
+        while (text && ruler.measureText(text + '…').width > room) text = text.slice(0, -1);
+        text += '…';
+      }
+      const t = svgEl('text', { x: b.left - o.left, y: b.top - o.top + b.height / 2, 'dominant-baseline': 'central', ...paint(st.color), opacity: st.opacity,
+        'font-family': st.fontFamily, 'font-size': st.fontSize, 'font-weight': st.fontWeight });
+      t.textContent = text;
+      out.push(t);
+    });
+  });
+  return out;
+}
+
+/// What the stage shows, whole, whatever the zoom.
+function fxParts(stage     , colour                                   )           {
+  const drawings = (host     )                => {
+    const title = host.querySelector('.flow-tree-title')?.textContent || '', map = host.querySelector('.treemap');
+    if (map) { const r = map.getBoundingClientRect(); return { nodes: fxBoxes(map, colour), w: r.width, h: r.height, title }; }
+    const sheets = [...host.querySelectorAll('svg.pm-svg, svg.sankey-svg, svg.sunburst-svg')];
+    if (!sheets.length) return null;
+    const v = sheets[0].viewBox.baseVal;
+    return { w: v.width, h: v.height, title, nodes: sheets.map(s => {
+      const sheet = svgEl('svg', { viewBox: s.getAttribute('viewBox'), width: v.width, height: v.height });
+      [...s.children].forEach(c => { const copy = fxCopy(c, colour); if (copy) sheet.appendChild(copy); });
+      return sheet;
+    }) };
+  };
+  const halves = [...stage.querySelectorAll('.flow-tree-half')];
+  return (halves.length ? halves : [stage]).map(drawings).filter((p)              => !!p);
+}
+
+function flowPicture(stage     )                                                  {
+  const colour = fxColours(), parts = fxParts(stage, colour), body = getComputedStyle(document.body);
+  if (!parts.length) return null;
+  const top = FX_PAD + (parts.some(p => p.title) ? FX_TITLE : 0);
+  const w = Math.ceil(parts.reduce((sum, p) => sum + p.w + FX_PAD, FX_PAD)), h = Math.ceil(top + Math.max(...parts.map(p => p.h)) + FX_PAD);
+  const svg = svgEl('svg', { viewBox: `0 0 ${w} ${h}`, width: w, height: h });
+  svg.appendChild(svgEl('rect', { width: w, height: h, fill: colour(body.backgroundColor)[0] }));
+  let x = FX_PAD;
+  parts.forEach(p => {
+    if (p.title) {
+      const t = svgEl('text', { x, y: FX_PAD + 12, fill: colour(body.color)[0], 'font-family': body.fontFamily, 'font-size': 14, 'font-weight': 600 });
+      t.textContent = p.title;
+      svg.appendChild(t);
+    }
+    const g = svgEl('g', { transform: `translate(${x} ${top})` });
+    g.append(...p.nodes);
+    svg.appendChild(g);
+    x += p.w + FX_PAD;
+  });
+  return { markup: new XMLSerializer().serializeToString(svg), w, h };
+}
+
+/// Saves what the stage shows. False when there is nothing to save.
+async function exportFlow(stage     , type               , name        )                   {
+  const picture = stage?.isConnected ? flowPicture(stage) : null;
+  if (!picture) return false;
+  const { markup, w, h } = picture;
+  if (type === 'svg') { saveFile(markup, `${name}.svg`, 'image/svg+xml'); return true; }
+  const img = new Image();
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(markup);
+  await img.decode();
+  const k = Math.min(2, FX_SIDE_MAX / Math.max(w, h), Math.sqrt(FX_AREA_MAX / (w * h)));
+  const canvas = Object.assign(document.createElement('canvas'), { width: Math.round(w * k), height: Math.round(h * k) });
+  canvas.getContext('2d') .drawImage(img, 0, 0, canvas.width, canvas.height);
+  const blob              = await new Promise(done => canvas.toBlob(done, 'image/png'));
+  if (!blob) throw new Error('The browser could not draw the picture.');
+  saveFile(blob, `${name}.png`, 'image/png');
+  return true;
 }
 
 // ── sections/flow.ts ────────────────────────────────────────────
@@ -6720,7 +7297,19 @@ function addFlowSection(nav     , sections     ) {
   modeSel.onchange = () => { try { localStorage.setItem('rpdu-flow-mode', modeSel.value); } catch { /* this session only */ } refit = true; redrawBoth(); };
   const viewBtn = btn('View ▾');
   viewBtn.title = 'Hide empty/small/no-data nodes, unmeasured load, animation, routing, groups and tags.';
-  bar.append(modeSel, metricSel, drillSlot, instSel.wrap, viewBtn, refresh, count, dayNote);
+  const exportBtn = btn('Export ▾');
+  exportBtn.title = 'Save the drawing as a picture.';
+  const exportSlot = el('span', { class: 'flow-export' }, exportBtn);
+  const exportMenu = makeMenu(exportSlot);
+  exportSlot.appendChild(exportMenu.el);
+  const exportAs = async (type               ) => {
+    const at = new Date(), stamp = `${hist.day() || at.toLocaleDateString('en-CA')}-${at.toTimeString().slice(0, 5).replace(':', '')}`;
+    try {
+      if (!await exportFlow(stage, type, `flow-${modeSel.value}-${metricSel.value}-${stamp}`)) toast('Nothing to export.', false);
+    } catch (e     ) { toast(`Export failed: ${e?.message || e}`, false); }
+  };
+  exportBtn.onclick = (e     ) => exportMenu.open(e, [{ label: 'PNG', run: () => exportAs('png') }, { label: 'SVG', run: () => exportAs('svg') }]);
+  bar.append(modeSel, metricSel, drillSlot, instSel.wrap, viewBtn, exportSlot, refresh, count, dayNote);
   head.appendChild(bar);
   const hist = historyControl(() => load(), true);
   const strip = timelineStrip(s => { if (s) pickMoment(s.from); }, undefined, { moment: true });
@@ -8533,6 +9122,15 @@ function renderNodeEditor(node     , links       , cand                  , reren
     rerender();  // toggle the Fixed value field
   };
   grid.appendChild(field('Mode', modeSel, 'Value with no measurement.'));
+
+  const kindOf = (id        ) => id === node.Id ? node.Kind : cand.get(id)?.kind;
+  if (node.Mode !== 'untracked' && links.some(l => l.To === node.Id) && dcSide(kindOf, links).has(node.Id)) {
+    const wiringSel = el('select', { 'aria-label': 'Inputs wired in' })                     ;
+    INPUT_WIRINGS.forEach(([v, label]) => wiringSel.appendChild(el('option', { value: v, text: label })));
+    wiringSel.value = node.InputWiring || ((node.Tags || []).includes('pv-string') ? 'series' : '');
+    wiringSel.onchange = () => { node.InputWiring = wiringSel.value || undefined; };
+    grid.appendChild(field('Inputs wired in', wiringSel, 'How the nodes feeding this one combine.'));
+  }
 
   // The fixed value only makes sense for a static leaf
   if ((node.Mode || 'auto') === 'static') {
