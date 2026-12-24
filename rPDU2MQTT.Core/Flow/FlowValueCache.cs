@@ -5,7 +5,11 @@ namespace rPDU2MQTT.Core.Flow;
 /// <summary>Newest reported value per (node, metric), expiring when the publisher goes quiet.</summary>
 public sealed class FlowValueCache : IFlowValueSource, IFlowValueDiagnostics, IWithheldSources
 {
-    private sealed record Reading(double Value, DateTime AtUtc, int StaleAfterSeconds);
+    private sealed record Reading(double Value, DateTime AtUtc, int StaleAfterSeconds, bool Expired = false)
+    {
+        public bool Fresh(DateTime nowUtc)
+            => !Expired && (StaleAfterSeconds <= 0 || (nowUtc - AtUtc).TotalSeconds <= StaleAfterSeconds);
+    }
 
     private readonly ConcurrentDictionary<(string Node, string Metric), Reading> latest = new();
 
@@ -43,7 +47,7 @@ public sealed class FlowValueCache : IFlowValueSource, IFlowValueDiagnostics, IW
         foreach (var p in expectedParts)
         {
             if (!held.TryGetValue(p, out var r)) return false;
-            if (r.StaleAfterSeconds > 0 && (nowUtc - r.AtUtc).TotalSeconds > r.StaleAfterSeconds) return false;
+            if (!r.Fresh(nowUtc)) return false;
             if (r.StaleAfterSeconds > 0 && (stale == 0 || r.StaleAfterSeconds < stale)) stale = r.StaleAfterSeconds;
             sum += r.Value;
         }
@@ -57,6 +61,14 @@ public sealed class FlowValueCache : IFlowValueSource, IFlowValueDiagnostics, IW
             $"Reported {kv.Value:0.##}, and a negative {kv.Key.Metric} cannot flow forwards — it is shown as 0. "
           + $"If this source signs the reverse direction, bind that direction as '{kv.Key.Metric}{FlowMetricKey.InSuffix}'."))
             .ToList();
+
+    /// <summary>Mark a reading stale now, and the named part of it when it is a sum.</summary>
+    public void Expire(string nodeId, string metric, string? part = null)
+    {
+        if (latest.TryGetValue((nodeId, metric), out var r)) latest[(nodeId, metric)] = r with { Expired = true };
+        if (part is not null && parts.TryGetValue((nodeId, metric), out var held) && held.TryGetValue(part, out var p))
+            held[part] = p with { Expired = true };
+    }
 
     public void Remove(string nodeId, string metric)
     {
@@ -76,7 +88,7 @@ public sealed class FlowValueCache : IFlowValueSource, IFlowValueDiagnostics, IW
         value = 0;
         if (!latest.TryGetValue((nodeId, metric), out var r))
             return false;
-        if (r.StaleAfterSeconds > 0 && (nowUtc - r.AtUtc).TotalSeconds > r.StaleAfterSeconds)
+        if (!r.Fresh(nowUtc))
             return false;
         value = r.Value;
         return true;
@@ -95,8 +107,7 @@ public sealed class FlowValueCache : IFlowValueSource, IFlowValueDiagnostics, IW
         reading = default;
         if (!latest.TryGetValue((nodeId, metric), out var r))
             return false;
-        var fresh = r.StaleAfterSeconds <= 0 || (nowUtc - r.AtUtc).TotalSeconds <= r.StaleAfterSeconds;
-        reading = new FlowReading(r.Value, r.AtUtc, r.StaleAfterSeconds, fresh);
+        reading = new FlowReading(r.Value, r.AtUtc, r.StaleAfterSeconds, r.Fresh(nowUtc));
         return true;
     }
 }
