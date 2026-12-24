@@ -12,7 +12,7 @@ Source to destination, with the class names used in the code. All of it runs in 
 flowchart LR
   subgraph SRC["Source integrations"]
     PDU["`Vertiv rPDU
-VertivDeviceReader`"]
+IDeviceSourcePlugin`"]
     DP["`Device plugins
 IDeviceSourcePlugin`"]
     MQ["MQTT"]

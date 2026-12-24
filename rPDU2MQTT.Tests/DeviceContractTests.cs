@@ -82,7 +82,7 @@ public class DeviceContractTests
         // A device nothing drives is a device that never polls, which downstream is indistinguishable from
         // one that is broken. The activator and the sync service both read this list.
         var reader = new PluginDeviceReader([new FakeDevice()]);
-        Assert.Equal(["fake"], reader.InstanceIds);
+        Assert.Equal(["fake"], reader.InstanceIds(new Config()));
     }
 
     [Fact]

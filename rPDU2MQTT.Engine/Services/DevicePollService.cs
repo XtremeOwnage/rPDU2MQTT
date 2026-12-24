@@ -41,7 +41,7 @@ public sealed class DevicePollService : BackgroundService
 
     /// <summary>Every device instance to poll: the configured PDUs, plus whatever plugins supply.</summary>
     private IEnumerable<string> Instances =>
-        cfg.Pdus.Keys.Concat(readers.OfType<PluginDeviceReader>().SelectMany(r => r.InstanceIds))
+        cfg.Pdus.Keys.Concat(readers.OfType<PluginDeviceReader>().SelectMany(r => r.InstanceIds(cfg)))
                      .Distinct(StringComparer.OrdinalIgnoreCase);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)

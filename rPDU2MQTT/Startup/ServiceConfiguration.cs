@@ -202,15 +202,16 @@ public static class ServiceConfiguration
         // PDU instances come from a plugin (Vertiv); none when it isn't loaded.
         var pduProvider = pluginIntegrations.OfType<Core.Integrations.IPduInstanceProvider>().FirstOrDefault();
         services.AddSingleton(sp => pduProvider?.Attach(cfg, sp.GetRequiredService<Core.ISnapshotCache>())
-            ?? new Core.Integrations.PduAttachment(new Core.Integrations.NoPduInstances(), null));
-        services.AddSingleton(sp => sp.GetRequiredService<Core.Integrations.PduAttachment>().Instances);
-        if (pduProvider is not null)
-            services.AddSingleton(sp => sp.GetRequiredService<Core.Integrations.PduAttachment>().Reader!);
+            ?? new Core.Integrations.NoPduInstances());
 
-        // Device plugins are driven by the same poller as the built-in reader.
         var devicePlugins = pluginIntegrations.OfType<Core.Integrations.IDeviceSourcePlugin>().ToList();
         if (devicePlugins.Count > 0)
-            services.AddSingleton<Core.Integrations.IDeviceReader>(new Core.Integrations.PluginDeviceReader(devicePlugins));
+            services.AddSingleton<Core.Integrations.IDeviceReader>(sp =>
+            {
+                // Attaches the PDU plugin before the first poll.
+                sp.GetRequiredService<Core.Integrations.IPduInstances>();
+                return new Core.Integrations.PluginDeviceReader(devicePlugins);
+            });
 
         // Built-in integrations, discovered by reflection over the Engine assembly.
         foreach (var type in typeof(Services.DestinationHost).Assembly.GetTypes()
@@ -302,7 +303,7 @@ public static class ServiceConfiguration
                 Log.Information("Outlet control is ENABLED (ActionsEnabled).");
                 services.AddHostedService<OutletCommandService>();
             }
-            else if (devicePlugins.OfType<Core.Integrations.IDeviceControlPlugin>().Any())
+            else if (devicePlugins.Any(p => p is Core.Integrations.IDeviceControlPlugin and not Core.Integrations.IPduInstanceProvider))
                 services.AddHostedService<OutletCommandService>();
         }
 

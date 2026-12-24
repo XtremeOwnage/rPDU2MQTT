@@ -59,12 +59,11 @@ implements whichever capability interfaces it supports. The codebase already thi
 
 | Capability | Carries | Today |
 | --- | --- | --- |
-| `IMeasurementSource` | polls hardware into snapshots | vertiv only |
 | `IMeasurementDestination` | receives readings + flow tiers | 5 hand-registered services |
 | `IMeasurementHistory` | reads stored values back, by node | **done** — the template (was `IFlowHistory`) |
 | `IConfigurationPublisher` | pushes *structure* to the far end, and sweeps what it no longer owns | HA discovery, HA energy, EmonCMS feeds |
 | `IValueSourcePlugin` | supplies live values for bindings naming its type | plugin-only; mqtt/modbus unchanged |
-| `IDeviceSourcePlugin` | polls hardware into a snapshot | plugin-only; the Vertiv poller unchanged |
+| `IDeviceSourcePlugin` | polls hardware into a snapshot | vertiv, kasa |
 | `IStatusProvider` | says what its own health means | default derivation covers the rest |
 | `INodeProvider` | offers nodes it knows about, for the operator to adopt | topic index, Modbus scan, node templates |
 | `IIntegrationApi` | bespoke actions, exposed over the API and the GUI | ~20 hand-written endpoints |

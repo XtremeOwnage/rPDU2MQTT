@@ -169,7 +169,7 @@ public class HomeAssistantDiscoveryService : baseDiscoveryService
 
     private bool PluginSwitches(string instanceId)
         => integrations?.All.Any(i => i is Core.Integrations.IDeviceSourcePlugin d && i is Core.Integrations.IDeviceControlPlugin c
-            && string.Equals(d.InstanceId, instanceId, StringComparison.OrdinalIgnoreCase) && c.Supports("on") && c.Supports("off")) == true;
+            && Core.Integrations.DeviceSourcePluginExtensions.Owns(d, cfg, instanceId) && c.Supports("on") && c.Supports("off")) == true;
 
     /// <summary>Buttons for the bridge device: rediscover and restart (see DiagnosticService).</summary>
     private IEnumerable<baseEntity> BuildDiagnosticButtons()

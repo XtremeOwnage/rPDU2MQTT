@@ -133,7 +133,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
     {
         if (!device.Controllable) return [];
         var control = (integrations?.All ?? []).FirstOrDefault(i => i is Core.Integrations.IDeviceSourcePlugin d
-            && string.Equals(d.InstanceId, instanceId, StringComparison.OrdinalIgnoreCase)) as Core.Integrations.IDeviceControlPlugin;
+            && Core.Integrations.DeviceSourcePluginExtensions.Owns(d, config, instanceId)) as Core.Integrations.IDeviceControlPlugin;
         return control is null ? [] : new[] { "on", "off", "reboot" }.Where(control.Supports).ToArray();
     }
 
@@ -725,8 +725,8 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
 
     private int PluginPollSeconds(string instanceId) =>
         (integrations?.All ?? []).OfType<Core.Integrations.IDeviceSourcePlugin>()
-            .FirstOrDefault(p => string.Equals(p.InstanceId, instanceId, StringComparison.OrdinalIgnoreCase))
-            is { } plugin ? (int)Math.Ceiling(plugin.PollInterval(config).TotalSeconds) : config.Primary.PollInterval;
+            .FirstOrDefault(p => Core.Integrations.DeviceSourcePluginExtensions.Owns(p, config, instanceId))
+            is { } plugin ? (int)Math.Ceiling(plugin.PollInterval(config, instanceId).TotalSeconds) : config.Primary.PollInterval;
 
     /// <summary>Marks a request whose client address is in Gui.TrustedNetworks.</summary>
     private Task TrustedClientMiddleware(HttpContext ctx, Func<Task> next)
@@ -1110,6 +1110,8 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                 .ToArray();
 
             var reported = Core.Diagnostics.IntegrationReports.Local(integrationStatus);
+            Core.Diagnostics.IntegrationReport? ReportOf(string id) =>
+                reported.TryGetValue(id, out var mine) ? mine : Core.Diagnostics.IntegrationReports.Freshest(processList, id);
             var integrationList = (integrations?.All ?? [])
                 .Where(i => i is Core.Integrations.IMeasurementDestination or Core.Integrations.IConfigurationPublisher
                                  or Core.Integrations.IDeviceSourcePlugin)
@@ -1118,7 +1120,9 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                 {
                     id = i.Id,
                     name = i.DisplayName,
-                    status = reported.TryGetValue(i.Id, out var mine) ? mine : Core.Diagnostics.IntegrationReports.Freshest(processList, i.Id),
+                    status = i is Core.Integrations.IDeviceSourcePlugin device
+                        ? Core.Diagnostics.IntegrationReports.Combine(device.InstanceIds(config).Select(ReportOf))
+                        : ReportOf(i.Id),
                 })
                 .ToArray();
 

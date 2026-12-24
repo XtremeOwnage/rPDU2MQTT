@@ -217,6 +217,7 @@ public Task<string> ControlOutletAsync(Config cfg, string deviceId, int outlet, 
 
 - Return `null` when there is nothing to report. An empty snapshot reads as every outlet at zero.
 - Return the result the hardware reports, not the requested state.
+- More than one device: override `InstanceIds`, `PollInterval(cfg, instanceId)` and `PollAsync(cfg, instanceId, ct)`.
 - The host provides the poll timer, leader gate and device lock.
 
 ## Installing it
