@@ -59,7 +59,7 @@ public sealed class TigoBus
     public static readonly TimeSpan AnswerTimeout = TimeSpan.FromMilliseconds(800);
     public static readonly TimeSpan NodeTableEvery = TimeSpan.FromMinutes(10);
     /// <summary>Poll mode resumes this long after the other controller goes quiet.</summary>
-    public static readonly TimeSpan ControllerGone = TimeSpan.FromSeconds(30);
+    public static readonly TimeSpan ControllerGone = TimeSpan.FromMinutes(30);
 
     /// <summary>Consecutive answers behind the cursor before following the TAP's counter: it restarted.</summary>
     public const int ResyncAfter = 3;

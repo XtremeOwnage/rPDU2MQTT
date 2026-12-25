@@ -422,6 +422,27 @@ public class TigoPluginTests
         await plugin.ReconcileAsync(new Config(), [], default);
     }
 
+    [Fact]
+    public async Task AModeChange_AppliesWithoutARestart()
+    {
+        Config WithMode(string mode)
+        {
+            var c = new Config();
+            c.Plugins["tigo"] = System.Text.Json.JsonSerializer.SerializeToElement(new { Enabled = true, Connections = new[] { new { Id = "roof", Host = "127.0.0.1", Port = 1, Mode = mode } } });
+            return c;
+        }
+        var plugin = new TigoPlugin();
+        Assert.IsAssignableFrom<ILivePluginSettings>(plugin);
+        var running = WithMode("Poll");
+        await plugin.ReconcileAsync(running, [], default);
+        Assert.Contains("\"mode\":\"poll\"", System.Text.Json.JsonSerializer.Serialize(plugin.Snapshot(DateTime.UtcNow)));
+
+        running.Plugins = rPDU2MQTT.Services.Gui.ConfigApply.WithPluginSections(running.Plugins, WithMode("Listen").Plugins, [plugin.Id]);
+        await plugin.ReconcileAsync(running, [], default);
+        Assert.Contains("\"mode\":\"listen\"", System.Text.Json.JsonSerializer.Serialize(plugin.Snapshot(DateTime.UtcNow)));
+        await plugin.ReconcileAsync(new Config(), [], default);
+    }
+
     private sealed class Owner : ISingleOwnerLease
     {
         public async Task<bool> RunIfOwnerAsync(string key, Func<CancellationToken, Task> work, CancellationToken ct) { await work(ct); return true; }
