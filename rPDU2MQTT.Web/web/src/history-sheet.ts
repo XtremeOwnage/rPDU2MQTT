@@ -1,6 +1,6 @@
 import { api, btn, closeSheet, el, formatMeasure, openSheet } from './helpers.js';
 import { tempUnit, toTemp } from './temp-units.js';
-import { sparkline } from './charts.js';
+import { sparkline, type Line } from './charts.js';
 import { editNodeOnNextOpen } from './sections/nodes.js';
 import { currentRange, rangeLabel, rangeSpan } from './history-control.js';
 
@@ -20,6 +20,9 @@ export const HISTORY_METRICS: [string, string][] = [
   ['temperature', 'Temperature (°C)'],
   ['energy_d', 'Energy (kWh)'],
 ];
+/// Metrics where a total is the sum of its legs.
+const ADDS_UP = new Set(['realpower', 'apparentpower', 'energy_d', 'energy']);
+const LEG_COLOURS = ['var(--series-1)', 'var(--series-2)'];
 const WINDOW_KEY = 'rpdu2mqtt.history.window';
 const rememberedWindow = () => {
   try { const v = localStorage.getItem(WINDOW_KEY); return HISTORY_WINDOWS.some(([q]) => q === v) ? v! : HISTORY_DEFAULT; }
@@ -39,6 +42,8 @@ export type HistoryRequest = {
   /// Nodes drawn as separate strips under the total.
   parts?: string[];
   partsLabel?: string;
+  /// Channels measuring one leg each.
+  legs?: string[];
   /// Overrides the remembered window.
   window?: string;
 };
@@ -50,7 +55,7 @@ function headerWindow(): string {
   const from = new Date(`${span.day}T00:00:00`);
   from.setDate(from.getDate() - (span.days - 1));
   const to = Math.min(Date.now(), new Date(`${span.day}T23:59:59`).getTime());
-  const step = span.days <= 1 ? 900 : span.days <= 7 ? 3600 : span.days <= 31 ? 21600 : 86400;
+  const step = span.days <= 1 ? Math.max(60, Math.min(900, Math.round((to - from.getTime()) / 96000))) : span.days <= 7 ? 3600 : span.days <= 31 ? 21600 : 86400;
   return `from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(new Date(to).toISOString())}&step=${step}`;
 }
 
@@ -67,6 +72,10 @@ export function openHistorySheet(o: HistoryRequest) {
   const fromHeader = headerWindow();
   let window = fromHeader || (o.window && HISTORY_WINDOWS.some(([q]) => q === o.window) ? o.window : rememberedWindow());
   let metricNow = metric;
+  const legs = o.legs || [];
+  const legBox = el('input', { title: 'Draw each leg as its own line.' }) as HTMLInputElement;
+  legBox.type = 'checkbox';
+  legBox.onchange = () => load();
   const logBox = el('input', { title: 'Use a logarithmic scale.' }) as HTMLInputElement;
   logBox.type = 'checkbox';
   logBox.onchange = () => load();
@@ -80,7 +89,7 @@ export function openHistorySheet(o: HistoryRequest) {
     plot.innerHTML = '';
     note.textContent = 'Reading…';
     let r: any;
-    try { r = await api(`/api/flow/series?${window}&metric=${metricNow}`); }
+    try { r = await api(`/api/flow/series?${window}&metric=${metricNow}${legs.length ? '&legs=1' : ''}`); }
     catch (e: any) { r = { body: { ok: false, message: e?.message || 'the request failed' } }; }
     const body = r?.body;
     if (!body?.ok) { note.textContent = body?.message || 'Could not read the history.'; return; }
@@ -89,8 +98,11 @@ export function openHistorySheet(o: HistoryRequest) {
       body.units = tempUnit();
     }
     const all = body.series || [];
-    const series = all.filter((s: any) => nodes.includes(s.node));
-    if (!series.length) { note.textContent = `The history backend holds nothing for ${nodes.join(', ')} in this window.`; return; }
+    const own = all.filter((s: any) => nodes.includes(s.node));
+    const ofLegs = legs.map(id => all.find((s: any) => s.node === id)).filter(Boolean);
+    const split = legBox.checked && ofLegs.length > 0;
+    const series = !own.length && legs.length && ofLegs.length === legs.length && ADDS_UP.has(metricNow) ? ofLegs : own;
+    if (!series.length && !split) { note.textContent = `The history backend holds nothing for ${nodes.join(', ')} in this window.`; return; }
     // A missing reading at any moment makes the total null.
     const at: string[] = body.at || [];
     const values = at.map((_, i) => {
@@ -98,35 +110,45 @@ export function openHistorySheet(o: HistoryRequest) {
       for (const s of series) { const v = s.values?.[i]; if (v == null) return null; total += v; }
       return total as number | null;
     });
-    const known = values.filter((v): v is number => v != null);
     const units = body.units || 'W';
+    const lines: Line[] = split
+      ? ofLegs.map((s: any) => ({ label: s.label || labelOf(s.node), color: LEG_COLOURS[legs.indexOf(s.node) % LEG_COLOURS.length], values: s.values || [] }))
+      : [{ label: o.lineLabel, color: 'var(--accent)', values }];
     legend.innerHTML = '';
-    legend.appendChild(el('span', { class: 'desc', style: { margin: '0' } },
-      el('span', { class: 'trend-swatch', style: { background: 'var(--accent)' } }), o.lineLabel));
-    if (nodes.length > 1 || nodes[0] !== o.lineLabel)
+    lines.forEach(l => legend.appendChild(el('span', { class: 'desc', style: { margin: '0' } },
+      el('span', { class: 'trend-swatch', style: { background: l.color } }), l.label)));
+    if (!split && (nodes.length > 1 || nodes[0] !== o.lineLabel))
       nodes.forEach(id => legend.appendChild(el('span', { class: 'desc', style: { margin: '0' } }, `${labelOf(id)} (${id})`)));
-    plot.appendChild(sparkline({
-      values, color: 'var(--accent)', units, width: 560, height: 160, grid: true, log: logBox.checked,
-      at: (i: number) => at[i] ? new Date(at[i]).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '',
-    }));
     const when = (i: number) => (at[i] ? new Date(at[i]).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
-    const peak = known.length ? Math.max(...known) : null;
-    const peakAt = peak == null ? '' : when(values.findIndex(v => v === peak));
-    const last = [...values].reverse().find(v => v != null);
-    note.textContent = known.length
-      ? `${known.length} of ${values.length} readings · peak ${formatMeasure(Math.round(peak!), units)}`
-        + `${peakAt ? ` at ${peakAt}` : ''} · average ${Math.round(known.reduce((a, v) => a + v, 0) / known.length).toLocaleString('en-US')} ${units}`
-        + `${last == null ? '' : ` · latest ${Math.round(last).toLocaleString('en-US')} ${units}`} · from ${nodes.join(' + ')}`
-      : `No readings stored for ${nodes.join(', ')} in this window.`;
+    plot.appendChild(sparkline({
+      values, color: 'var(--accent)', units, width: 560, height: 160, grid: true, log: logBox.checked, at: when,
+      lines: split ? lines : undefined,
+    }));
+    const amount = (v: number) => formatMeasure(Number(v.toFixed(2)), units);
+    const summary = (vs: (number | null)[], from: string) => {
+      const known = vs.filter((v): v is number => v != null);
+      if (!known.length) return `No readings stored for ${from} in this window.`;
+      const peak = known.reduce((a, v) => Math.max(a, v), -Infinity);
+      const peakAt = when(vs.findIndex(v => v === peak));
+      return `${known.length} of ${vs.length} readings · peak ${amount(peak)}${peakAt ? ` at ${peakAt}` : ''}`
+        + ` · average ${amount(known.reduce((a, v) => a + v, 0) / known.length)} · latest ${amount(known[known.length - 1])} · from ${from}`;
+    };
+    note.textContent = '';
+    if (split) ofLegs.forEach((s: any, i: number) => note.appendChild(el('div', { text: `${lines[i].label}: ${summary(lines[i].values, s.node)}` })));
+    else note.textContent = summary(values, nodes.join(nodes.length > 1 && values.every(v => v == null) ? ', ' : ' + '));
 
     breakdown.innerHTML = '';
-    if (!parts.length) return;
-    const held = parts.map(id => ({ id, s: all.find((x: any) => x.node === id) })).filter(x => x.s);
+    if (legs.length) strips(legs, 'Its legs', all, units);
+    if (parts.length) strips(parts, o.partsLabel || 'What it is made of', all, units);
+  };
+
+  const strips = (ids: string[], head: string, all: any[], units: string) => {
+    const held = ids.map(id => ({ id, s: all.find((x: any) => x.node === id) })).filter(x => x.s);
     if (!held.length) {
-      breakdown.appendChild(el('div', { class: 'desc', text: `Nothing is stored for what ${o.lineLabel} is made of in this window.` }));
+      breakdown.appendChild(el('div', { class: 'desc', text: `${head}: nothing stored in this window.` }));
       return;
     }
-    breakdown.appendChild(el('div', { class: 'hs-parts-head', text: o.partsLabel || 'What it is made of' }));
+    breakdown.appendChild(el('div', { class: 'hs-parts-head', text: head }));
     held.map(({ id, s }) => {
       const vs: (number | null)[] = (s.values || []).map((v: any) => (typeof v === 'number' ? v : null));
       const seen = vs.filter((v): v is number => v != null);
@@ -136,7 +158,7 @@ export function openHistorySheet(o: HistoryRequest) {
       row.dataset.node = part.id;
       row.appendChild(el('span', { class: 'hs-part-name', text: part.label, title: part.id }));
       row.appendChild(sparkline({ values: part.vs, color: 'var(--accent)', units, width: 132, height: 34, log: logBox.checked }));
-      row.appendChild(el('span', { class: 'hs-part-num', text: part.latest == null ? 'no data' : `${Math.round(part.latest).toLocaleString('en-US')} ${units}` }));
+      row.appendChild(el('span', { class: 'hs-part-num', text: part.latest == null ? 'no data' : formatMeasure(Number(part.latest.toFixed(2)), units) }));
       breakdown.appendChild(row);
     });
   };
@@ -167,6 +189,7 @@ export function openHistorySheet(o: HistoryRequest) {
   metricSel.onchange = () => { metricNow = metricSel.value; load(); };
   picker.appendChild(el('label', { class: 'ld-inst' }, 'Show ', metricSel));
   picker.appendChild(el('label', { class: 'ld-inst' }, logBox, ' log scale'));
+  if (legs.length > 1) picker.appendChild(el('label', { class: 'ld-inst' }, legBox, ' split by leg'));
 
   const toNode = btn('Edit node');
   toNode.hidden = !nodes.length || o.editNode === false;

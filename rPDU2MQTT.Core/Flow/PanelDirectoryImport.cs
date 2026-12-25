@@ -8,6 +8,9 @@ public sealed record DirectoryRow(
     string Channel, string Description, string State, string? Note)
 {
     public bool Ok => Note is null;
+
+    /// <summary>The channel on leg 2 of a two-pole breaker.</summary>
+    public string Channel2 { get; init; } = "";
 }
 
 public static partial class PanelDirectoryImport
@@ -92,7 +95,9 @@ public static partial class PanelDirectoryImport
         }
         else return blank with { Note = $"“{tokens[0]}” does not read as a breaker number." };
 
-        var wire = ""; int? amps = null; var channel = "";
+        var wire = ""; int? amps = null; var channels = new List<string>();
+        // "Unit, 2" is only a second channel when the first is on the same unit.
+        bool SameUnit(string unit) => channels.Count == 0 || channels[0].StartsWith(ChannelId(unit, ""), StringComparison.Ordinal);
         var rest = new List<string>();
         void ReadLabels(List<string> tokens, int from)
         {
@@ -101,15 +106,15 @@ public static partial class PanelDirectoryImport
                 var t = tokens[i];
                 if (WireLabel().IsMatch(t) && wire.Length == 0) { wire = t.ToUpperInvariant(); continue; }
                 if (AmpsLabel().Match(t) is { Success: true } a && amps is null) { amps = int.Parse(a.Groups[1].Value); continue; }
-                if (channel.Length == 0 && i + 2 < tokens.Count && ChannelThree().Match($"{t},{tokens[i + 1]},{tokens[i + 2]}") is { Success: true } three)
+                if (channels.Count < poles && i + 2 < tokens.Count && ChannelThree().Match($"{t},{tokens[i + 1]},{tokens[i + 2]}") is { Success: true } three)
                 {
-                    channel = ChannelId(three.Groups[1].Value, three.Groups[2].Value, three.Groups[3].Value);
+                    channels.Add(ChannelId(three.Groups[1].Value, three.Groups[2].Value, three.Groups[3].Value));
                     i += 2;
                     continue;
                 }
-                if (channel.Length == 0 && i + 1 < tokens.Count && ChannelTwo().Match($"{t},{tokens[i + 1]}") is { Success: true } twoPart)
+                if (channels.Count < poles && i + 1 < tokens.Count && ChannelTwo().Match($"{t},{tokens[i + 1]}") is { Success: true } twoPart && SameUnit(t))
                 {
-                    channel = ChannelId(twoPart.Groups[1].Value, twoPart.Groups[2].Value);
+                    channels.Add(ChannelId(twoPart.Groups[1].Value, twoPart.Groups[2].Value));
                     i += 1;
                     continue;
                 }
@@ -123,9 +128,9 @@ public static partial class PanelDirectoryImport
         {
             var bits = after[0].Split(',', StringSplitOptions.TrimEntries).Where(x => x.Length > 0).ToList();
             var before = rest.Count;
-            var hadWire = wire.Length > 0; var hadChannel = channel.Length > 0; var hadAmps = amps is not null;
+            var hadWire = wire.Length > 0; var hadChannels = channels.Count; var hadAmps = amps is not null;
             ReadLabels(bits, 0);
-            var readSomething = (wire.Length > 0 && !hadWire) || (channel.Length > 0 && !hadChannel) || (amps is not null && !hadAmps);
+            var readSomething = (wire.Length > 0 && !hadWire) || channels.Count > hadChannels || (amps is not null && !hadAmps);
             if (!readSomething || rest.Count != before) { rest.RemoveRange(before, rest.Count - before); break; }
             after.RemoveAt(0);
         }
@@ -133,22 +138,22 @@ public static partial class PanelDirectoryImport
 
         var description = string.Join(", ", rest.Append(tail).Where(x => !string.IsNullOrWhiteSpace(x))).Trim();
 
-        if (channel.Length == 0 && description.Length > 0)
+        if (channels.Count < poles && description.Length > 0)
         {
             var words = description.Split(',', StringSplitOptions.TrimEntries).Where(x => x.Length > 0).ToList();
-            for (var i = 0; i + 2 < words.Count + 1 && channel.Length == 0; i++)
+            for (var i = 0; i + 1 < words.Count && channels.Count < poles; i++)
             {
                 if (i + 2 < words.Count && ChannelThree().IsMatch($"{words[i]},{words[i + 1]},{words[i + 2]}"))
                 {
                     var m = ChannelThree().Match($"{words[i]},{words[i + 1]},{words[i + 2]}");
-                    channel = ChannelId(m.Groups[1].Value, m.Groups[2].Value, m.Groups[3].Value);
-                    words.RemoveRange(i, 3);
+                    channels.Add(ChannelId(m.Groups[1].Value, m.Groups[2].Value, m.Groups[3].Value));
+                    words.RemoveRange(i--, 3);
                 }
-                else if (i + 1 < words.Count && ChannelThree().IsMatch(words[i] + "," + words[i + 1]) is false && ChannelTwo().IsMatch($"{words[i]},{words[i + 1]}") && words[i].Any(char.IsLetter))
+                else if (i + 1 < words.Count && ChannelThree().IsMatch(words[i] + "," + words[i + 1]) is false && ChannelTwo().IsMatch($"{words[i]},{words[i + 1]}") && words[i].Any(char.IsLetter) && SameUnit(words[i]))
                 {
                     var m = ChannelTwo().Match($"{words[i]},{words[i + 1]}");
-                    channel = ChannelId(m.Groups[1].Value, m.Groups[2].Value);
-                    words.RemoveRange(i, 2);
+                    channels.Add(ChannelId(m.Groups[1].Value, m.Groups[2].Value));
+                    words.RemoveRange(i--, 2);
                 }
             }
             description = string.Join(", ", words);
@@ -160,7 +165,8 @@ public static partial class PanelDirectoryImport
         { state = BreakerState.Unused; description = ""; }
         else if (description.Length == 0) state = BreakerState.Unknown;
 
-        return new DirectoryRow(line, number, slot, poles, half, wire, amps, channel, description, state, null);
+        return new DirectoryRow(line, number, slot, poles, half, wire, amps, channels.ElementAtOrDefault(0) ?? "", description, state, null)
+            { Channel2 = channels.ElementAtOrDefault(1) ?? "" };
     }
 
     /// <summary>What importing a row would do to a panel: fill a new slot, or update the breaker already there.</summary>

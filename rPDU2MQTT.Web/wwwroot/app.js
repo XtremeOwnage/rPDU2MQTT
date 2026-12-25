@@ -2320,13 +2320,15 @@ let sparkSeq = 0;
 function sparkline(opts
 
  )      {
-  const { values, color, units } = opts;
+  const { units } = opts;
+  const lines         = opts.lines?.length ? opts.lines : [{ label: '', color: opts.color, values: opts.values }];
+  const { values } = lines[0];
   const w = opts.width ?? 132, h = opts.height ?? 40;
   const pad = 3;                                   // room for the 2px stroke and the hover dot's ring
   // With a grid, the scale needs room down the left and the times need room along the bottom.
-  const padL = opts.grid ? 44 : pad, padB = opts.grid ? 16 : pad;
+  const padL = opts.grid ? 56 : pad, padB = opts.grid ? 16 : pad;
 
-  const known = values.filter((v)              => v != null && Number.isFinite(v));
+  const known = lines.flatMap(l => l.values).filter((v)              => v != null && Number.isFinite(v));
   if (known.length < 2) {
     const empty = el('div', { class: 'spark spark-empty', text: known.length ? '—' : '' });
     empty.title = known.length ? 'Only one reading in this window' : 'No readings stored for this window';
@@ -2369,59 +2371,64 @@ function sparkline(opts
     }
   }
 
-  // The area fades from the line down to nothing.
-  const fillId = 'sparkfill-' + (++sparkSeq);
-  const defs = svgTag('defs', {});
-  const grad = svgTag('linearGradient', { id: fillId, x1: '0', y1: '0', x2: '0', y2: '1' });
-  grad.appendChild(svgTag('stop', { offset: '0', 'stop-color': color, 'stop-opacity': '0.38' }));
-  grad.appendChild(svgTag('stop', { offset: '1', 'stop-color': color, 'stop-opacity': '0.02' }));
-  defs.appendChild(grad);
-  svg.appendChild(defs);
-
   // Baseline.
   svg.appendChild(svgTag('line', {
     x1: pad, y1: (h - pad).toFixed(1), x2: w - pad, y2: (h - pad).toFixed(1),
     stroke: 'var(--line)', 'stroke-width': 1, 'stroke-opacity': '0.7',
   }));
 
-  // Runs of consecutive readings.
-  const runs                               = [];
-  let run                             = [];
-  values.forEach((v, i) => {
-    if (v == null || !Number.isFinite(v)) { if (run.length) runs.push(run); run = []; return; }
-    run.push({ i, v: v           });
-  });
-  if (run.length) runs.push(run);
-
-  for (const r of runs) {
-    if (r.length === 1) {
-      // A lone reading between gaps is a dot
-      svg.appendChild(svgTag('circle', { cx: x(r[0].i), cy: y(r[0].v), r: 1.6, fill: color, class: 'spark-dot' }));
-      continue;
+  lines.forEach(l => drawLine(l));
+  function drawLine({ values, color }      ) {
+    const fillId = 'sparkfill-' + (++sparkSeq);
+    if (lines.length === 1) {
+      const defs = svgTag('defs', {});
+      const grad = svgTag('linearGradient', { id: fillId, x1: '0', y1: '0', x2: '0', y2: '1' });
+      grad.appendChild(svgTag('stop', { offset: '0', 'stop-color': color, 'stop-opacity': '0.38' }));
+      grad.appendChild(svgTag('stop', { offset: '1', 'stop-color': color, 'stop-opacity': '0.02' }));
+      defs.appendChild(grad);
+      svg.appendChild(defs);
     }
-    const line = r.map(p => `${x(p.i).toFixed(1)},${y(p.v).toFixed(1)}`).join(' L');
-    svg.appendChild(svgTag('path', {
-      d: `M${line} L${x(r[r.length - 1].i).toFixed(1)},${h - pad} L${x(r[0].i).toFixed(1)},${h - pad} Z`,
-      fill: `url(#${fillId})`, stroke: 'none',
-    }));
-    svg.appendChild(svgTag('path', {
-      d: `M${line}`, fill: 'none', stroke: color, 'stroke-width': '2',
-      'stroke-linecap': 'round', 'stroke-linejoin': 'round', class: 'spark-line',
+
+    // Runs of consecutive readings.
+    const runs                               = [];
+    let run                             = [];
+    values.forEach((v, i) => {
+      if (v == null || !Number.isFinite(v)) { if (run.length) runs.push(run); run = []; return; }
+      run.push({ i, v: v           });
+    });
+    if (run.length) runs.push(run);
+
+    for (const r of runs) {
+      if (r.length === 1) {
+        // A lone reading between gaps is a dot
+        svg.appendChild(svgTag('circle', { cx: x(r[0].i), cy: y(r[0].v), r: 1.6, fill: color, class: 'spark-dot' }));
+        continue;
+      }
+      const line = r.map(p => `${x(p.i).toFixed(1)},${y(p.v).toFixed(1)}`).join(' L');
+      if (lines.length === 1)
+        svg.appendChild(svgTag('path', {
+          d: `M${line} L${x(r[r.length - 1].i).toFixed(1)},${h - pad} L${x(r[0].i).toFixed(1)},${h - pad} Z`,
+          fill: `url(#${fillId})`, stroke: 'none',
+        }));
+      svg.appendChild(svgTag('path', {
+        d: `M${line}`, fill: 'none', stroke: color, 'stroke-width': '2',
+        'stroke-linecap': 'round', 'stroke-linejoin': 'round', class: 'spark-line',
+      }));
+    }
+
+    // The latest reading, marked
+    if (!runs.length) return;
+    const latest = runs[runs.length - 1][runs[runs.length - 1].length - 1];
+    svg.appendChild(svgTag('circle', {
+      cx: x(latest.i), cy: y(latest.v), r: 2.4, fill: color, stroke: 'var(--panel2)', 'stroke-width': '1.5',
     }));
   }
 
-  // The latest reading, marked
-  const last = known[known.length - 1];
-  const lastAt = values.length - 1 - [...values].reverse().findIndex(v => v != null && Number.isFinite(v          ));
-  svg.appendChild(svgTag('circle', {
-    cx: x(lastAt), cy: y(last), r: 2.4, fill: color, stroke: 'var(--panel2)', 'stroke-width': '1.5',
-  }));
-
   // Where the pointer is, drawn on the chart
   const cross = svgTag('line', { class: 'spark-cross', x1: 0, x2: 0, y1: pad, y2: h - padB, visibility: 'hidden' });
-  const cursor = svgTag('circle', { class: 'spark-cursor', cx: 0, cy: 0, r: 3, fill: color, visibility: 'hidden' });
+  const cursors = lines.map(l => svgTag('circle', { class: 'spark-cursor', cx: 0, cy: 0, r: 3, fill: l.color, visibility: 'hidden' }));
   svg.appendChild(cross);
-  svg.appendChild(cursor);
+  cursors.forEach(c => svg.appendChild(c));
 
   // The hover layer.
   const hit = svgTag('rect', { x: 0, y: 0, width: w, height: h, fill: 'transparent', class: 'spark-hit' });
@@ -2432,11 +2439,12 @@ function sparkline(opts
     const px = (ev.clientX - box.left) / scale;
     const frac = (px - padL) / Math.max(1, w - padL - pad);
     const i = Math.max(0, Math.min(values.length - 1, Math.round(frac * (values.length - 1))));
-    const v = values[i];
     const c = hoverCard();
     c.innerHTML = '';
     c.appendChild(el('div', { class: 'nc-title', text: opts.at ? opts.at(i) : `Point ${i + 1}` }));
-    c.appendChild(el('div', { text: v == null ? 'no reading' : formatMeasure(v, units) }));
+    lines.forEach(l => c.appendChild(el('div', {},
+      l.label ? el('span', { class: 'trend-swatch', style: { background: l.color } }) : '',
+      `${l.label ? l.label + ': ' : ''}${l.values[i] == null ? 'no reading' : formatMeasure(l.values[i] , units)}`)));
     c.classList.add('show');
     c.style.left = `${ev.clientX + 12}px`;
     c.style.top = `${ev.clientY + 12}px`;
@@ -2445,17 +2453,18 @@ function sparkline(opts
     cross.setAttribute('x1', String(at));
     cross.setAttribute('x2', String(at));
     cross.setAttribute('visibility', 'visible');
-    if (v == null) cursor.setAttribute('visibility', 'hidden');
-    else {
+    lines.forEach((l, n) => {
+      const v = l.values[i], cursor = cursors[n];
+      if (v == null) { cursor.setAttribute('visibility', 'hidden'); return; }
       cursor.setAttribute('cx', String(at));
       cursor.setAttribute('cy', String(y(v)));
       cursor.setAttribute('visibility', 'visible');
-    }
+    });
   });
   hit.addEventListener('mouseleave', () => {
     hideCard();
     cross.setAttribute('visibility', 'hidden');
-    cursor.setAttribute('visibility', 'hidden');
+    cursors.forEach(c => c.setAttribute('visibility', 'hidden'));
   });
 
   return svg;
@@ -2548,6 +2557,83 @@ function managedBy(n     )                {
   return r ? r.integration : null;
 }
 
+// ── breaker-legs.ts ─────────────────────────────────────────────
+// Two-pole breakers measured by a channel per leg: the breaker is the node, the channels feed it.
+
+const lower = (v     ) => String(v || '').trim().toLowerCase();
+
+/// Every breaker measured by a channel per leg.
+function legBreakers(flow     )               {
+  const nodes = new Set        ((flow?.Nodes || []).map((n     ) => lower(n.Id)).filter(Boolean));
+  const out               = [];
+  (flow?.Panels || []).forEach((p     ) => (p.Breakers || []).forEach((b     ) => {
+    if (!b.Number || lower(b.State) === 'unused') return;
+    const clamps = [1, 2].slice(0, Number(b.Poles) || 1).map(leg => (flow.Clamps || []).find((c     ) =>
+      lower(c.Panel) === lower(p.Id) && lower(c.Breaker) === lower(b.Number) && (Number(c.Leg) || 1) === leg)).filter(Boolean);
+    if (clamps.some((c     ) => c.Whole)) return;
+    const channels = clamps.map((c     ) => String(c.Channel || '').trim()).filter(Boolean);
+    if (new Set(channels.map(lower)).size < 2) return;
+    const named = String(b.Node || '').trim();
+    if (named && !nodes.has(lower(named))) return;
+    out.push({
+      id: named || `breaker:${p.Id}:${b.Number}`, derived: !named, panel: p, breaker: b, channels,
+      label: String(b.Description || '').trim() || `${p.Name || p.Id} ${b.Number}`,
+    });
+  }));
+  return out;
+}
+
+/// Leg channel id (lower case) to its breaker, as BreakerLegs.Of resolves it.
+function breakerLegs(flow     )                          {
+  const legs = new Map                    ();
+  const breakers = legBreakers(flow);
+  if (!breakers.length) return legs;
+  const nodes = new Set        ((flow.Nodes || []).map((n     ) => lower(n.Id)));
+  const taken = new Set        ([...breakers.map(b => lower(b.id)), ...(flow.Panels || []).map((p     ) => lower(p.Node))]);
+  // A channel that is a whole circuit elsewhere stays a node.
+  (flow.Panels || []).forEach((p     ) => (p.Breakers || []).forEach((b     ) => {
+    if (breakers.some(x => x.breaker === b)) return;
+    if (b.Node) { taken.add(lower(b.Node)); return; }
+    (flow.Clamps || []).filter((c     ) => lower(c.Panel) === lower(p.Id) && lower(c.Breaker) === lower(b.Number)).forEach((c     ) => taken.add(lower(c.Channel)));
+  }));
+  breakers.forEach(b => b.channels.forEach(ch => {
+    if (nodes.has(lower(ch)) && !taken.has(lower(ch)) && !legs.has(lower(ch))) legs.set(lower(ch), b);
+  }));
+  return legs;
+}
+
+/// Points links, groups and balance lists that name a leg at its breaker.
+function rewireLegs(flow     ) {
+  const legs = breakerLegs(flow);
+  if (!legs.size) return;
+  const isLeg = (id     ) => legs.has(lower(id));
+  const to = (id     ) => legs.get(lower(id))?.id || id;
+  const links        = flow.Links || [];
+  if (links.some(l => isLeg(l.From) || isLeg(l.To))) {
+    const seen = new Set        ();
+    const kept = links.map(l => ({ l, moved: isLeg(l.From) || isLeg(l.To), From: to(l.From), To: to(l.To) })).filter(x => {
+      const key = lower(x.From) + '\n' + lower(x.To);
+      const again = seen.has(key);
+      seen.add(key);
+      return !x.moved || (!again && lower(x.From) !== lower(x.To));
+    }).map(x => (x.moved ? { ...x.l, From: x.From, To: x.To } : x.l));
+    links.splice(0, links.length, ...kept);
+  }
+  const lists = [...(flow.Groups || []).map((g     ) => g.Members), ...['Solar', 'Grid', 'Battery', 'Home'].map(k => flow.Balance?.[k])];
+  lists.forEach((ids     ) => { if (Array.isArray(ids) && ids.some(isLeg)) ids.splice(0, ids.length, ...new Set(ids.map(to))); });
+}
+
+/// Records which channel measures one leg of a breaker, or clears it.
+function setLegChannel(clamps       , panelId        , number        , leg        , channel        , wire        , whole = false) {
+  const existing = clamps.find((c     ) => c.Panel === panelId && c.Breaker === number && (c.Leg || 1) === leg);
+  if (!channel) {
+    if (existing) clamps.splice(clamps.indexOf(existing), 1);
+    return;
+  }
+  if (existing) { existing.Channel = channel; existing.Whole = whole; if (wire) existing.Wire = wire; return; }
+  clamps.push({ Label: `${number} L${leg}`, Panel: panelId, Breaker: number, Leg: leg, Wire: wire, Channel: channel, Whole: whole });
+}
+
 // ── context-menu.ts ─────────────────────────────────────────────
 // The little menu a right-click opens, positioned inside the box it was aimed at. The floor plan and the
 // flow diagram both use it; each keeps its own class so its own styling still applies.
@@ -2604,6 +2690,9 @@ const HISTORY_METRICS                     = [
   ['temperature', 'Temperature (°C)'],
   ['energy_d', 'Energy (kWh)'],
 ];
+/// Metrics where a total is the sum of its legs.
+const ADDS_UP = new Set(['realpower', 'apparentpower', 'energy_d', 'energy']);
+const LEG_COLOURS = ['var(--series-1)', 'var(--series-2)'];
 const WINDOW_KEY = 'rpdu2mqtt.history.window';
 const rememberedWindow = () => {
   try { const v = localStorage.getItem(WINDOW_KEY); return HISTORY_WINDOWS.some(([q]) => q === v) ? v  : HISTORY_DEFAULT; }
@@ -2617,7 +2706,7 @@ function headerWindow()         {
   const from = new Date(`${span.day}T00:00:00`);
   from.setDate(from.getDate() - (span.days - 1));
   const to = Math.min(Date.now(), new Date(`${span.day}T23:59:59`).getTime());
-  const step = span.days <= 1 ? 900 : span.days <= 7 ? 3600 : span.days <= 31 ? 21600 : 86400;
+  const step = span.days <= 1 ? Math.max(60, Math.min(900, Math.round((to - from.getTime()) / 96000))) : span.days <= 7 ? 3600 : span.days <= 31 ? 21600 : 86400;
   return `from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(new Date(to).toISOString())}&step=${step}`;
 }
 
@@ -2634,6 +2723,10 @@ function openHistorySheet(o                ) {
   const fromHeader = headerWindow();
   let window = fromHeader || (o.window && HISTORY_WINDOWS.some(([q]) => q === o.window) ? o.window : rememberedWindow());
   let metricNow = metric;
+  const legs = o.legs || [];
+  const legBox = el('input', { title: 'Draw each leg as its own line.' })                    ;
+  legBox.type = 'checkbox';
+  legBox.onchange = () => load();
   const logBox = el('input', { title: 'Use a logarithmic scale.' })                    ;
   logBox.type = 'checkbox';
   logBox.onchange = () => load();
@@ -2647,7 +2740,7 @@ function openHistorySheet(o                ) {
     plot.innerHTML = '';
     note.textContent = 'Reading…';
     let r     ;
-    try { r = await api(`/api/flow/series?${window}&metric=${metricNow}`); }
+    try { r = await api(`/api/flow/series?${window}&metric=${metricNow}${legs.length ? '&legs=1' : ''}`); }
     catch (e     ) { r = { body: { ok: false, message: e?.message || 'the request failed' } }; }
     const body = r?.body;
     if (!body?.ok) { note.textContent = body?.message || 'Could not read the history.'; return; }
@@ -2656,8 +2749,11 @@ function openHistorySheet(o                ) {
       body.units = tempUnit();
     }
     const all = body.series || [];
-    const series = all.filter((s     ) => nodes.includes(s.node));
-    if (!series.length) { note.textContent = `The history backend holds nothing for ${nodes.join(', ')} in this window.`; return; }
+    const own = all.filter((s     ) => nodes.includes(s.node));
+    const ofLegs = legs.map(id => all.find((s     ) => s.node === id)).filter(Boolean);
+    const split = legBox.checked && ofLegs.length > 0;
+    const series = !own.length && legs.length && ofLegs.length === legs.length && ADDS_UP.has(metricNow) ? ofLegs : own;
+    if (!series.length && !split) { note.textContent = `The history backend holds nothing for ${nodes.join(', ')} in this window.`; return; }
     // A missing reading at any moment makes the total null.
     const at           = body.at || [];
     const values = at.map((_, i) => {
@@ -2665,35 +2761,45 @@ function openHistorySheet(o                ) {
       for (const s of series) { const v = s.values?.[i]; if (v == null) return null; total += v; }
       return total                 ;
     });
-    const known = values.filter((v)              => v != null);
     const units = body.units || 'W';
+    const lines         = split
+      ? ofLegs.map((s     ) => ({ label: s.label || labelOf(s.node), color: LEG_COLOURS[legs.indexOf(s.node) % LEG_COLOURS.length], values: s.values || [] }))
+      : [{ label: o.lineLabel, color: 'var(--accent)', values }];
     legend.innerHTML = '';
-    legend.appendChild(el('span', { class: 'desc', style: { margin: '0' } },
-      el('span', { class: 'trend-swatch', style: { background: 'var(--accent)' } }), o.lineLabel));
-    if (nodes.length > 1 || nodes[0] !== o.lineLabel)
+    lines.forEach(l => legend.appendChild(el('span', { class: 'desc', style: { margin: '0' } },
+      el('span', { class: 'trend-swatch', style: { background: l.color } }), l.label)));
+    if (!split && (nodes.length > 1 || nodes[0] !== o.lineLabel))
       nodes.forEach(id => legend.appendChild(el('span', { class: 'desc', style: { margin: '0' } }, `${labelOf(id)} (${id})`)));
-    plot.appendChild(sparkline({
-      values, color: 'var(--accent)', units, width: 560, height: 160, grid: true, log: logBox.checked,
-      at: (i        ) => at[i] ? new Date(at[i]).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '',
-    }));
     const when = (i        ) => (at[i] ? new Date(at[i]).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
-    const peak = known.length ? Math.max(...known) : null;
-    const peakAt = peak == null ? '' : when(values.findIndex(v => v === peak));
-    const last = [...values].reverse().find(v => v != null);
-    note.textContent = known.length
-      ? `${known.length} of ${values.length} readings · peak ${formatMeasure(Math.round(peak ), units)}`
-        + `${peakAt ? ` at ${peakAt}` : ''} · average ${Math.round(known.reduce((a, v) => a + v, 0) / known.length).toLocaleString('en-US')} ${units}`
-        + `${last == null ? '' : ` · latest ${Math.round(last).toLocaleString('en-US')} ${units}`} · from ${nodes.join(' + ')}`
-      : `No readings stored for ${nodes.join(', ')} in this window.`;
+    plot.appendChild(sparkline({
+      values, color: 'var(--accent)', units, width: 560, height: 160, grid: true, log: logBox.checked, at: when,
+      lines: split ? lines : undefined,
+    }));
+    const amount = (v        ) => formatMeasure(Number(v.toFixed(2)), units);
+    const summary = (vs                   , from        ) => {
+      const known = vs.filter((v)              => v != null);
+      if (!known.length) return `No readings stored for ${from} in this window.`;
+      const peak = known.reduce((a, v) => Math.max(a, v), -Infinity);
+      const peakAt = when(vs.findIndex(v => v === peak));
+      return `${known.length} of ${vs.length} readings · peak ${amount(peak)}${peakAt ? ` at ${peakAt}` : ''}`
+        + ` · average ${amount(known.reduce((a, v) => a + v, 0) / known.length)} · latest ${amount(known[known.length - 1])} · from ${from}`;
+    };
+    note.textContent = '';
+    if (split) ofLegs.forEach((s     , i        ) => note.appendChild(el('div', { text: `${lines[i].label}: ${summary(lines[i].values, s.node)}` })));
+    else note.textContent = summary(values, nodes.join(nodes.length > 1 && values.every(v => v == null) ? ', ' : ' + '));
 
     breakdown.innerHTML = '';
-    if (!parts.length) return;
-    const held = parts.map(id => ({ id, s: all.find((x     ) => x.node === id) })).filter(x => x.s);
+    if (legs.length) strips(legs, 'Its legs', all, units);
+    if (parts.length) strips(parts, o.partsLabel || 'What it is made of', all, units);
+  };
+
+  const strips = (ids          , head        , all       , units        ) => {
+    const held = ids.map(id => ({ id, s: all.find((x     ) => x.node === id) })).filter(x => x.s);
     if (!held.length) {
-      breakdown.appendChild(el('div', { class: 'desc', text: `Nothing is stored for what ${o.lineLabel} is made of in this window.` }));
+      breakdown.appendChild(el('div', { class: 'desc', text: `${head}: nothing stored in this window.` }));
       return;
     }
-    breakdown.appendChild(el('div', { class: 'hs-parts-head', text: o.partsLabel || 'What it is made of' }));
+    breakdown.appendChild(el('div', { class: 'hs-parts-head', text: head }));
     held.map(({ id, s }) => {
       const vs                    = (s.values || []).map((v     ) => (typeof v === 'number' ? v : null));
       const seen = vs.filter((v)              => v != null);
@@ -2703,7 +2809,7 @@ function openHistorySheet(o                ) {
       row.dataset.node = part.id;
       row.appendChild(el('span', { class: 'hs-part-name', text: part.label, title: part.id }));
       row.appendChild(sparkline({ values: part.vs, color: 'var(--accent)', units, width: 132, height: 34, log: logBox.checked }));
-      row.appendChild(el('span', { class: 'hs-part-num', text: part.latest == null ? 'no data' : `${Math.round(part.latest).toLocaleString('en-US')} ${units}` }));
+      row.appendChild(el('span', { class: 'hs-part-num', text: part.latest == null ? 'no data' : formatMeasure(Number(part.latest.toFixed(2)), units) }));
       breakdown.appendChild(row);
     });
   };
@@ -2734,6 +2840,7 @@ function openHistorySheet(o                ) {
   metricSel.onchange = () => { metricNow = metricSel.value; load(); };
   picker.appendChild(el('label', { class: 'ld-inst' }, 'Show ', metricSel));
   picker.appendChild(el('label', { class: 'ld-inst' }, logBox, ' log scale'));
+  if (legs.length > 1) picker.appendChild(el('label', { class: 'ld-inst' }, legBox, ' split by leg'));
 
   const toNode = btn('Edit node');
   toNode.hidden = !nodes.length || o.editNode === false;
@@ -7269,6 +7376,7 @@ function migrateEnergyFlow(flow     ) {
     if (n.Mqtt && n.Mqtt.length) { n.Sources = (n.Sources || []).concat(n.Mqtt.map((s     ) => ({ Type: 'mqtt', ...s }))); delete n.Mqtt; }
     if (n.Value != null && (!n.Mode || n.Mode === 'auto')) n.Mode = 'static';
   });
+  rewireLegs(flow);
 }
 
 async function saveConfig(onSaved            ) {
@@ -7548,8 +7656,15 @@ function addFlowSection(nav     , sections     ) {
   };
 
   let cardFor                = null;
-  const withReadings = (id        , build                            ) => {
+  let breakerLegsNow        = [], drawnUnits = '';
+  const legsOf = (id        ) => breakerLegsNow.filter(l => l.breaker === id);
+  const withReadings = (id        , rows                            ) => {
     cardFor = id;
+    const legs = legsOf(id);
+    const perLeg = () => !legs.length ? [] : [el('div', { class: 'nh-head', text: 'Legs' }), ...legs.map(l => el('div', { class: 'nh-row' },
+      el('span', { class: 'nh-name', text: l.label }),
+      el('span', { class: 'nh-num', text: l.value == null ? '—' : formatMeasure(l.value, drawnUnits) })))];
+    const build = (readings       ) => rows([...perLeg(), ...readings]);
     if (historyQuery(hist)) return build([]);
     refreshReadings(withInstance('/api/flow/readings', instSel))
       .then(fresh => { if (fresh && cardFor === id) updateNodeCard(build(readingRows(id, measured()))); });
@@ -7579,6 +7694,8 @@ function addFlowSection(nav     , sections     ) {
     if (!mapped || !flowMap.holds(wrap)) wrap.innerHTML = '';
     ensureGroupState();
     const whole = graph;
+    breakerLegsNow = whole.legs || [];
+    drawnUnits = whole.units || '';
     if (drillTo && !(graph.nodes || []).some((n     ) => n.id === drillTo)) drillTo = null;
     graph = drilled(graph, drillTo);
     const visible = hideHiddenNodes((graph.nodes || []).slice(), (graph.links || []).slice());
@@ -7691,6 +7808,10 @@ function addFlowSection(nav     , sections     ) {
 
     const nodeHistory = (n     , window         ) => {
       const named = n.label || n.id;
+      // A breaker's own tier is edited on its panel.
+      const onPanel = String(n.id).startsWith('breaker:') && !(state.data?.EnergyFlow?.Nodes || []).some((x     ) => x.Id === n.id);
+      const toPanel = btn('Edit breaker', 'edit-only');
+      toPanel.onclick = () => { closeSheet(); (document.querySelector('nav a[data-label="Breaker Panels"]')       )?.click(); };
       openHistorySheet({
         title: named,
         nodes: n.ids || [n.id],
@@ -7698,9 +7819,12 @@ function addFlowSection(nav     , sections     ) {
         labelOf: (id        ) => byId[id]?.label || id,
         metric: measured(),
         empty: 'Nothing is measuring this node, so there is nothing to chart.',
+        legs: n.ids?.length > 1 ? [] : legsOf(n.id).map(l => l.id),
         parts: n.ids?.length > 1 ? n.ids : (outgoing[n.id] || []).map((l     ) => l.target),
         partsLabel: n.ids?.length > 1 ? 'Feeds' : 'What it feeds',
         window,
+        editNode: !onPanel,
+        footer: onPanel ? [toPanel] : [],
       });
     };
 
@@ -9610,10 +9734,12 @@ let nodeEditorPluginsOpen = false;
 
 function flowCandidates(lastGraph     , customNodes       ) {
   const cand = new Map             ();
+  const legs = breakerLegs(state.data?.EnergyFlow);
   (lastGraph?.nodes || [])
-    .filter((n     ) => !String(n.id || '').includes('#'))
+    .filter((n     ) => !String(n.id || '').includes('#') && !legs.has(String(n.id || '').toLowerCase()))
     .forEach((n     ) => cand.set(n.id, { id: n.id, label: n.label, kind: n.kind }));
-  customNodes.forEach((n     ) => cand.set(n.Id, { id: n.Id, label: n.Label || n.Id, kind: n.Kind || 'node', custom: true }));
+  new Set(legs.values()).forEach(b => { if (!cand.has(b.id)) cand.set(b.id, { id: b.id, label: b.label, kind: 'breaker' }); });
+  customNodes.filter((n     ) => !legs.has(String(n.Id || '').toLowerCase())).forEach((n     ) => cand.set(n.Id, { id: n.Id, label: n.Label || n.Id, kind: n.Kind || 'node', custom: true }));
   return cand;
 }
 
@@ -9862,16 +9988,24 @@ function renderNodeManager(flow     , customNodes       , links       , cand    
 
   // The node being edited always stays.
   const q = query.trim().toLowerCase();
-  const all = customNodes;
+  const legs = breakerLegs(flow);
+  const allNodes = customNodes;
+  const all = customNodes.filter((n     ) => !legs.has(String(n.Id || '').toLowerCase()) || n.Id === editing.id);
+  const breakers = legBreakers(flow).filter(b => b.derived).map(b => {
+    const feeding = allNodes.filter((n     ) => legs.get(String(n.Id || '').toLowerCase())?.breaker === b.breaker);
+    return { ...b, Tags: [...new Set        ([...(b.breaker.Tags || []), ...feeding.flatMap((n     ) => n.Tags || [])])] };
+  });
+  const total = all.length + breakers.length;
   const hit = (n     ) => !q || [n.Id, n.Label, n.Description, n.Kind || 'node', kindMeta(n.Kind)[1], ...(n.Tags || [])]
     .some((v     ) => String(v || '').toLowerCase().includes(q));
   const managed = hideManaged ? all.filter((n     ) => managedBy(n) && n.Id !== editing.id).length : 0;
+  customNodes = all.filter((n     ) => n.Id === editing.id || (hit(n) && !(hideManaged && managedBy(n))));
+  const shownBreakers = breakers.filter(b => hit({ Id: b.id, Label: b.label, Kind: 'breaker', Tags: b.Tags }));
   if (q || managed) {
-    customNodes = all.filter((n     ) => n.Id === editing.id || (hit(n) && !(hideManaged && managedBy(n))));
-    box.appendChild(el('div', { class: 'desc nd-shown', text: `${customNodes.length} of ${all.length} nodes shown` + (managed ? ` · ${managed} managed hidden` : '') }));
+    box.appendChild(el('div', { class: 'desc nd-shown', text: `${customNodes.length + shownBreakers.length} of ${total} nodes shown` + (managed ? ` · ${managed} managed hidden` : '') }));
   }
 
-  if (!customNodes.length) {
+  if (!customNodes.length && !shownBreakers.length) {
     if (q) { box.appendChild(el('div', { class: 'desc', text: `Nothing matches “${query.trim()}”.` })); return box; }
     closeNodeModal();
     box.appendChild(el('div', { class: 'desc', text: 'No virtual nodes yet — add one above.' }));
@@ -9930,7 +10064,7 @@ function renderNodeManager(flow     , customNodes       , links       , cand    
     const rename = btn('Rename');
     rename.title = 'Change this node’s id, moving its wiring with it.';
     rename.onclick = () => {
-      const taken = new Set        ([...cand.keys(), ...customNodes.map((x     ) => x.Id)]);
+      const taken = new Set        ([...cand.keys(), ...allNodes.map((x     ) => x.Id)]);
       taken.delete(n.Id);
       openRenameDialog(n, taken, id => { if (editing.id === n.Id) editing.id = id; rerender(); });
     };
@@ -9938,20 +10072,20 @@ function renderNodeManager(flow     , customNodes       , links       , cand    
     const copy = btn('Copy');
     copy.title = 'Duplicate this node (kind, mode, value and bindings) under a new id — rename it, then wire it up.';
     copy.onclick = () => {
-      const taken = (id        ) => customNodes.some((x     ) => x.Id === id);
+      const taken = (id        ) => allNodes.some((x     ) => x.Id === id);
       let id = `${n.Id}-copy`;
       for (let i = 2; taken(id); i++) id = `${n.Id}-copy-${i}`;
       const clone = JSON.parse(JSON.stringify(n));
       clone.Id = id;
       clone.Label = `${n.Label || n.Id} (copy)`;
-      customNodes.splice(customNodes.indexOf(n) + 1, 0, clone);
+      allNodes.splice(allNodes.indexOf(n) + 1, 0, clone);
       editing.id = id;
       toast(`Copied to '${id}' — rename it and set its feeders.`, true);
       rerender();
     };
     const rm = btn('Delete', 'danger');
     rm.onclick = () => {
-      customNodes.splice(customNodes.indexOf(n), 1);
+      allNodes.splice(allNodes.indexOf(n), 1);
       for (let j = links.length - 1; j >= 0; j--) if (links[j].From === n.Id || links[j].To === n.Id) links.splice(j, 1);
       renameInBalance(flow, n.Id, null);
       if (editing.id === n.Id) editing.id = null;
@@ -9967,6 +10101,31 @@ function renderNodeManager(flow     , customNodes       , links       , cand    
     });
     // No need to show the id twice when the label is the id.
     if ((n.Label || n.Id) === n.Id) tr.children[0].classList.add('nd-same');
+    body.appendChild(tr);
+  });
+  shownBreakers.forEach(b => {
+    const fedBy = links.filter((l     ) => l.To === b.id).map((l     ) => l.From);
+    if (b.panel.Node && !fedBy.includes(b.panel.Node)) fedBy.unshift(b.panel.Node);
+    const open = btn('Edit breaker');
+    open.onclick = () => (document.querySelector('nav a[data-label="Breaker Panels"]')       )?.click();
+    const tr = el('tr', { class: 'nd-breaker' },
+      el('td', {}, el('code', { text: b.id, style: { color: 'var(--muted)' } })),
+      el('td', { text: b.label }),
+      el('td', { text: kindMeta('breaker')[1] }),
+      el('td', { text: '—' }), el('td', { class: 'num', text: '—' }), el('td', { class: 'num', text: '—' }),
+      el('td', { text: b.Tags.join(', ') || '—' }),
+      el('td', { text: fedBy.map((f        ) => (cand.get(f) || {}).label || f).join(', ') || '—' }),
+      el('td', {}, ...b.channels.flatMap((ch, i) => {
+        const leg = allNodes.find((n     ) => String(n.Id || '').toLowerCase() === ch.toLowerCase());
+        const name = leg ? el('a', { href: '#', text: ch, title: `Edit ${leg.Label || ch}` }) : el('span', { text: ch });
+        if (leg) name.onclick = (e     ) => { e.preventDefault?.(); editing.id = leg.Id; rerender(); };
+        return i ? [', ', name] : [name];
+      })),
+      el('td', {}, open));
+    Array.from(tr.children).forEach((td     , i        ) => {
+      if (cols[i]) td.dataset.label = cols[i];
+      if (td.textContent === '—') td.classList.add('nd-empty');
+    });
     body.appendChild(tr);
   });
   tbl.appendChild(body);
@@ -10011,7 +10170,7 @@ function addNodesSection(nav     , sections     ) {
     const customNodes = ensure(flow, 'Nodes', []);
     const links = ensure(flow, 'Links', []);
     if (editOnOpen) { editing.id = editOnOpen; editOnOpen = null; }
-    count.textContent = `${customNodes.length} node(s)`;
+    count.textContent = `${customNodes.length - breakerLegs(flow).size + legBreakers(flow).filter(b => b.derived).length} node(s)`;
     ed.innerHTML = '';
 
     const addBar = el('div', { class: 'ld-toolbar' });
@@ -11886,6 +12045,83 @@ function addOverviewSection(nav     , sections     ) {
 // ── sections/mqtt-import.ts ─────────────────────────────────────
 // MQTT Import: browse what a broker publishes and turn it into energy-flow nodes.
 
+/// Two selected devices as the legs of one two-pole breaker.
+function combineBar(flow     ) {
+  const box = el('div', { class: 'ld-toolbar mi-combine' });
+  const target = el('select', { style: { width: 'auto' } })                     ;
+  const slot = el('select', { style: { width: 'auto' } })                     ;
+  const name = el('input', { type: 'text', placeholder: 'what it feeds' })                    ;
+  const swap = btn('Swap legs');
+  const order = el('span', { class: 'desc', style: { margin: '0' } });
+  let devices                                  = [];
+  let swapped = false, typed = false;
+
+  target.appendChild(el('option', { value: '', text: 'Separate nodes' }));
+  const options                                  = [];
+  (flow.Panels || []).forEach((p     ) => {
+    (p.Breakers || []).filter((b     ) => Number(b.Poles) === 2 && b.Number && b.State !== 'unused').forEach((b     ) => options.push({ panel: p, breaker: b }));
+    options.push({ panel: p });
+  });
+  options.forEach((o, i) => target.appendChild(el('option', { value: String(i), text: o.breaker
+    ? `${o.panel.Name || o.panel.Id} ${o.breaker.Number}${o.breaker.Description ? ` — ${o.breaker.Description}` : ''}`
+    : `New breaker in ${o.panel.Name || o.panel.Id}` })));
+  const picked = () => (devices.length === 2 && target.value !== '' ? options[Number(target.value)] : null);
+
+  const draw = () => {
+    box.hidden = devices.length !== 2 || !options.length;
+    const o = picked();
+    slot.hidden = name.hidden = !o || !!o.breaker;
+    swap.hidden = order.hidden = !o;
+    if (!o) return;
+    if (!o.breaker) {
+      const was = slot.value;
+      slot.innerHTML = '';
+      const held = (o.panel.Breakers || []).map((b     ) => ({ slot: Number(b.Slot), poles: Number(b.Poles) || 1, half: b.Half ? Number(b.Half) : null }));
+      for (let s = 1; s + 2 <= (Number(o.panel.Slots) || 42); s++)
+        if (!held.some((h     ) => collides({ slot: s, poles: 2 }, h))) slot.appendChild(el('option', { value: String(s), text: `slots ${s},${s + 2}` }));
+      const free = Array.from(slot.children).map((x     ) => x.value);
+      slot.value = free.includes(was) ? was : free[0] || '';
+      if (!typed) name.value = /^(.*?)[\s_-]*(?:l|leg)?[\s_-]*[12]$/i.exec(devices[0].label)?.[1] || devices[0].label;
+    }
+    const [a, b] = swapped ? [devices[1], devices[0]] : devices;
+    order.textContent = `Leg 1: ${a.label} · Leg 2: ${b.label}`;
+  };
+  target.onchange = slot.onchange = () => draw();
+  name.oninput = () => { typed = true; };
+  swap.onclick = () => { swapped = !swapped; draw(); };
+  box.append(el('span', { class: 'desc', style: { margin: '0' }, text: 'Import as:' }), target, slot, name, order, swap);
+  draw();
+
+  return {
+    el: box,
+    show: (picks                                 ) => {
+      if (picks.map(d => d.id).join() !== devices.map(d => d.id).join()) { swapped = false; typed = false; }
+      devices = picks;
+      draw();
+    },
+    chosen: () => !!picked(),
+    refusal: () => {
+      const o = picked();
+      if (!o) return '';
+      if (!o.breaker && !slot.value) return 'No two free slots in that panel.';
+      return '';
+    },
+    apply: (channels          ) => {
+      const o = picked();
+      if (!o || channels.length !== 2) return '';
+      let b = o.breaker;
+      if (!b) {
+        const s = Number(slot.value);
+        b = { Slot: s, Number: `${s},${s + 2}`, Poles: 2, Description: name.value.trim(), State: 'identified' };
+        ensure(o.panel, 'Breakers', []).push(b);
+      }
+      (swapped ? [channels[1], channels[0]] : channels).forEach((ch, i) =>
+        setLegChannel(ensure(flow, 'Clamps', []), o.panel.Id, b.Number, i + 1, ch, b.Wire || ''));
+      return b.Description || b.Number;
+    },
+  };
+}
+
 // The "Import device template" panel: pick a template, set an id prefix + Modbus host/unit.
 function renderDiscoverPanel(flow     , rerender            )              {
   const panel = el('div', { class: 'tpl-import' });
@@ -11926,9 +12162,10 @@ function renderDiscoverPanel(flow     , rerender            )              {
   bar.append(srcSel, scan, browse,
     el('span', { class: 'desc', style: { margin: '0' }, text: 'Wire as:' }), dirSel, feedSel,
     el('span', { class: 'desc', style: { margin: '0' }, text: 'Tag as:' }), tagIn, addBtn, copyBtn);
+  const combine = combineBar(flow);
   const note = el('div', { class: 'desc' });
   const list = el('div');
-  panel.append(bar, note, list);
+  panel.append(bar, combine.el, note, list);
 
   // Tagged on import so the per-destination filters can exclude them.
   tagIn.title = 'Applied to every node added here. Use it in a destination’s tag filter to avoid '
@@ -11943,6 +12180,13 @@ function renderDiscoverPanel(flow     , rerender            )              {
   /// The node a reading belongs to: its device, not its individual measure.
   const nodeIdFor = (r     ) =>
     String(r.device || r.id || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || r.id;
+
+  const devicesOf = (readings       ) => {
+    const byId = new Map                ();
+    readings.forEach(r => { if (!byId.has(nodeIdFor(r))) byId.set(nodeIdFor(r), r.device || nodeIdFor(r)); });
+    return [...byId].map(([id, label]) => ({ id, label }));
+  };
+  let found        = [];
 
   // Rows and their unit selectors, so the bulk controls can drive them without a re-render.
   let boxes                                            = [];
@@ -12039,6 +12283,7 @@ function renderDiscoverPanel(flow     , rerender            )              {
 
   /// Keep both Add buttons showing how many rows are ticked.
   const syncCount = () => {
+    combine.show(devicesOf(found.filter(r => picked.has(r.id))));
     const n = picked.size;
     const label = n ? `Add ${n} selected` : 'Add selected';
     [addBtn, ...Array.from(list.querySelectorAll('button'))].forEach((b     ) => {
@@ -12115,7 +12360,6 @@ function renderDiscoverPanel(flow     , rerender            )              {
     refreshDirty();
   };
 
-  let found        = [];
   // Tags the chosen profile puts on everything imported through it, beside the one typed above.
   let profileTags           = [];
   scan.onclick = async () => {
@@ -12135,6 +12379,8 @@ function renderDiscoverPanel(flow     , rerender            )              {
   addBtn.onclick = () => {
     const take = found.filter(r => picked.has(r.id) && !r.unsupported && !boundTopics.has(r.topic));
     if (!take.length) { toast('Nothing selected.', false); return; }
+    const refused = combine.refusal();
+    if (refused) { toast(refused, false); return; }
     const tag = tagIn.value.trim();
     const nodes = ensure(flow, 'Nodes', []);
 
@@ -12146,6 +12392,8 @@ function renderDiscoverPanel(flow     , rerender            )              {
       byDevice.get(key) .push(r);
     });
 
+    const channels           = [];
+    const measured = new Set        ((flow.Clamps || []).map((c     ) => String(c.Channel || '').toLowerCase()));
     let added = 0, extended = 0;
     byDevice.forEach((readings, deviceId) => {
       let id = deviceId;
@@ -12173,6 +12421,7 @@ function renderDiscoverPanel(flow     , rerender            )              {
       if (existing) {
         ensure(existing, 'Sources', []).push(...sources);
         extended++;
+        channels.push(id);
         return;
       }
 
@@ -12186,7 +12435,10 @@ function renderDiscoverPanel(flow     , rerender            )              {
       const tags = [...new Set([...(tag ? [tag] : []), ...profileTags])];
       if (tags.length) node.Tags = tags;
       nodes.push(node);
+      channels.push(id);
       added++;
+      // A breaker's channel is fed through its breaker.
+      if (combine.chosen() || measured.has(id.toLowerCase())) return;
       // One link per node, in the direction chosen.
       if (feedSel.value) {
         ensure(flow, 'Links', []).push(dirSel.value === 'source'
@@ -12195,8 +12447,10 @@ function renderDiscoverPanel(flow     , rerender            )              {
       }
     });
 
+    const onto = combine.apply(channels);
+    rewireLegs(flow);
     const parts = [added ? `${added} node(s)` : '', extended ? `${extended} extended` : ''].filter(Boolean);
-    toast(`Added ${parts.join(', ')} from ${take.length} reading(s). Press Save to write them to the config.`, true);
+    toast(`Added ${parts.join(', ')} from ${take.length} reading(s)${onto ? `, combined as ${onto}` : ''}. Press Save to write them to the config.`, true);
     picked.clear();
     rerender();
   };
@@ -14374,6 +14628,9 @@ function addPanelScheduleSection(nav     , sections     ) {
   /// The config entry behind the drawn panel.
   const configPanel = (id        ) => panelsIn().find((p     ) => p.Id === id);
 
+  /// Every node, and the leg channels that feed a breaker instead of being one.
+  const channelsOf = (flow     )        => [...(flow.nodes || []), ...(flow.legs || [])];
+
   const load = async () => {
     status.textContent = 'loading…';
     let r     ;
@@ -14394,7 +14651,7 @@ function addPanelScheduleSection(nav     , sections     ) {
     status.textContent = '';
     try {
       const f      = await api('/api/flow');
-      if (f?.body?.ok) nodes = (f.body.nodes || [])
+      if (f?.body?.ok) nodes = channelsOf(f.body)
         .filter((n     ) => n.id && !String(n.id).includes('#'))
         .map((n     ) => ({ id: n.id, label: n.label || n.id, kind: n.kind || 'node' }));
     } catch { /* the page still draws without the picker's choices */ }
@@ -14455,16 +14712,8 @@ function addPanelScheduleSection(nav     , sections     ) {
     clampsIn().find((c     ) => c.Panel === panelId && c.Breaker === number && (c.Leg || 1) === leg) || null;
 
   /// Point a leg at a node, or at nothing.
-  const mapLeg = (panelId        , number        , leg        , channel        , wire        , whole = false) => {
-    const existing = clampFor(panelId, number, leg);
-    if (!channel) {
-      const at = clampsIn().indexOf(existing);
-      if (at >= 0) clampsIn().splice(at, 1);
-      return;
-    }
-    if (existing) { existing.Channel = channel; existing.Whole = whole; if (wire) existing.Wire = wire; return; }
-    clampsIn().push({ Label: `${number} L${leg}`, Panel: panelId, Breaker: number, Leg: leg, Wire: wire, Channel: channel, Whole: whole });
-  };
+  const mapLeg = (panelId        , number        , leg        , channel        , wire        , whole = false) =>
+    setLegChannel(clampsIn(), panelId, number, leg, channel, wire, whole);
 
   /// Which breaker a node is already measuring.
   const takenBy = (channel        , panelId        , number        , leg        ) => {
@@ -14486,7 +14735,7 @@ function addPanelScheduleSection(nav     , sections     ) {
     const out                                = {};
     try {
       const f      = await api('/api/flow');
-      if (f?.body?.ok) (f.body.nodes || []).forEach((n     ) => { out[n.id] = typeof n.value === 'number' ? n.value : null; });
+      if (f?.body?.ok) channelsOf(f.body).forEach((n     ) => { out[n.id] = typeof n.value === 'number' ? n.value : null; });
     } catch { /* nothing read is nothing to compare */ }
     return out;
   };
@@ -14757,6 +15006,7 @@ function addPanelScheduleSection(nav     , sections     ) {
       const whole = target.Poles === 2 && wholeBox.checked;
       pickers.forEach((sel, i) => mapLeg(panel.id, newNumber, i + 1, sel.value, target.Wire, whole && i === 0));
       if (whole || target.Poles === 1) mapLeg(panel.id, newNumber, 2, '', '');
+      rewireLegs(flowIn());
       refreshDirty();
       closeSheet();
       toast('Breaker updated. Press Save to keep it.', true);
@@ -14817,12 +15067,12 @@ function addPanelScheduleSection(nav     , sections     ) {
     const channels = b.legs.map(l => l.channel).filter(Boolean)            ;
     openHistorySheet({
       title: `${b.number}${b.description ? ' — ' + b.description : ''}${b.amps ? ` (${b.amps} A)` : ''}`,
-      nodes: channels,
+      nodes: channels.length > 1 && b.node ? [b.node] : channels,
+      legs: channels.length > 1 ? channels : [],
+      editNode: !(channels.length > 1 && b.derived),
       lineLabel: `${b.number}${b.description ? ' — ' + b.description : ''}`,
       labelOf,
       empty: GAPS[b.gap] || 'Nothing is measuring this breaker, so there is nothing to chart.',
-      parts: channels.length > 1 ? channels : [],
-      partsLabel: 'Its legs',
       footer: [toEditor],
     });
   };
@@ -14868,7 +15118,7 @@ function addPanelScheduleSection(nav     , sections     ) {
     if (!panel) { toast('Add a panel first.', false); return; }
     const body = el('div', { class: 'ps-import' });
     const text = el('textarea', { class: 'ps-paste', rows: '10', spellcheck: 'false',
-      placeholder: 'B06,W11,N30,1,5: Lights, Garage, Kitchen\nB07: Bathroom????\n1,3: AC Heat Strips\nB26.1: W21: Servers' })                       ;
+      placeholder: 'B06,W11,N30,1,5: Lights, Garage, Kitchen\nB07: Bathroom????\n1,3,N31,1,1,N31,2,10: Dryer\nB26.1: W21: Servers' })                       ;
     const file = el('input', { type: 'file', accept: '.csv,.txt,text/plain,text/csv', class: 'ps-file' })                    ;
     file.onchange = async () => { const picked = file.files?.[0]; if (picked) { text.value = await picked.text(); read(); } };
     const pick = btn('Open a file…');
@@ -14912,8 +15162,9 @@ function addPanelScheduleSection(nav     , sections     ) {
           row.appendChild(el('span', { class: 'ps-row-line', text: x.line }));
           const bits = [x.number, x.poles === 2 ? 'double-pole' : x.half ? `tandem half ${x.half}` : '', x.wire, x.amps ? `${x.amps} A` : '',
             x.channel ? (x.channelKnown ? x.channel : `${x.channel} — no node with that id`) : '',
+            x.channel2 ? (x.channel2Known ? x.channel2 : `${x.channel2} — no node with that id`) : '',
             x.description || (x.state === 'unused' ? 'unused' : 'not identified')];
-          row.appendChild(el('span', { class: 'ps-row-read' + (x.channel && !x.channelKnown ? ' is-warn' : ''), text: bits.filter(Boolean).join(' · ') }));
+          row.appendChild(el('span', { class: 'ps-row-read' + ((x.channel && !x.channelKnown) || (x.channel2 && !x.channel2Known) ? ' is-warn' : ''), text: bits.filter(Boolean).join(' · ') }));
           row.appendChild(el('span', { class: 'ps-row-effect', text: x.effect === 'add' ? 'new' : x.effect === 'update' ? 'updates it' : 'slot taken' }));
         }
         out.appendChild(row);
@@ -14936,7 +15187,9 @@ function addPanelScheduleSection(nav     , sections     ) {
           Description: x.description, State: x.state,
         });
         if (x.amps) target.Amps = x.amps;
-        if (x.channel && x.channelKnown) { mapLeg(panel.id, x.number, 1, x.channel, x.wire || ''); mapped++; }
+        const legs = [x.channelKnown ? x.channel : '', x.channel2Known ? x.channel2 : ''];
+        legs.forEach((ch, i) => { if (ch) mapLeg(panel.id, x.number, i + 1, ch, x.wire || ''); });
+        if (legs.some(Boolean)) mapped++;
       });
       refreshDirty();
       closeSheet();
@@ -14944,7 +15197,7 @@ function addPanelScheduleSection(nav     , sections     ) {
         + `${clashes ? `, ${clashes} left alone because their slot is taken` : ''}. Press Save to keep it.`, true);
       load();
     };
-    body.append(el('div', { class: 'desc', text: 'Paste the directory you already keep. Each line can carry the breaker number, the wire label, the monitor channel and what it feeds, in any order; “????” marks one nobody has identified and “Unused” an empty slot.' }),
+    body.append(el('div', { class: 'desc', text: 'Paste the directory you already keep. Each line can carry the breaker number, the wire label, the monitor channel (one per leg for a double-pole) and what it feeds, in any order; “????” marks one nobody has identified and “Unused” an empty slot.' }),
       text, el('div', { class: 'ld-toolbar', style: { gap: '8px' } }, pick, file), summary, out);
     openSheet({ title: `Import into ${panel.name || panel.id}`, body, wide: true, footer: [apply] });
   };
@@ -15078,8 +15331,11 @@ function addPanelScheduleSection(nav     , sections     ) {
     const number = fits ? b.number.trim()
       : b.poles === 2 ? (b.half ? `${b.slot}.${b.half},${b.slot + 2}.${other}` : `${b.slot},${b.slot + 2}`)
         : b.half ? `${b.slot}.${b.half}` : String(b.slot);
-    const ch = /^([a-z][a-z0-9]{0,15})_(\d{1,3})(?:_(\d{1,3}))?$/i.exec(b.legs?.[0]?.channel || '');
-    const channel = ch && !/^w\d/i.test(ch[1]) ? [ch[1].toUpperCase(), ch[2], ch[3]].filter(Boolean).join(',') : '';
+    const written = (id                           ) => {
+      const ch = /^([a-z][a-z0-9]{0,15})_(\d{1,3})(?:_(\d{1,3}))?$/i.exec(id || '');
+      return ch && !/^w\d/i.test(ch[1]) ? [ch[1].toUpperCase(), ch[2], ch[3]].filter(Boolean).join(',') : '';
+    };
+    const channel = [written(b.legs?.[0]?.channel), written(b.legs?.[0]?.channel) && written(b.legs?.[1]?.channel)].filter(Boolean).join(',');
     const labels = [number, /^[Ww]\d{1,3}[A-Za-z]?$/.test(b.wire) ? b.wire : '', b.amps ? `${b.amps}A` : '', channel];
     const words = (b.description || '').replace(/\s+/g, ' ').trim();
     const feeds = b.state === 'unused' ? 'Unused' : b.state === 'unknown' || !words ? `${words} ????`.trim() : words;

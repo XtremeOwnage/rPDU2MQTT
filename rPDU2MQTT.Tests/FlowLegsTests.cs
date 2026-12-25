@@ -72,8 +72,7 @@ public class FlowLegsTests
         Assert.Equal(FlowLegs.CurrentL1, g.Metric);
         Assert.Equal(25, Node(g, "main").Value);
         Assert.Equal(20, Node(g, "breaker:p:1,3").Value);
-        Assert.Equal(20, Node(g, "ch1").Value);
-        Assert.Equal(0, Node(g, "ch2").Value);
+        Assert.DoesNotContain(g.Nodes, n => n.Id is "ch1" or "ch2");
         Assert.Equal(0, Node(g, "ch3").Value);
         Assert.Equal(5, Node(g, "ch5").Value);
         Assert.Null(Node(g, "main").Throughput);

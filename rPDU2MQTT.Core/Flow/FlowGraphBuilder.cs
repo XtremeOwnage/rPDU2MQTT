@@ -78,6 +78,12 @@ public static class FlowGraphBuilder
             b.TryGetValue(id, out var y);
             var pick = x is null ? y! : y is null ? x
                 : x.Value is null ? x : y.Value is null ? y : y.Value > x.Value ? y : x;
+            // A past moment may hold the breaker's current but not each leg's.
+            if (live is { Exclusive: true } && x?.Value is null && y?.Value is null && p.TryGetValue(id, out var kept) && kept.Value is not null)
+            {
+                nodes.Add(kept);
+                continue;
+            }
             nodes.Add(pick with
             {
                 Value = x?.Value is null || y?.Value is null ? (x is null || y is null ? pick.Value : null) : pick.Value,
@@ -125,7 +131,8 @@ public static class FlowGraphBuilder
 
     private static FlowGraph BuildOne(PduData data, EnergyFlowConfig? flow, string metric, IFlowValueSource? live)
     {
-        flow ??= new EnergyFlowConfig();
+        var whole = flow ?? new EnergyFlowConfig();
+        flow = BreakerLegs.Fold(whole, out var legs);
         // A per-leg view reads current and keeps what is on that leg.
         var view = metric;
         var viewLeg = FlowLegs.LegOf(view);
@@ -259,6 +266,7 @@ public static class FlowGraphBuilder
             }
 
         // Breakers are named before the links are read.
+        var legNodes = (legs.Count == 0 ? [] : whole.Nodes).ToLookup(n => n.Id ?? "", StringComparer.OrdinalIgnoreCase);
         var breakers = PanelNodes.For(flow, new HashSet<string>(label.Keys, StringComparer.OrdinalIgnoreCase));
         foreach (var b in breakers)
         {
@@ -270,7 +278,8 @@ public static class FlowGraphBuilder
                 if (breakerTags.Count > 0) tags[b.Id] = breakerTags.ToList();
             }
             if (!label.ContainsKey(b.Id)) continue;
-            foreach (var t in b.Chain.Breaker.Tags ?? [])
+            var legTags = b.Channels.Where(legs.ContainsKey).SelectMany(ch => legNodes[ch].SelectMany(n => n.Tags ?? []));
+            foreach (var t in (b.Chain.Breaker.Tags ?? []).Concat(legTags))
             {
                 var tag = t?.Trim() ?? "";
                 if (tag.Length == 0) continue;

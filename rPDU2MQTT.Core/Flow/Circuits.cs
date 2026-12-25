@@ -69,6 +69,7 @@ public static class Circuits
     public static IReadOnlyList<CircuitReport> Report(EnergyFlowConfig flow, IFlowValueSource? live, Func<string, double?> valueOf,
         FlowTopology? topology = null, string metric = FlowGraphBuilder.DefaultMetric, IEnumerable<(string Node, string Circuit)>? plugged = null)
     {
+        flow = BreakerLegs.Fold(flow, out _);
         var map = PanelMap.For(flow);
         var nodeIds = PanelNodes.NodeIds(flow);
         var extra = plugged?.ToList() ?? [];

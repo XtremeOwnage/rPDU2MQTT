@@ -57,12 +57,25 @@ Click a breaker, or an empty slot, to edit it.
 | Breaker | Node |
 | --- | --- |
 | Measured by one channel | That channel's node, renamed to the breaker's description if it has a generic name |
-| Measured by two channels (clamp per leg) | `breaker:<panel>:<number>`, the sum of both legs. Unknown if a leg is missing. |
+| Measured by two channels (clamp per leg) | `breaker:<panel>:<number>`. Power and energy are the sum of both legs, current and voltage the larger leg. Unknown if a leg is missing. |
 | `Node` set | That node |
 | Identified, not measured | `breaker:<panel>:<number>`, no data |
 | Unused | None |
 
 Breakers reach the Flow diagram, Home Assistant, EmonCMS and Prometheus with no extra wiring. A panel has one feeder.
+
+The two channels of a 240 V breaker are not nodes of their own. Each leg stays available:
+
+| Where | Shows |
+| --- | --- |
+| **Flow**, hover the breaker | Each leg's reading |
+| **History…** on the breaker, in Flow or Breaker Panels | Each leg under the chart. **split by leg** draws a line per leg |
+| **Nodes**, breaker's row | Channel ids. Click one to edit its bindings |
+| **Node Data** | Every reading of each channel |
+
+![Breaker history split by leg](../assets/screenshots/panel-history-legs.webp)
+
+Links, groups, balance rows and tags set on a channel apply to the breaker.
 
 ### Checks
 
@@ -81,12 +94,13 @@ Shown on the page and on Diagnostics (`panelFindings`):
 
 ![Import dialog](../assets/screenshots/panel-import.webp)
 
-One line per breaker: number, wire label, channel and description in any order. `????` = unknown, `Unused` = empty slot.
+One line per breaker: number, wire label, channel and description in any order. `????` = unknown, `Unused` = empty slot. A 240 V breaker takes one channel per leg, in slot order.
 
 ```
 B06,W11,N30,1,5: Lights, Garage, Kitchen
 B07: Bathroom????
-1,3: AC Heat Strips
+1,3,N31,1,1,N31,2,10: Dryer
+2,4: AC Heat Strips
 B26.1: W21: Servers
 ```
 

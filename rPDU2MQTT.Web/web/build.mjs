@@ -26,6 +26,7 @@ const MODULES = [
   'history-control.ts',
   'charts.ts',
   'managed-nodes.ts',
+  'breaker-legs.ts',
   'context-menu.ts',
   'history-sheet.ts',
   'energy-diagram.ts',

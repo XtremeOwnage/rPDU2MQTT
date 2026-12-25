@@ -134,7 +134,7 @@ const seriesBody = () => ({
   ],
 });
 // The chart's own coordinates: a gutter down the left for the scale, then the plot.
-const CHART_W = 560, PAD_L = 44, PAD_R = 3;
+const CHART_W = 560, PAD_L = 56, PAD_R = 3;
 const stepX = (CHART_W - PAD_L - PAD_R) / (SAMPLES - 1);
 const atX = (i) => PAD_L + i * stepX;
 
@@ -748,7 +748,17 @@ const legRows = () => query(sheet(), '.hs-part', true);
 if (legRows().length !== 2) fail(`a double-pole's chart shows ${legRows().length} of its 2 legs`);
 if (!/2,250 W/.test(sheet().textContent || '')) fail('the line over the legs is not their sum');
 if (legRows()[0].dataset.node !== 'n30_1_2') fail(`the legs are not ordered by what each drew: ${legRows().map(r => r.dataset.node).join(', ')}`);
-if (!/1,150 W/.test(legRows()[0].textContent || '')) fail(`a leg does not say what it is drawing: "${legRows()[0].textContent}"`);
+if (!/1\.15 kW/.test(legRows()[0].textContent || '')) fail(`a leg does not say what it is drawing: "${legRows()[0].textContent}"`);
+const splitBox = (query(sheet(), 'label', true).find(l => /split by leg/.test(l.textContent || ''))?.children || []).find(c => c.tagName === 'INPUT');
+if (!splitBox) fail('a two-channel breaker has no "split by leg" checkbox');
+const mainLines = () => query(query(sheet(), '.ps-chart'), '.spark-line', true).length;
+if (mainLines() !== 1) fail(`the unsplit chart draws ${mainLines()} lines`);
+splitBox.checked = true;
+splitBox.onchange();
+await wait(150);
+if (mainLines() !== 2) fail(`split by leg draws ${mainLines()} lines, not 2`);
+if (!['N30 1-1', 'N30 1-2'].every(n => (query(sheet(), '.ps-legend').textContent || '').includes(n))) fail('the split chart does not name both legs');
+if (legRows().length !== 2) fail('splitting dropped the leg strips');
 shut();
 
 // A pick the list no longer holds is kept rather than cleared by the next Apply — a mapping must not vanish
@@ -834,7 +844,7 @@ const exportAs = (label) => {
 if (exportAs('Directory text') !== 'main-panel-directory.txt') fail('the directory text is not saved under the panel\u2019s name');
 const exported = String(saves.at(-1).parts[0]);
 const lineFor = (num) => exported.split('\n').find(l => l.startsWith(num + ',') || l.startsWith(num + ':'));
-if (lineFor('1,3') !== '1,3,60A,N30,1,1: AC Heat Strips') fail(`a double-pole does not export as Import reads it: ${lineFor('1,3')}`);
+if (lineFor('1,3') !== '1,3,60A,N30,1,1,N30,1,2: AC Heat Strips') fail(`a double-pole does not export as Import reads it: ${lineFor('1,3')}`);
 // A breaker with no number of its own is written by its slot, and one nobody has identified keeps its mark.
 if (lineFor('5') !== '5: Fridge ????') fail(`an unidentified breaker exports without its mark: ${lineFor('5')}`);
 if (lineFor('B06') !== 'B06,W11,20A,N30,1,5: Kitchen lights rewritten') fail(`a breaker\u2019s wire, rating and channel do not export: ${lineFor('B06')}`);

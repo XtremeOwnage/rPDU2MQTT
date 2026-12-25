@@ -339,14 +339,18 @@ export function sparkline(opts: {
   fromZero?: boolean;
   /// Logarithmic value axis.
   log?: boolean;
+  /// Several lines on one scale, drawn instead of `values`.
+  lines?: Line[];
 }): any {
-  const { values, color, units } = opts;
+  const { units } = opts;
+  const lines: Line[] = opts.lines?.length ? opts.lines : [{ label: '', color: opts.color, values: opts.values }];
+  const { values } = lines[0];
   const w = opts.width ?? 132, h = opts.height ?? 40;
   const pad = 3;                                   // room for the 2px stroke and the hover dot's ring
   // With a grid, the scale needs room down the left and the times need room along the bottom.
-  const padL = opts.grid ? 44 : pad, padB = opts.grid ? 16 : pad;
+  const padL = opts.grid ? 56 : pad, padB = opts.grid ? 16 : pad;
 
-  const known = values.filter((v): v is number => v != null && Number.isFinite(v));
+  const known = lines.flatMap(l => l.values).filter((v): v is number => v != null && Number.isFinite(v));
   if (known.length < 2) {
     const empty = el('div', { class: 'spark spark-empty', text: known.length ? '—' : '' });
     empty.title = known.length ? 'Only one reading in this window' : 'No readings stored for this window';
@@ -389,59 +393,64 @@ export function sparkline(opts: {
     }
   }
 
-  // The area fades from the line down to nothing.
-  const fillId = 'sparkfill-' + (++sparkSeq);
-  const defs = svgTag('defs', {});
-  const grad = svgTag('linearGradient', { id: fillId, x1: '0', y1: '0', x2: '0', y2: '1' });
-  grad.appendChild(svgTag('stop', { offset: '0', 'stop-color': color, 'stop-opacity': '0.38' }));
-  grad.appendChild(svgTag('stop', { offset: '1', 'stop-color': color, 'stop-opacity': '0.02' }));
-  defs.appendChild(grad);
-  svg.appendChild(defs);
-
   // Baseline.
   svg.appendChild(svgTag('line', {
     x1: pad, y1: (h - pad).toFixed(1), x2: w - pad, y2: (h - pad).toFixed(1),
     stroke: 'var(--line)', 'stroke-width': 1, 'stroke-opacity': '0.7',
   }));
 
-  // Runs of consecutive readings.
-  const runs: { i: number; v: number }[][] = [];
-  let run: { i: number; v: number }[] = [];
-  values.forEach((v, i) => {
-    if (v == null || !Number.isFinite(v)) { if (run.length) runs.push(run); run = []; return; }
-    run.push({ i, v: v as number });
-  });
-  if (run.length) runs.push(run);
-
-  for (const r of runs) {
-    if (r.length === 1) {
-      // A lone reading between gaps is a dot
-      svg.appendChild(svgTag('circle', { cx: x(r[0].i), cy: y(r[0].v), r: 1.6, fill: color, class: 'spark-dot' }));
-      continue;
+  lines.forEach(l => drawLine(l));
+  function drawLine({ values, color }: Line) {
+    const fillId = 'sparkfill-' + (++sparkSeq);
+    if (lines.length === 1) {
+      const defs = svgTag('defs', {});
+      const grad = svgTag('linearGradient', { id: fillId, x1: '0', y1: '0', x2: '0', y2: '1' });
+      grad.appendChild(svgTag('stop', { offset: '0', 'stop-color': color, 'stop-opacity': '0.38' }));
+      grad.appendChild(svgTag('stop', { offset: '1', 'stop-color': color, 'stop-opacity': '0.02' }));
+      defs.appendChild(grad);
+      svg.appendChild(defs);
     }
-    const line = r.map(p => `${x(p.i).toFixed(1)},${y(p.v).toFixed(1)}`).join(' L');
-    svg.appendChild(svgTag('path', {
-      d: `M${line} L${x(r[r.length - 1].i).toFixed(1)},${h - pad} L${x(r[0].i).toFixed(1)},${h - pad} Z`,
-      fill: `url(#${fillId})`, stroke: 'none',
-    }));
-    svg.appendChild(svgTag('path', {
-      d: `M${line}`, fill: 'none', stroke: color, 'stroke-width': '2',
-      'stroke-linecap': 'round', 'stroke-linejoin': 'round', class: 'spark-line',
+
+    // Runs of consecutive readings.
+    const runs: { i: number; v: number }[][] = [];
+    let run: { i: number; v: number }[] = [];
+    values.forEach((v, i) => {
+      if (v == null || !Number.isFinite(v)) { if (run.length) runs.push(run); run = []; return; }
+      run.push({ i, v: v as number });
+    });
+    if (run.length) runs.push(run);
+
+    for (const r of runs) {
+      if (r.length === 1) {
+        // A lone reading between gaps is a dot
+        svg.appendChild(svgTag('circle', { cx: x(r[0].i), cy: y(r[0].v), r: 1.6, fill: color, class: 'spark-dot' }));
+        continue;
+      }
+      const line = r.map(p => `${x(p.i).toFixed(1)},${y(p.v).toFixed(1)}`).join(' L');
+      if (lines.length === 1)
+        svg.appendChild(svgTag('path', {
+          d: `M${line} L${x(r[r.length - 1].i).toFixed(1)},${h - pad} L${x(r[0].i).toFixed(1)},${h - pad} Z`,
+          fill: `url(#${fillId})`, stroke: 'none',
+        }));
+      svg.appendChild(svgTag('path', {
+        d: `M${line}`, fill: 'none', stroke: color, 'stroke-width': '2',
+        'stroke-linecap': 'round', 'stroke-linejoin': 'round', class: 'spark-line',
+      }));
+    }
+
+    // The latest reading, marked
+    if (!runs.length) return;
+    const latest = runs[runs.length - 1][runs[runs.length - 1].length - 1];
+    svg.appendChild(svgTag('circle', {
+      cx: x(latest.i), cy: y(latest.v), r: 2.4, fill: color, stroke: 'var(--panel2)', 'stroke-width': '1.5',
     }));
   }
 
-  // The latest reading, marked
-  const last = known[known.length - 1];
-  const lastAt = values.length - 1 - [...values].reverse().findIndex(v => v != null && Number.isFinite(v as number));
-  svg.appendChild(svgTag('circle', {
-    cx: x(lastAt), cy: y(last), r: 2.4, fill: color, stroke: 'var(--panel2)', 'stroke-width': '1.5',
-  }));
-
   // Where the pointer is, drawn on the chart
   const cross = svgTag('line', { class: 'spark-cross', x1: 0, x2: 0, y1: pad, y2: h - padB, visibility: 'hidden' });
-  const cursor = svgTag('circle', { class: 'spark-cursor', cx: 0, cy: 0, r: 3, fill: color, visibility: 'hidden' });
+  const cursors = lines.map(l => svgTag('circle', { class: 'spark-cursor', cx: 0, cy: 0, r: 3, fill: l.color, visibility: 'hidden' }));
   svg.appendChild(cross);
-  svg.appendChild(cursor);
+  cursors.forEach(c => svg.appendChild(c));
 
   // The hover layer.
   const hit = svgTag('rect', { x: 0, y: 0, width: w, height: h, fill: 'transparent', class: 'spark-hit' });
@@ -452,11 +461,12 @@ export function sparkline(opts: {
     const px = (ev.clientX - box.left) / scale;
     const frac = (px - padL) / Math.max(1, w - padL - pad);
     const i = Math.max(0, Math.min(values.length - 1, Math.round(frac * (values.length - 1))));
-    const v = values[i];
     const c = hoverCard();
     c.innerHTML = '';
     c.appendChild(el('div', { class: 'nc-title', text: opts.at ? opts.at(i) : `Point ${i + 1}` }));
-    c.appendChild(el('div', { text: v == null ? 'no reading' : formatMeasure(v, units) }));
+    lines.forEach(l => c.appendChild(el('div', {},
+      l.label ? el('span', { class: 'trend-swatch', style: { background: l.color } }) : '',
+      `${l.label ? l.label + ': ' : ''}${l.values[i] == null ? 'no reading' : formatMeasure(l.values[i]!, units)}`)));
     c.classList.add('show');
     c.style.left = `${ev.clientX + 12}px`;
     c.style.top = `${ev.clientY + 12}px`;
@@ -465,17 +475,18 @@ export function sparkline(opts: {
     cross.setAttribute('x1', String(at));
     cross.setAttribute('x2', String(at));
     cross.setAttribute('visibility', 'visible');
-    if (v == null) cursor.setAttribute('visibility', 'hidden');
-    else {
+    lines.forEach((l, n) => {
+      const v = l.values[i], cursor = cursors[n];
+      if (v == null) { cursor.setAttribute('visibility', 'hidden'); return; }
       cursor.setAttribute('cx', String(at));
       cursor.setAttribute('cy', String(y(v)));
       cursor.setAttribute('visibility', 'visible');
-    }
+    });
   });
   hit.addEventListener('mouseleave', () => {
     hideCard();
     cross.setAttribute('visibility', 'hidden');
-    cursor.setAttribute('visibility', 'hidden');
+    cursors.forEach(c => c.setAttribute('visibility', 'hidden'));
   });
 
   return svg;

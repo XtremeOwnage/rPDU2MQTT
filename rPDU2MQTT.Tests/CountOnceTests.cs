@@ -112,7 +112,7 @@ public class CountOnceTests
     }
 
     [Fact]
-    public void ADoublePoleBreakerCountsItsLegs()
+    public void ADoublePoleBreaker_IsCountedOnce_BeneathItsPanel()
     {
         var flow = new EnergyFlowConfig
         {
@@ -131,15 +131,12 @@ public class CountOnceTests
         };
         var breaker = PanelNodes.IdFor("main_panel", "1,3");
         var topology = FlowTopology.For(new PduData(), flow);
-        var ids = new[] { breaker, "leg_1", "leg_2" };
 
-        Assert.Equal(breaker, CountOnce.CountedBy(flow, "leg_1", ids, topology));
-        Assert.Equal(breaker, CountOnce.CountedBy(flow, "leg_2", ids, topology));
-        Assert.Equal([breaker], CountOnce.Summable(flow, ids, topology));
-        Assert.Equal(["main"], CountOnce.Summable(flow, [.. ids, "main"], topology));
+        Assert.DoesNotContain("leg_1", topology.Nodes);
+        Assert.Equal(["main"], CountOnce.Summable(flow, [breaker, "main"], topology));
 
         var g = FlowGraphBuilder.Build(new PduData(), flow, FlowGraphBuilder.DefaultMetric,
             new Fixed(new() { ["leg_1|realpower"] = 4630, ["leg_2|realpower"] = 4628 }));
-        Assert.NotNull(g.Nodes.First(n => n.Id == "leg_1").Within);
+        Assert.Equal(9258, Assert.Single(g.Nodes, n => n.Kind == "breaker").Value);
     }
 }

@@ -153,6 +153,8 @@ public class EnergyFlowConfig
     [Description("Template for each tier's MQTT topic. Placeholders: {parent} (MQTT parent topic), {id}, {label}, {kind}, {metric}, {units}. e.g. '{parent}/energyflow/{id}'.")]
     [TemplateVariables("parent", "id", "label", "kind", "metric", "units")]
     public string MqttTopicTemplate { get; set; } = "{parent}/energyflow/{id}";
+
+    internal EnergyFlowConfig Copy() => (EnergyFlowConfig)MemberwiseClone();
 }
 
 /// <summary>
@@ -223,6 +225,13 @@ public class EnergyFlowGroup
     [DefaultValue(false)]
     [Description("Expanding this group also expands every group nested in it.")]
     public bool ExpandChildren { get; set; }
+
+    internal EnergyFlowGroup WithMembers(List<string> members)
+    {
+        var copy = (EnergyFlowGroup)MemberwiseClone();
+        copy.Members = members;
+        return copy;
+    }
 }
 
 /// <summary>A directed energy-flow link: energy flows <see cref="From"/> → <see cref="To"/>.</summary>

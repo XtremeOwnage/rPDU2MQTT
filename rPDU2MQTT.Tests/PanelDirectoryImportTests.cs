@@ -150,7 +150,7 @@ public class PanelDirectoryImportTests
         var rows = PanelDirectoryImport.Parse("""
             # Main Panel: 12 slots, exported 2026-10-18
             # Breaker, wire, rating, channel: what it feeds. ???? marks one nobody has identified. Import reads this back.
-            1,3,60A,N30,1,1: AC Heat Strips
+            1,3,60A,N30,1,1,N30,1,2: AC Heat Strips
             5: Fridge ????
             B06,W11,20A,N30,1,5: Kitchen lights rewritten
             6.2: Freezer ????
@@ -161,6 +161,7 @@ public class PanelDirectoryImportTests
         Assert.Equal(5, rows.Count);
         Assert.Equal(("1,3", 1, 2, (int?)60, "n30_1_1", "AC Heat Strips", BreakerState.Identified),
             (rows[0].Number, rows[0].Slot, rows[0].Poles, rows[0].Amps, rows[0].Channel, rows[0].Description, rows[0].State));
+        Assert.Equal("n30_1_2", rows[0].Channel2);
         Assert.Equal((5, "Fridge", BreakerState.Unknown), (rows[1].Slot, rows[1].Description, rows[1].State));
         Assert.Equal(("W11", (int?)20, "n30_1_5", "Kitchen lights rewritten"), (rows[2].Wire, rows[2].Amps, rows[2].Channel, rows[2].Description));
         Assert.Equal((6, (int?)2, BreakerState.Unknown), (rows[3].Slot, rows[3].Half, rows[3].State));

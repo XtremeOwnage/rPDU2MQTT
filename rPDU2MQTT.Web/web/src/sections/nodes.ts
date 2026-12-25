@@ -10,13 +10,16 @@ import { migrateEnergyFlow, saveConfig } from './flow.js';
 import { tagInput } from '../tags.js';
 import { renameInBalance } from './balance.js';
 import { managedBy } from '../managed-nodes.js';
+import { breakerLegs, legBreakers } from '../breaker-legs.js';
 
 export function flowCandidates(lastGraph: any, customNodes: any[]) {
   const cand = new Map<string, any>();
+  const legs = breakerLegs(state.data?.EnergyFlow);
   (lastGraph?.nodes || [])
-    .filter((n: any) => !String(n.id || '').includes('#'))
+    .filter((n: any) => !String(n.id || '').includes('#') && !legs.has(String(n.id || '').toLowerCase()))
     .forEach((n: any) => cand.set(n.id, { id: n.id, label: n.label, kind: n.kind }));
-  customNodes.forEach((n: any) => cand.set(n.Id, { id: n.Id, label: n.Label || n.Id, kind: n.Kind || 'node', custom: true }));
+  new Set(legs.values()).forEach(b => { if (!cand.has(b.id)) cand.set(b.id, { id: b.id, label: b.label, kind: 'breaker' }); });
+  customNodes.filter((n: any) => !legs.has(String(n.Id || '').toLowerCase())).forEach((n: any) => cand.set(n.Id, { id: n.Id, label: n.Label || n.Id, kind: n.Kind || 'node', custom: true }));
   return cand;
 }
 
@@ -265,16 +268,24 @@ export function renderNodeManager(flow: any, customNodes: any[], links: any[], c
 
   // The node being edited always stays.
   const q = query.trim().toLowerCase();
-  const all = customNodes;
+  const legs = breakerLegs(flow);
+  const allNodes = customNodes;
+  const all = customNodes.filter((n: any) => !legs.has(String(n.Id || '').toLowerCase()) || n.Id === editing.id);
+  const breakers = legBreakers(flow).filter(b => b.derived).map(b => {
+    const feeding = allNodes.filter((n: any) => legs.get(String(n.Id || '').toLowerCase())?.breaker === b.breaker);
+    return { ...b, Tags: [...new Set<string>([...(b.breaker.Tags || []), ...feeding.flatMap((n: any) => n.Tags || [])])] };
+  });
+  const total = all.length + breakers.length;
   const hit = (n: any) => !q || [n.Id, n.Label, n.Description, n.Kind || 'node', kindMeta(n.Kind)[1], ...(n.Tags || [])]
     .some((v: any) => String(v || '').toLowerCase().includes(q));
   const managed = hideManaged ? all.filter((n: any) => managedBy(n) && n.Id !== editing.id).length : 0;
+  customNodes = all.filter((n: any) => n.Id === editing.id || (hit(n) && !(hideManaged && managedBy(n))));
+  const shownBreakers = breakers.filter(b => hit({ Id: b.id, Label: b.label, Kind: 'breaker', Tags: b.Tags }));
   if (q || managed) {
-    customNodes = all.filter((n: any) => n.Id === editing.id || (hit(n) && !(hideManaged && managedBy(n))));
-    box.appendChild(el('div', { class: 'desc nd-shown', text: `${customNodes.length} of ${all.length} nodes shown` + (managed ? ` · ${managed} managed hidden` : '') }));
+    box.appendChild(el('div', { class: 'desc nd-shown', text: `${customNodes.length + shownBreakers.length} of ${total} nodes shown` + (managed ? ` · ${managed} managed hidden` : '') }));
   }
 
-  if (!customNodes.length) {
+  if (!customNodes.length && !shownBreakers.length) {
     if (q) { box.appendChild(el('div', { class: 'desc', text: `Nothing matches “${query.trim()}”.` })); return box; }
     closeNodeModal();
     box.appendChild(el('div', { class: 'desc', text: 'No virtual nodes yet — add one above.' }));
@@ -333,7 +344,7 @@ export function renderNodeManager(flow: any, customNodes: any[], links: any[], c
     const rename = btn('Rename');
     rename.title = 'Change this node’s id, moving its wiring with it.';
     rename.onclick = () => {
-      const taken = new Set<string>([...cand.keys(), ...customNodes.map((x: any) => x.Id)]);
+      const taken = new Set<string>([...cand.keys(), ...allNodes.map((x: any) => x.Id)]);
       taken.delete(n.Id);
       openRenameDialog(n, taken, id => { if (editing.id === n.Id) editing.id = id; rerender(); });
     };
@@ -341,20 +352,20 @@ export function renderNodeManager(flow: any, customNodes: any[], links: any[], c
     const copy = btn('Copy');
     copy.title = 'Duplicate this node (kind, mode, value and bindings) under a new id — rename it, then wire it up.';
     copy.onclick = () => {
-      const taken = (id: string) => customNodes.some((x: any) => x.Id === id);
+      const taken = (id: string) => allNodes.some((x: any) => x.Id === id);
       let id = `${n.Id}-copy`;
       for (let i = 2; taken(id); i++) id = `${n.Id}-copy-${i}`;
       const clone = JSON.parse(JSON.stringify(n));
       clone.Id = id;
       clone.Label = `${n.Label || n.Id} (copy)`;
-      customNodes.splice(customNodes.indexOf(n) + 1, 0, clone);
+      allNodes.splice(allNodes.indexOf(n) + 1, 0, clone);
       editing.id = id;
       toast(`Copied to '${id}' — rename it and set its feeders.`, true);
       rerender();
     };
     const rm = btn('Delete', 'danger');
     rm.onclick = () => {
-      customNodes.splice(customNodes.indexOf(n), 1);
+      allNodes.splice(allNodes.indexOf(n), 1);
       for (let j = links.length - 1; j >= 0; j--) if (links[j].From === n.Id || links[j].To === n.Id) links.splice(j, 1);
       renameInBalance(flow, n.Id, null);
       if (editing.id === n.Id) editing.id = null;
@@ -370,6 +381,31 @@ export function renderNodeManager(flow: any, customNodes: any[], links: any[], c
     });
     // No need to show the id twice when the label is the id.
     if ((n.Label || n.Id) === n.Id) tr.children[0].classList.add('nd-same');
+    body.appendChild(tr);
+  });
+  shownBreakers.forEach(b => {
+    const fedBy = links.filter((l: any) => l.To === b.id).map((l: any) => l.From);
+    if (b.panel.Node && !fedBy.includes(b.panel.Node)) fedBy.unshift(b.panel.Node);
+    const open = btn('Edit breaker');
+    open.onclick = () => (document.querySelector('nav a[data-label="Breaker Panels"]') as any)?.click();
+    const tr = el('tr', { class: 'nd-breaker' },
+      el('td', {}, el('code', { text: b.id, style: { color: 'var(--muted)' } })),
+      el('td', { text: b.label }),
+      el('td', { text: kindMeta('breaker')[1] }),
+      el('td', { text: '—' }), el('td', { class: 'num', text: '—' }), el('td', { class: 'num', text: '—' }),
+      el('td', { text: b.Tags.join(', ') || '—' }),
+      el('td', { text: fedBy.map((f: string) => (cand.get(f) || {}).label || f).join(', ') || '—' }),
+      el('td', {}, ...b.channels.flatMap((ch, i) => {
+        const leg = allNodes.find((n: any) => String(n.Id || '').toLowerCase() === ch.toLowerCase());
+        const name = leg ? el('a', { href: '#', text: ch, title: `Edit ${leg.Label || ch}` }) : el('span', { text: ch });
+        if (leg) name.onclick = (e: any) => { e.preventDefault?.(); editing.id = leg.Id; rerender(); };
+        return i ? [', ', name] : [name];
+      })),
+      el('td', {}, open));
+    Array.from(tr.children).forEach((td: any, i: number) => {
+      if (cols[i]) td.dataset.label = cols[i];
+      if (td.textContent === '—') td.classList.add('nd-empty');
+    });
     body.appendChild(tr);
   });
   tbl.appendChild(body);
@@ -414,7 +450,7 @@ export function addNodesSection(nav: any, sections: any) {
     const customNodes = ensure(flow, 'Nodes', []);
     const links = ensure(flow, 'Links', []);
     if (editOnOpen) { editing.id = editOnOpen; editOnOpen = null; }
-    count.textContent = `${customNodes.length} node(s)`;
+    count.textContent = `${customNodes.length - breakerLegs(flow).size + legBreakers(flow).filter(b => b.derived).length} node(s)`;
     ed.innerHTML = '';
 
     const addBar = el('div', { class: 'ld-toolbar' });

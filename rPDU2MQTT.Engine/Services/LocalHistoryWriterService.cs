@@ -77,6 +77,11 @@ public sealed class LocalHistoryWriterService(Config cfg, IFlowValueSource live,
             }
         }
 
+        // A breaker's legs are not nodes, but its per-leg history is read back.
+        foreach (var leg in BreakerLegs.Of(cfg.EnergyFlow).Keys)
+            foreach (var metric in Metrics)
+                if (live.TryGetValue(leg, metric, out var value)) Add(leg, metric, value);
+
         if (readings.Count > 0) store.WriteSweep(now, readings);
 
         // Rolling up and trimming are the same sweep's work, done rarely: both are idempotent.

@@ -5,6 +5,85 @@ import { refreshDirty } from '../dirty.js';
 import { migrateEnergyFlow, saveConfig } from './flow.js';
 import { loadNodeTemplates, instantiateTemplate } from '../node-templates.js';
 import { openMqttExplorer } from './explorer.js';
+import { rewireLegs, setLegChannel } from '../breaker-legs.js';
+import { collides } from '../panel-layout.js';
+
+/// Two selected devices as the legs of one two-pole breaker.
+function combineBar(flow: any) {
+  const box = el('div', { class: 'ld-toolbar mi-combine' });
+  const target = el('select', { style: { width: 'auto' } }) as HTMLSelectElement;
+  const slot = el('select', { style: { width: 'auto' } }) as HTMLSelectElement;
+  const name = el('input', { type: 'text', placeholder: 'what it feeds' }) as HTMLInputElement;
+  const swap = btn('Swap legs');
+  const order = el('span', { class: 'desc', style: { margin: '0' } });
+  let devices: { id: string, label: string }[] = [];
+  let swapped = false, typed = false;
+
+  target.appendChild(el('option', { value: '', text: 'Separate nodes' }));
+  const options: { panel: any, breaker?: any }[] = [];
+  (flow.Panels || []).forEach((p: any) => {
+    (p.Breakers || []).filter((b: any) => Number(b.Poles) === 2 && b.Number && b.State !== 'unused').forEach((b: any) => options.push({ panel: p, breaker: b }));
+    options.push({ panel: p });
+  });
+  options.forEach((o, i) => target.appendChild(el('option', { value: String(i), text: o.breaker
+    ? `${o.panel.Name || o.panel.Id} ${o.breaker.Number}${o.breaker.Description ? ` — ${o.breaker.Description}` : ''}`
+    : `New breaker in ${o.panel.Name || o.panel.Id}` })));
+  const picked = () => (devices.length === 2 && target.value !== '' ? options[Number(target.value)] : null);
+
+  const draw = () => {
+    box.hidden = devices.length !== 2 || !options.length;
+    const o = picked();
+    slot.hidden = name.hidden = !o || !!o.breaker;
+    swap.hidden = order.hidden = !o;
+    if (!o) return;
+    if (!o.breaker) {
+      const was = slot.value;
+      slot.innerHTML = '';
+      const held = (o.panel.Breakers || []).map((b: any) => ({ slot: Number(b.Slot), poles: Number(b.Poles) || 1, half: b.Half ? Number(b.Half) : null }));
+      for (let s = 1; s + 2 <= (Number(o.panel.Slots) || 42); s++)
+        if (!held.some((h: any) => collides({ slot: s, poles: 2 }, h))) slot.appendChild(el('option', { value: String(s), text: `slots ${s},${s + 2}` }));
+      const free = Array.from(slot.children).map((x: any) => x.value);
+      slot.value = free.includes(was) ? was : free[0] || '';
+      if (!typed) name.value = /^(.*?)[\s_-]*(?:l|leg)?[\s_-]*[12]$/i.exec(devices[0].label)?.[1] || devices[0].label;
+    }
+    const [a, b] = swapped ? [devices[1], devices[0]] : devices;
+    order.textContent = `Leg 1: ${a.label} · Leg 2: ${b.label}`;
+  };
+  target.onchange = slot.onchange = () => draw();
+  name.oninput = () => { typed = true; };
+  swap.onclick = () => { swapped = !swapped; draw(); };
+  box.append(el('span', { class: 'desc', style: { margin: '0' }, text: 'Import as:' }), target, slot, name, order, swap);
+  draw();
+
+  return {
+    el: box,
+    show: (picks: { id: string, label: string }[]) => {
+      if (picks.map(d => d.id).join() !== devices.map(d => d.id).join()) { swapped = false; typed = false; }
+      devices = picks;
+      draw();
+    },
+    chosen: () => !!picked(),
+    refusal: () => {
+      const o = picked();
+      if (!o) return '';
+      if (!o.breaker && !slot.value) return 'No two free slots in that panel.';
+      return '';
+    },
+    apply: (channels: string[]) => {
+      const o = picked();
+      if (!o || channels.length !== 2) return '';
+      let b = o.breaker;
+      if (!b) {
+        const s = Number(slot.value);
+        b = { Slot: s, Number: `${s},${s + 2}`, Poles: 2, Description: name.value.trim(), State: 'identified' };
+        ensure(o.panel, 'Breakers', []).push(b);
+      }
+      (swapped ? [channels[1], channels[0]] : channels).forEach((ch, i) =>
+        setLegChannel(ensure(flow, 'Clamps', []), o.panel.Id, b.Number, i + 1, ch, b.Wire || ''));
+      return b.Description || b.Number;
+    },
+  };
+}
 
 // The "Import device template" panel: pick a template, set an id prefix + Modbus host/unit.
 function renderDiscoverPanel(flow: any, rerender: () => void): HTMLElement {
@@ -46,9 +125,10 @@ function renderDiscoverPanel(flow: any, rerender: () => void): HTMLElement {
   bar.append(srcSel, scan, browse,
     el('span', { class: 'desc', style: { margin: '0' }, text: 'Wire as:' }), dirSel, feedSel,
     el('span', { class: 'desc', style: { margin: '0' }, text: 'Tag as:' }), tagIn, addBtn, copyBtn);
+  const combine = combineBar(flow);
   const note = el('div', { class: 'desc' });
   const list = el('div');
-  panel.append(bar, note, list);
+  panel.append(bar, combine.el, note, list);
 
   // Tagged on import so the per-destination filters can exclude them.
   tagIn.title = 'Applied to every node added here. Use it in a destination’s tag filter to avoid '
@@ -63,6 +143,13 @@ function renderDiscoverPanel(flow: any, rerender: () => void): HTMLElement {
   /// The node a reading belongs to: its device, not its individual measure.
   const nodeIdFor = (r: any) =>
     String(r.device || r.id || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || r.id;
+
+  const devicesOf = (readings: any[]) => {
+    const byId = new Map<string, string>();
+    readings.forEach(r => { if (!byId.has(nodeIdFor(r))) byId.set(nodeIdFor(r), r.device || nodeIdFor(r)); });
+    return [...byId].map(([id, label]) => ({ id, label }));
+  };
+  let found: any[] = [];
 
   // Rows and their unit selectors, so the bulk controls can drive them without a re-render.
   let boxes: { reading: any, box: HTMLInputElement }[] = [];
@@ -159,6 +246,7 @@ function renderDiscoverPanel(flow: any, rerender: () => void): HTMLElement {
 
   /// Keep both Add buttons showing how many rows are ticked.
   const syncCount = () => {
+    combine.show(devicesOf(found.filter(r => picked.has(r.id))));
     const n = picked.size;
     const label = n ? `Add ${n} selected` : 'Add selected';
     [addBtn, ...Array.from(list.querySelectorAll('button'))].forEach((b: any) => {
@@ -235,7 +323,6 @@ function renderDiscoverPanel(flow: any, rerender: () => void): HTMLElement {
     refreshDirty();
   };
 
-  let found: any[] = [];
   // Tags the chosen profile puts on everything imported through it, beside the one typed above.
   let profileTags: string[] = [];
   scan.onclick = async () => {
@@ -255,6 +342,8 @@ function renderDiscoverPanel(flow: any, rerender: () => void): HTMLElement {
   addBtn.onclick = () => {
     const take = found.filter(r => picked.has(r.id) && !r.unsupported && !boundTopics.has(r.topic));
     if (!take.length) { toast('Nothing selected.', false); return; }
+    const refused = combine.refusal();
+    if (refused) { toast(refused, false); return; }
     const tag = tagIn.value.trim();
     const nodes = ensure(flow, 'Nodes', []);
 
@@ -266,6 +355,8 @@ function renderDiscoverPanel(flow: any, rerender: () => void): HTMLElement {
       byDevice.get(key)!.push(r);
     });
 
+    const channels: string[] = [];
+    const measured = new Set<string>((flow.Clamps || []).map((c: any) => String(c.Channel || '').toLowerCase()));
     let added = 0, extended = 0;
     byDevice.forEach((readings, deviceId) => {
       let id = deviceId;
@@ -293,6 +384,7 @@ function renderDiscoverPanel(flow: any, rerender: () => void): HTMLElement {
       if (existing) {
         ensure(existing, 'Sources', []).push(...sources);
         extended++;
+        channels.push(id);
         return;
       }
 
@@ -306,7 +398,10 @@ function renderDiscoverPanel(flow: any, rerender: () => void): HTMLElement {
       const tags = [...new Set([...(tag ? [tag] : []), ...profileTags])];
       if (tags.length) node.Tags = tags;
       nodes.push(node);
+      channels.push(id);
       added++;
+      // A breaker's channel is fed through its breaker.
+      if (combine.chosen() || measured.has(id.toLowerCase())) return;
       // One link per node, in the direction chosen.
       if (feedSel.value) {
         ensure(flow, 'Links', []).push(dirSel.value === 'source'
@@ -315,8 +410,10 @@ function renderDiscoverPanel(flow: any, rerender: () => void): HTMLElement {
       }
     });
 
+    const onto = combine.apply(channels);
+    rewireLegs(flow);
     const parts = [added ? `${added} node(s)` : '', extended ? `${extended} extended` : ''].filter(Boolean);
-    toast(`Added ${parts.join(', ')} from ${take.length} reading(s). Press Save to write them to the config.`, true);
+    toast(`Added ${parts.join(', ')} from ${take.length} reading(s)${onto ? `, combined as ${onto}` : ''}. Press Save to write them to the config.`, true);
     picked.clear();
     rerender();
   };
