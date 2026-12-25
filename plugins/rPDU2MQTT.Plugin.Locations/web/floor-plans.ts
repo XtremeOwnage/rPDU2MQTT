@@ -104,6 +104,7 @@ export default function mount(sec: any, host: any) {
   sec.appendChild(banner);
   let storage: any = null;
   const readStorage = async () => {
+    if (host.fixed) return;
     try { const r: any = await api('/api/plans/storage'); storage = r.body?.ok ? r.body : null; } catch { storage = null; }
     drawBanner();
   };
@@ -130,7 +131,7 @@ export default function mount(sec: any, host: any) {
   const placeNode = (node: any, place: string) => { ensure(ensure(node, 'Ext', {}), 'locations', {}).Location = place; };
   const onScreen = () => JSON.stringify({ EnergyFlow: flowIn(), Plugins: { locations: locIn() } });
   const call = async (action: string, query = '', body?: string) => {
-    const r: any = await api(`/api/integrations/locations/${action}${query}`, { method: 'POST', body: body ?? onScreen() });
+    const r: any = await api(`/api/integrations/locations/${action}${query}`, host.fixed ? undefined : { method: 'POST', body: body ?? onScreen() });
     const b = r?.body || {};
     return { body: b.ok && b.result ? b.result : b };
   };
@@ -153,8 +154,8 @@ export default function mount(sec: any, host: any) {
   };
 
   // --- Page state ----------------------------------------------------------------------------------
-  const remembered = (key: string, fallback: string) => { try { return localStorage.getItem('rpdu-fp-' + key) || fallback; } catch { return fallback; } };
-  const remember = (key: string, v: string) => { try { localStorage.setItem('rpdu-fp-' + key, v); } catch { /* this session only */ } };
+  const remembered = (key: string, fallback: string) => { if (host.fixed) return host.fixed[key] ?? fallback; try { return localStorage.getItem('rpdu-fp-' + key) || fallback; } catch { return fallback; } };
+  const remember = (key: string, v: string) => { if (host.fixed) return; try { localStorage.setItem('rpdu-fp-' + key, v); } catch { /* this session only */ } };
   let floorId = remembered('floor', '');
   let mode: 'view' | 'edit' = 'view';
   let tool: Tool = 'select';

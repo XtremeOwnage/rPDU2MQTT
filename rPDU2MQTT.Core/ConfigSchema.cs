@@ -31,6 +31,10 @@ public sealed class SchemaNode
     /// <summary>Why the GUI shows this setting read-only; null when editable.</summary>
     public string? NotEditableReason { get; set; }
 
+    /// <summary>See <c>HiddenInGuiAttribute</c>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Hidden { get; set; }
+
     /// <summary>Shown on the Features page; see <c>FeatureToggleAttribute</c>.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool IsFeatureToggle { get; set; }
@@ -244,6 +248,8 @@ public static class ConfigSchema
 
         if (prop.GetCustomAttribute<NotEditableInGuiAttribute>() is { } locked)
             node.NotEditableReason = locked.Reason;
+
+        node.Hidden = prop.GetCustomAttribute<HiddenInGuiAttribute>() is not null;
 
         if (prop.GetCustomAttribute<FeatureToggleAttribute>() is not null)
             node.IsFeatureToggle = true;

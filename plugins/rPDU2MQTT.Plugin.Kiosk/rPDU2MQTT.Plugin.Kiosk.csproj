@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>rPDU2MQTT.Plugin.Kiosk</AssemblyName>
+    <RootNamespace>rPDU2MQTT.Plugin.Kiosk</RootNamespace>
+    <AssemblyTitle>Kiosk</AssemblyTitle>
+    <Description>Full-screen, read-only views for wall displays.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Ship only the plugin DLL; the host provides Core. -->
+    <ProjectReference Include="..\..\rPDU2MQTT.Core\rPDU2MQTT.Core.csproj" Private="false" ExcludeAssets="runtime" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="rPDU2MQTT.Tests" />
+  </ItemGroup>
+
+  <!-- GUI pages: web/*.ts + .css built into wwwroot. -->
+  <ItemGroup>
+    <EmbeddedResource Include="wwwroot\*.js;wwwroot\*.css" />
+    <PageSource Include="web\*" />
+  </ItemGroup>
+
+  <Target Name="BuildGuiPages" BeforeTargets="BeforeBuild" Inputs="@(PageSource)" Outputs="wwwroot\kiosk.js;wwwroot\kiosk-views.js">
+    <Exec Command="node --version" ContinueOnError="true" StandardOutputImportance="low" StandardErrorImportance="low">
+      <Output TaskParameter="ExitCode" PropertyName="_NodeExitCode" />
+    </Exec>
+    <Exec Condition="'$(_NodeExitCode)' == '0'" Command="node web/build.mjs" WorkingDirectory="$(MSBuildProjectDirectory)" />
+  </Target>
+
+</Project>

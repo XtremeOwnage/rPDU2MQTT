@@ -29,6 +29,7 @@ Filters above the list:
 - With **Vertiv rPDU** off, its pages (**Vertiv rPDU**, **Overrides**, **PDU Data**, **PDU Control**, **Paths**) are hidden.
 - With **EmonCMS** off, its page is hidden, nodes cannot read EmonCMS feeds, and `emoncms` is no longer a history backend. Its settings are kept.
 - **Locations** off: no Floor Plans, place pickers, place totals or area sync. Settings kept. `floorplan` reads as `locations`.
+- **Kiosk** off: `/kiosk` answers 404. Settings kept.
 
 ## In YAML
 
@@ -37,7 +38,7 @@ DisabledPlugins:
   - vertiv
 ```
 
-Each entry is a plugin folder name (`vertiv`, `tigo`, `emoncms`, `iotawatt`, `locations`) or, for a loose DLL in `/app/plugins`, its file name without `.dll`. Case-insensitive.
+Each entry is a plugin folder name (`vertiv`, `tigo`, `emoncms`, `iotawatt`, `locations`, `kiosk`) or, for a loose DLL in `/app/plugins`, its file name without `.dll`. Case-insensitive.
 
 Off-by-default plugins load only when listed under `EnabledPlugins`:
 

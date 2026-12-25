@@ -3430,6 +3430,14 @@ function applyUnmeasuredPref(nodes       , links       )                        
   };
 }
 
+/// What a full-screen view draws, in place of this browser's own switches.
+
+function fixFlowView(v          ) {
+  hideEmpty = v.hideEmpty; hideNoData = v.hideNoData; hideSmallPercent = v.hideSmall; showUnmeasured = v.unmeasured;
+  ribbonStyle = RIBBON_STYLES.some(([id]) => id === v.routing) ? v.routing                : 'curved';
+  v.expand.forEach(id => { seenGroups.add(id); collapsedGroups.delete(id); });
+}
+
 /// "Hide empty" preference.
 let hideEmpty = (() => { try { return localStorage.getItem('rpdu-flow-hide-empty') !== '0'; } catch { return true; } })();
 
@@ -7388,8 +7396,13 @@ async function saveConfig(onSaved            ) {
 }
 
 const CONTRADICTION_SHARE = 0.25;
+/// Height of the Sources and Destinations titles in a full-screen view.
+const FIXED_TITLE = 26;
 
-function addFlowSection(nav     , sections     ) {
+/// A diagram with its settings given and no controls.
+
+function addFlowSection(nav     , sections     , fixed            ) {
+  if (fixed) fixFlowView(fixed);
   const link = navLink(nav, "Flow", "⇄");
   const sec = document.createElement('div'); sec.className = 'section'; sections.appendChild(sec);
   const head = el('div', { class: 'flow-head' });
@@ -7398,7 +7411,7 @@ function addFlowSection(nav     , sections     ) {
 
   const bar = document.createElement('div'); bar.className = 'ld-toolbar';
   const refresh = btn('Refresh');
-  const instSel = instanceSelector(() => load());
+  const instSel = fixed ? { wrap: el('span'), get: () => '' } : instanceSelector(() => load());
   // Which measurement the flow is drawn by — link widths follow it.
   const metricSel = el('select', { title: 'Draw the flow by this measurement.' })                     ;
   [['realpower', 'Power (W)'], ['energy_d', 'Energy (kWh)'],
@@ -7413,12 +7426,13 @@ function addFlowSection(nav     , sections     ) {
     metricSel.value = was;
   };
   syncCostOptions();
+  if (fixed) metricSel.value = energyPrice() ? fixed.metric : COST_OF[fixed.metric] || fixed.metric;
   /// What the bridge is asked for: cost is read as the energy it prices.
   const measured = () => COST_OF[metricSel.value] || metricSel.value;
   const priced = (g     ) => { const price = energyPrice(); return COST_OF[metricSel.value] && price && g?.ok ? priceGraph(g, price) : g; };
   const count = document.createElement('span'); count.className = 'ld-count';
   const animKey = 'rpdu2mqtt.flow.animate';
-  const animateFlow = () => localStorage.getItem(animKey) === '1';
+  const animateFlow = () => fixed ? fixed.animate : localStorage.getItem(animKey) === '1';
 
   const dayNote = el('span', { class: 'ld-count' })               ;
   dayNote.style.cssText = 'margin-left:8px';
@@ -7451,6 +7465,7 @@ function addFlowSection(nav     , sections     ) {
   const MODES = [['sankey', 'Sankey'], ['sunburst', 'Sunburst'], ['treemap', 'Treemap'], ['map', 'Map']];
   MODES.forEach(([v, t]) => modeSel.appendChild(el('option', { value: v, text: t })));
   try { const m = localStorage.getItem('rpdu-flow-mode'); modeSel.value = MODES.some(([v]) => v === m) ? m  : 'sankey'; } catch { modeSel.value = 'sankey'; }
+  if (fixed) modeSel.value = fixed.mode;
   modeSel.onchange = () => { try { localStorage.setItem('rpdu-flow-mode', modeSel.value); } catch { /* this session only */ } refit = true; redrawBoth(); };
   const viewBtn = btn('View ▾');
   viewBtn.title = 'Hide empty/small/no-data nodes, unmeasured load, animation, routing, groups and tags.';
@@ -7498,7 +7513,7 @@ function addFlowSection(nav     , sections     ) {
     const at = Math.min(points[points.length - 1], Math.max(points[0], asked.at));
     strip.set({ from: at, to: at });
   };
-  followRange(sec, r => {
+  if (!fixed) followRange(sec, r => {
     const span = rangeSpan(r);
     // Switch metric only when leaving live.
     const leftLive = !hist.day();
@@ -7611,7 +7626,7 @@ function addFlowSection(nav     , sections     ) {
   let heldGraph      = null;
   let zoom      = null;
   let treeZooms        = [];
-  let drillTo                = null;
+  let drillTo                = fixed?.node || null;
   let refit = false;
   const menu = makeMenu(() => stage, 'ctx-menu', () => {
     const held = heldGraph;
@@ -7679,7 +7694,8 @@ function addFlowSection(nav     , sections     ) {
     draw(held);
   }, 0));
 
-  const draw = (graph     ) => {
+  /// `grow` is how much larger than the pane a full-screen Sankey is laid out, to be scaled down to it.
+  const draw = (graph     , grow = 1) => {
     const held = (wrap       ).offsetHeight || 0;
     if (held) wrap.style.minHeight = held + 'px';
     const keptView = zoom?.view?.();
@@ -7688,7 +7704,7 @@ function addFlowSection(nav     , sections     ) {
     treeZooms = [];
     const paneW = Math.round(Number((sec       ).clientWidth) || Number((wrap       ).clientWidth) || 0);
     const paneTop = Number((wrap       ).getBoundingClientRect?.()?.top) || 0;
-    const paneH = Math.round((Number((globalThis       ).innerHeight) || 0) - Math.max(0, paneTop) - 80);
+    const paneH = fixed ? Number((sec       ).clientHeight) || 0 : Math.round((Number((globalThis       ).innerHeight) || 0) - Math.max(0, paneTop) - 80);
     const mapped = modeSel.value === 'map';
     if (!mapped) flowMap.drop();
     if (!mapped || !flowMap.holds(wrap)) wrap.innerHTML = '';
@@ -7696,7 +7712,7 @@ function addFlowSection(nav     , sections     ) {
     const whole = graph;
     breakerLegsNow = whole.legs || [];
     drawnUnits = whole.units || '';
-    if (drillTo && !(graph.nodes || []).some((n     ) => n.id === drillTo)) drillTo = null;
+    if (!fixed && drillTo && !(graph.nodes || []).some((n     ) => n.id === drillTo)) drillTo = null;
     graph = drilled(graph, drillTo);
     const visible = hideHiddenNodes((graph.nodes || []).slice(), (graph.links || []).slice());
     const collapsed = collapseGraph(visible.nodes, visible.links);
@@ -7751,10 +7767,11 @@ function addFlowSection(nav     , sections     ) {
           const svg = drawSunburst(nodes, links, { ...viewOpts, dir });
           const base = Math.min(half - 4, 760);
           pane.appendChild(svg);
-          zooms.push(attachZoom(pane, svg, base, base, true));
+          if (!fixed) zooms.push(attachZoom(pane, svg, base, base, true));
         } else {
-          const map = drawTreemap(nodes, links, { ...viewOpts, dir, width: half, height: side ? Math.round(Math.min(half * 1.1, 700)) : undefined });
+          const map = drawTreemap(nodes, links, { ...viewOpts, dir, width: half, height: fixed ? Math.max(200, paneH / (pair && !side ? 2 : 1) - (pair ? FIXED_TITLE : 0)) : side ? Math.round(Math.min(half * 1.1, 700)) : undefined });
           pane.appendChild(map);
+          if (fixed) return pane;
           const base = half - 4;
           zooms.push(attachZoom(pane, map, base, base, true, (z) => { map.style.width = `${Math.round(base * z)}px`; }));
         }
@@ -7768,6 +7785,16 @@ function addFlowSection(nav     , sections     ) {
       stage = el('div', { class: 'flow-stage ' + (sunburst ? 'sunburst-stage' : 'treemap-stage') }, view, menu.el);
       wrap.appendChild(stage);
       treeZooms = zooms;
+      if (fixed) {
+        // Both sunbursts at one scale, with no room kept for rings they do not have.
+        const suns = sunburst ? [...stage.querySelectorAll('.sunburst-svg')] : [];
+        const boxes = suns.map((s     ) => s.getBBox?.()).filter((b     ) => b?.width);
+        const w = Math.max(...boxes.map((b     ) => b.width)), h = Math.max(...boxes.map((b     ) => b.height));
+        boxes.forEach((b     , i        ) => suns[i].setAttribute('viewBox', `${b.x + b.width / 2 - w / 2} ${b.y + b.height / 2 - h / 2} ${w} ${h}`));
+        refit = false;
+        wrap.style.minHeight = '';
+        return;
+      }
       if (!refit) zooms.forEach((z, i) => { if (keptTreeViews[i]) z.setView(keptTreeViews[i]); });
       const zoomAll = (act                  ) => () => zooms.forEach(act);
       const zb = (label        , title        , act            ) => { const b = btn(label); b.title = title; b.onclick = act; return b; };
@@ -7916,7 +7943,7 @@ function addFlowSection(nav     , sections     ) {
     nodes.forEach((n     ) => { const c = colMemo[n.id]; (cols[c] = cols[c] || []).push(n); });
 
     const gap = 6;
-    const W = Math.max(960, Math.min(paneW ? paneW - 8 : 960, 2400));
+    const W = fixed ? Math.max(480, paneW) * grow : Math.max(960, Math.min(paneW ? paneW - 8 : 960, 2400));
     const shownIds = new Set        (nodes.map((n     ) => n.id));
     const outlined = (d     ) => !collapsedGroups.has(d.Id) && !foldedInto(d) && expandMode(d) === 'replace' && !shownIds.has(d.Id) && drawnMembers(d, shownIds).length > 0;
     const levels = (x     , seen             )         => Math.max(0, ...flowGroups()
@@ -7924,7 +7951,7 @@ function addFlowSection(nav     , sections     ) {
       .map((d     ) => 1 + levels(d, new Set([...seen, d.Id]))));
     const outlines = flowGroups().filter(outlined);
     const outlineTop = outlines.length ? 14 + 13 * Math.max(...outlines.map((g     ) => levels(g, new Set([g.Id])))) : 0;
-    const padTop = 22 + outlineTop, nodeW = 12, usableH = Math.max(520, Math.min(paneH || 0, 2400));
+    const padTop = 22 + outlineTop, nodeW = 12, usableH = fixed ? Math.max(240, paneH * grow - 2 * padTop) : Math.max(520, Math.min(paneH || 0, 2400));
     const leftPad = 16, rightGutter = 232;
     const throughput = (id        ) => {
       let inSum = 0, outSum = 0;
@@ -8070,6 +8097,7 @@ function addFlowSection(nav     , sections     ) {
     bottom = Math.max(bottom, ...cols.filter(Boolean).flatMap((cn       ) => cn.map((n     ) => pos[n.id].y + rowOf(n.id))));
 
     const totalH = Math.ceil(Math.max(padTop + usableH, bottom)) + padTop;
+    if (fixed && grow === 1 && paneH > 240 && totalH > paneH * 1.02) { draw(whole, totalH / paneH); return; }
     const svg = svgEl('svg', { viewBox: `0 0 ${W} ${totalH}`, width: W, height: totalH, class: 'sankey-svg', style: 'display:block' });
     const colors = ['#49f', '#4f9', '#fa4', '#f49', '#9f4', '#4ff', '#f94', '#a9f'];
     const kindOf                         = {};
@@ -8389,6 +8417,15 @@ function addFlowSection(nav     , sections     ) {
       controls.appendChild(tagRow);
       viewSection('Tags', controls);
       if (activeTag) focusTag(svg, taggedById, activeTag);
+    }
+
+    if (fixed) {
+      svg.setAttribute('width', '100%');
+      svg.setAttribute('height', '100%');
+      stage = el('div', { class: 'flow-stage' }, svg);
+      wrap.appendChild(stage);
+      wrap.style.minHeight = '';
+      return;
     }
 
     if (withheldSources.length) wrap.appendChild(withheldBanner(withheldSources));
@@ -8768,7 +8805,7 @@ function addFlowSection(nav     , sections     ) {
     if (measured() && measured() !== 'realpower') path += (path.includes('?') ? '&' : '?') + 'metric=' + measured();
     const past = historyQuery(hist);
     if (past) path += (path.includes('?') ? '&' : '?') + past.slice(1);
-    const [r, w] = await Promise.all([api(path), api('/api/flow/withheld')]);
+    const [r, w] = await Promise.all([api(path), fixed ? { body: null }        : api('/api/flow/withheld')]);
     withheldSources = (w.body && w.body.ok && w.body.sources) || [];
     if (!r.body.ok) { flowMap.drop(); wrap.innerHTML = '<div class="desc" style="color:var(--bad)">' + (r.body.message || 'Could not load flow data.') + '</div>'; count.textContent = ''; lastGraph = null; redrawSubPages(); return; }
     hist.setNote(historyNote(r.body));
@@ -8819,6 +8856,7 @@ function addFlowSection(nav     , sections     ) {
   metricSel.addEventListener('change', () => syncLive());
 
   link.onclick = () => { activate(link, sec); syncCostOptions(); syncLive(); load(); showDayNote(); };
+  return { sec, show: () => { sec.classList.add('active'); syncLive(); return load(); }, redraw: redrawBoth };
 }
 
 // ── sections/node-editor.ts ─────────────────────────────────────
@@ -16165,10 +16203,20 @@ async function loadPluginPages() {
   } catch { pluginPages = []; }
 }
 
+/// A page's mount function, its styles already in the document.
+async function fetchPluginPage(integration        , id        )                                            {
+  const base = `/api/integrations/${encodeURIComponent(integration)}/pages/${encodeURIComponent(id)}`;
+  const [js, css] = await Promise.all([fetch(base + '.js', { cache: 'no-cache' }).then(r => r.ok ? r.text() : Promise.reject(new Error('HTTP ' + r.status))),
+    fetch(base + '.css', { cache: 'no-cache' }).then(r => r.ok ? r.text() : '')]);
+  if (css) (document.head ?? document.body).appendChild(el('style', { text: css }));
+  return new Function(js)();
+}
+
 const pluginPageHost = () => ({ api, btn, el, ensure, toast, state, refreshDirty, saveConfig, openHistorySheet, busyInSection, timelineStrip, stepToFit,
   openSheet, closeSheet, svgEl, formatMeasure, sparkline, analyse, circuitSession, searchSelect, makeMenu, saveFile, tagInput, busyButton,
   pdf: { document: pdfDocument, page: pdfPage, textWidth: pdfTextWidth, wrap: pdfWrap },
   followRange, rangeMoment, goLive: () => setRange(LIVE),
+  pages: () => pluginPages,
   temp: { unit: tempUnit, to: toTemp, from: fromTemp, fmt: fmtTemp } });
 
 function pluginPageTool(p            ) {
@@ -16177,15 +16225,11 @@ function pluginPageTool(p            ) {
     if (p.configSection) link.dataset.section = p.configSection;
     const sec = el('div', { class: 'section' });
     sections.appendChild(sec);
-    const base = `/api/integrations/${encodeURIComponent(p.integration)}/pages/${encodeURIComponent(p.id)}`;
     let page      = null;
     const mount = async () => {
       if (page) return;
       try {
-        const [js, css] = await Promise.all([fetch(base + '.js', { cache: 'no-cache' }).then(r => r.ok ? r.text() : Promise.reject(new Error('HTTP ' + r.status))),
-          fetch(base + '.css', { cache: 'no-cache' }).then(r => r.ok ? r.text() : '')]);
-        if (css) (document.head ?? document.body).appendChild(el('style', { text: css }));
-        page = new Function(js)()(sec, pluginPageHost()) || {};
+        page = (await fetchPluginPage(p.integration, p.id))(sec, pluginPageHost()) || {};
       } catch (e     ) {
         sec.textContent = '';
         sec.append(el('h2', { text: p.title }), el('div', { class: 'desc', text: `${p.title} could not be loaded: ${e?.message || e}` }));
@@ -16202,6 +16246,44 @@ function pluginPageTool(p            ) {
     };
     return { link, sec };
   };
+}
+
+// ── full-page.ts ────────────────────────────────────────────────
+// A plugin's page on its own, in place of the shell.
+
+/// "{integration}/{page}" when the server opened this address as a plugin's page.
+const fullPageId = ()         => (document.querySelector?.('meta[name="full-page"]')       )?.content || '';
+
+/// Flow with its settings fixed, filling `into`.
+function flowView(into     , fixed           ) {
+  const page = addFlowSection(el('nav'), el('div'), fixed);
+  page.sec.classList.add('flow-fixed');
+  into.appendChild(page.sec);
+  return page;
+}
+
+/// Another plugin's page filling `into`, with `fixed` in place of what this browser remembers.
+async function pluginView(into     , integration        , id        , fixed                        ) {
+  const mount = await fetchPluginPage(integration, id);
+  const sec = el('div', { class: 'section active' });
+  into.appendChild(sec);
+  const page = mount(sec, { ...pluginPageHost(), fixed, followRange: undefined, timelineStrip: undefined });
+  page?.show?.();
+  return page;
+}
+
+async function startFullPage(address        ) {
+  const [integration, id] = address.split('/');
+  state.viewer = true;
+  state.data = {};
+  document.documentElement.classList.add('viewer');
+  document.body.innerHTML = '';
+  const root = el('div', { class: 'full-page-root' });
+  document.body.appendChild(root);
+  try {
+    (await fetchPluginPage(integration, id))(root, { ...pluginPageHost(), subscribeLive, realtimeLive, onRealtimeState, SOURCE_COLOR, formatNum,
+      energy: { homeEnergy, selfSufficiencyPct, netSelfProducedPct, shareBand, sumKnown }, flowView, pluginView });
+  } catch (e     ) { root.textContent = `This page could not be loaded: ${e?.message || e}`; }
 }
 
 // ── config-form.ts ──────────────────────────────────────────────
@@ -16299,8 +16381,9 @@ function switchWrap(input     ) {
 // `path` locates `target` in the config document.
 function renderObjectBody(properties       , target     , container     , path           = []) {
   const isComplex = (c     ) => c.type === 'object' || c.type === 'list' || c.type === 'dictionary';
-  const scalars = (properties || []).filter(c => !isComplex(c));
-  const complex = (properties || []).filter(isComplex);
+  properties = (properties || []).filter(c => !c.hidden);
+  const scalars = properties.filter(c => !isComplex(c));
+  const complex = properties.filter(isComplex);
   const fields = new Map             ();
 
   // Schema-grouped settings render together in a box, in first-appearance order.
@@ -17497,570 +17580,6 @@ async function showEmonCmsPlan() {
   openSheet({ title: 'EmonCMS feed plan', body, wide: true });
 }
 
-// ── kiosk.ts ────────────────────────────────────────────────────
-// Full-screen, read-only wall display at /kiosk.
-
-const isKiosk = () => /^\/kiosk\/?$/i.test(location.pathname || '');
-
-/// The theme a kiosk URL asks for, or null to follow the system.
-function kioskTheme(search        )                {
-  const t = new URLSearchParams(search || '').get('theme');
-  return t === 'dark' || t === 'light' ? t : null;
-}
-
-const KK_ICON                         = {
-  home: 'M3 11.5 12 4l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
-  solar: 'M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1',
-  grid: 'M9.5 21 11 3h2l1.5 18M6 8h12M5 13h14M10.5 9.5l3 7M13.5 9.5l-3 7',
-  battery: 'M8 5h8a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM10 2.5h4M12.8 9l-2.3 4h3l-2.3 4',
-};
-
-/// A round axis bound at or above `v`.
-function kkNice(v        )         {
-  if (!(v > 0)) return 0;
-  const p = Math.pow(10, Math.floor(Math.log10(v)));
-  for (const m of [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) if (m * p >= v - 1e-9) return m * p;
-  return 10 * p;
-}
-
-const kkW = (w               ) => w == null ? '—'
-  : Math.abs(w) >= 1000 ? `${formatNum(Math.round(Math.abs(w) / 100) / 10)} kW` : `${formatNum(Math.round(Math.abs(w)))} W`;
-const kkKwh = (v               ) => v == null ? '—' : formatMeasure(Math.round(v * 10) / 10, 'kWh');
-const kkTop = (n     ) => !String(n.id).includes('#');
-const kkIds = (nodes       , role        ) => nodes.filter(n => n.balance === role && kkTop(n)).map(n => n.id);
-const kkSum = (nodes       , role        ) => {
-  const vals = nodes.filter(n => n.balance === role && kkTop(n) && typeof n.value === 'number').map(n => n.value);
-  return vals.length ? vals.reduce((a        , b        ) => a + b, 0) : null;
-};
-const kkNet = (out               , back               ) => out == null && back == null ? null : (out || 0) - (back || 0);
-
-const KK_EXPORT = SOURCE_COLOR.gridExport;
-const KK_HOME = 'var(--accent)';
-const KK_IDLE = 'var(--faint)';
-
-/// Battery colour by charge
-const kkSocLevel = (pct               ) => pct == null ? 'none' : pct >= 50 ? 'good' : pct >= 20 ? 'warn' : 'bad';
-
-/// Who feeds whom right now.
-function kkSplit(p                                                                                            ) {
-  const pos = (v               ) => Math.max(0, v || 0);
-  let solar = pos(p.solar), home = pos(p.home);
-  let charge = pos(-(p.battery || 0)), exportW = pos(-(p.grid || 0));
-  let dis = pos(p.battery), imp = pos(p.grid);
-  const take = (have        , want        ) => Math.min(have, want);
-  const solarHome = take(solar, home); solar -= solarHome; home -= solarHome;
-  const solarBattery = take(solar, charge); solar -= solarBattery; charge -= solarBattery;
-  const solarGrid = take(solar, exportW); exportW -= solarGrid;
-  const batteryHome = take(dis, home); dis -= batteryHome; home -= batteryHome;
-  const gridHome = take(imp, home); imp -= gridHome;
-  const gridBattery = take(imp, charge);
-  const batteryGrid = take(dis, exportW);
-  return { solarHome, solarBattery, solarGrid, batteryHome, gridHome, gridBattery, batteryGrid };
-}
-
-/// Measured nodes that feed nothing further, largest first.
-function kkLoads(nodes       , links       )                                     {
-  const feeds = new Set(links.filter((l     ) => (l.value ?? 0) > 0).map((l     ) => l.source));
-  return nodes
-    .filter((n     ) => !feeds.has(n.id) && !n.balance && kkTop(n) && n.kind !== 'unmeasured'
-      && !['solar', 'grid', 'battery'].includes(n.kind) && typeof n.value === 'number' && n.value > 0)
-    .map((n     ) => ({ label: n.label || n.id, value: n.value }))
-    .sort((a, b) => b.value - a.value);
-}
-
-const kkPhase = (ms        ) => `-${Date.now() % ms}ms`;
-let kkUid = 0;
-const kkId = () => 'kk' + (kkUid++).toString(36);
-const kkStop = (o        , c        , a = 1) => {
-  const s = svgEl('stop', { offset: o });
-  s.style.stopColor = c; s.style.stopOpacity = String(a);
-  return s;
-};
-
-/// The battery glyph
-function kkBattery(pct               , W        , H        , mode                               ) {
-  const svg = svgEl('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, class: 'kk-batt kk-soc-' + kkSocLevel(pct) });
-  const id = kkId(), r = H * .16, ir = H * .1, fh = H - 16;
-  const fw = pct == null ? 0 : Math.max(pct > 0 ? H * .2 : 0, (W - 34) * Math.min(100, Math.max(0, pct)) / 100);
-  const defs = svgEl('defs', {});
-  const fill = svgEl('linearGradient', { id: id + 'f', x1: 0, x2: 1 });
-  fill.append(kkStop(0, 'color-mix(in srgb, var(--soc) 62%, #000)'), kkStop(1, 'var(--soc)'));
-  const sheen = svgEl('linearGradient', { id: id + 's', x1: 0, x2: 1 });
-  sheen.append(kkStop(0, '#fff', 0), kkStop(.5, '#fff', .45), kkStop(1, '#fff', 0));
-  const clip = svgEl('clipPath', { id: id + 'c' });
-  clip.appendChild(svgEl('rect', { x: 8, y: 8, width: fw, height: fh, rx: ir }));
-  defs.append(fill, sheen, clip);
-  svg.append(defs,
-    svgEl('rect', { x: 2, y: 2, width: W - 22, height: H - 4, rx: r, class: 'kk-batt-case' }),
-    svgEl('rect', { x: W - 16, y: H * .32, width: 12, height: H * .36, rx: 4, class: 'kk-batt-tip' }),
-    svgEl('rect', { x: 8, y: 8, width: fw, height: fh, rx: ir, fill: `url(#${id}f)` }));
-  if (mode && fw > 0) {
-    const sw = Math.max(60, fw * .45);
-    const g = svgEl('g', { 'clip-path': `url(#${id}c)` });
-    const bar = svgEl('rect', { x: 0, y: 8, width: sw, height: fh, fill: `url(#${id}s)`, class: 'kk-sheen' });
-    const [from, to] = mode === 'charge' ? [8 - sw, 8 + fw] : [8 + fw, 8 - sw];
-    bar.style.setProperty('--from', from + 'px'); bar.style.setProperty('--to', to + 'px');
-    bar.style.animationDelay = kkPhase(1800);
-    g.appendChild(bar); svg.appendChild(g);
-    if (mode === 'charge' && W - 34 - fw > H * .4) {
-      const bx = 8 + fw + (W - 34 - fw) / 2, by = H / 2, k = H * .012;
-      const bolt = svgEl('path', { class: 'kk-bolt', d: `M${bx + 4 * k},${by - 16 * k} L${bx - 7 * k},${by + 2 * k} L${bx},${by + 2 * k} L${bx - 4 * k},${by + 16 * k} L${bx + 7 * k},${by - 2 * k} L${bx},${by - 2 * k}Z` });
-      bolt.style.animationDelay = kkPhase(1800);
-      svg.appendChild(bolt);
-    }
-    if (mode === 'discharge') {
-      const edge = svgEl('rect', { x: 8 + fw - 4, y: 8, width: 4, height: fh, class: 'kk-batt-edge' });
-      edge.style.animationDelay = kkPhase(1800);
-      svg.appendChild(edge);
-    }
-  }
-  const t = svgEl('text', { x: (W - 20) / 2, y: H / 2 + H * .15, 'text-anchor': 'middle', 'font-size': H * .44, class: 'kk-batt-pct' });
-  t.textContent = pct == null ? '—' : Math.round(pct) + '%';
-  svg.appendChild(t);
-  return svg;
-}
-
-/// Solar on top, grid and battery either side, home below
-function kkFlow(s       , W        , H        ) {
-  const VW = Math.max(W, 1600), VH = H * VW / W;
-  const svg = svgEl('svg', { width: W, height: H, viewBox: `0 0 ${VW} ${VH}`, class: 'kk-flow-svg kk-soc-' + kkSocLevel(s.soc) });
-  const defs = svgEl('defs', {});
-  svg.appendChild(defs);
-  const add = (tag        , a     , text         ) => { const e = svgEl(tag, a); if (text != null) e.textContent = text; svg.appendChild(e); return e; };
-
-  const dots = svgEl('pattern', { id: 'kkdots', width: 34, height: 34, patternUnits: 'userSpaceOnUse' });
-  dots.appendChild(svgEl('circle', { cx: 17, cy: 17, r: 1.1, class: 'kk-dotgrid' }));
-  const glow = svgEl('radialGradient', { id: 'kkglow' });
-  glow.append(kkStop(0, KK_HOME, .10), kkStop(1, KK_HOME, 0));
-  defs.append(dots, glow);
-  add('rect', { width: VW, height: VH, fill: 'url(#kkdots)' });
-  add('ellipse', { cx: VW / 2, cy: VH / 2, rx: VW * .45, ry: VH * .6, fill: 'url(#kkglow)' });
-
-  const cx = VW / 2, nw = 420, nh = 196;
-  const N                                           = {
-    solar: { x: cx, y: 18 + nh / 2 }, home: { x: cx, y: VH - 18 - nh / 2 },
-    grid: { x: 30 + nw / 2, y: VH / 2 }, battery: { x: VW - 30 - nw / 2, y: VH / 2 },
-  };
-  const exporting = (s.grid ?? 0) < -1, importing = (s.grid ?? 0) > 1;
-  const bmode                                = (s.battery ?? 0) < -1 ? 'charge' : (s.battery ?? 0) > 1 ? 'discharge' : null;
-  const col                         = {
-    solar: (s.solar ?? 0) > 1 ? SOURCE_COLOR.solar : KK_IDLE,
-    grid: exporting ? KK_EXPORT : importing ? SOURCE_COLOR.grid : KK_IDLE,
-    battery: 'var(--soc)', home: KK_HOME,
-  };
-
-  const split = kkSplit(s);
-  const edges                             = [
-    ['solar', 'home', split.solarHome], ['solar', 'grid', split.solarGrid], ['solar', 'battery', split.solarBattery],
-    ['grid', 'home', split.gridHome], ['battery', 'home', split.batteryHome],
-    ['grid', 'battery', split.gridBattery], ['battery', 'grid', split.batteryGrid],
-  ];
-  const shown = (k        ) => k === 'home' || (s.has       )[k];
-  const geo = (a        , b        )                                                     => {
-    const A = N[a], B = N[b];
-    if (a === 'solar' && b === 'home') return { p: [cx, A.y + nh / 2, cx, B.y - nh / 2], k: 'v' };
-    if (a === 'solar') return { p: [A.x + Math.sign(B.x - cx) * nw / 2, A.y, B.x - Math.sign(B.x - cx) * nw / 2, B.y], k: 's' };
-    if (b === 'home') return { p: [A.x, A.y + nh / 2, B.x + Math.sign(A.x - cx) * nw / 2, B.y], k: 'vh' };
-    return { p: [A.x + Math.sign(B.x - A.x) * nw / 2, A.y + nh / 4, B.x - Math.sign(B.x - A.x) * nw / 2, B.y + nh / 4], k: 'h' };
-  };
-  const curve = (k        , x0        , y0        , x1        , y1        ) =>
-    k === 's' ? `M${x0},${y0} C${(x0 + x1) / 2},${y0} ${(x0 + x1) / 2},${y1} ${x1},${y1}`
-    : k === 'vh' ? `M${x0},${y0} C${x0},${y1} ${x0},${y1} ${x1},${y1}` : `M${x0},${y0} L${x1},${y1}`;
-  const pills                                     = [];
-  edges.forEach(([a, b, w]) => {
-    if (!shown(a) || !shown(b)) return;
-    const { p: [x0, y0, x1, y1], k } = geo(a, b);
-    const inter = (a === 'grid' || a === 'battery') && (b === 'grid' || b === 'battery');
-    if (!(w > 1)) { if (!inter) add('path', { d: curve(k, x0, y0, x1, y1), class: 'kk-idle' }); return; }
-    const c0 = a === 'grid' ? SOURCE_COLOR.grid : a === 'battery' ? SOURCE_COLOR.battery : SOURCE_COLOR.solar;
-    const c1 = b === 'grid' ? KK_EXPORT : b === 'battery' ? SOURCE_COLOR.battery : c0;
-    const sw = Math.min(46, 10 + 36 * w / 6000), gid = kkId();
-    const grad = svgEl('linearGradient', { id: gid, gradientUnits: 'userSpaceOnUse', x1: x0, y1: y0, x2: x1, y2: y1 });
-    grad.append(kkStop(0, c0), kkStop(1, c1));
-    defs.appendChild(grad);
-    // The head points the way the line arrives
-    const [ux, uy] = k === 'v' ? [0, 1] : [Math.sign(x1 - x0), 0];
-    const len = Math.max(24, sw * .9), half = sw / 2 + Math.max(9, sw * .3);
-    const bx = x1 - ux * len, by = y1 - uy * len;
-    const d = curve(k, x0, y0, bx + ux * 2, by + uy * 2);
-    add('path', { d, stroke: `url(#${gid})`, 'stroke-width': sw + 16, class: 'kk-halo' });
-    add('path', { d, stroke: `url(#${gid})`, 'stroke-width': sw, class: 'kk-ribbon' });
-    const head = add('path', { d: `M${x1},${y1} L${bx - uy * half},${by + ux * half} L${bx + uy * half},${by - ux * half} Z`, class: 'kk-head' });
-    head.style.fill = c1;
-    const gap = Math.max(26, sw * 1.5), ms = Math.round((2.2 - Math.min(1.5, w / 4000)) * 1000);
-    const flow = add('path', { d: curve(k, x0, y0, bx, by), 'stroke-width': Math.max(4, sw * .26), 'stroke-dasharray': `1 ${gap}`, class: 'kk-dots' });
-    flow.style.setProperty('--o', `${-(gap + 1) * 2}px`);
-    flow.style.animationDuration = ms + 'ms';
-    flow.style.animationDelay = kkPhase(ms);
-    const m                   = k === 'v' ? [x0, (y0 + by) / 2] : k === 's' ? [(x0 + bx) / 2, (y0 + by) / 2]
-      : k === 'vh' ? [x0, (y0 + y1) / 2 + 6] : [x0 + (x1 - x0) * .2, y0];
-    pills.push([m[0], m[1], kkW(w), c1]);
-  });
-  pills.forEach(([x, y, t, c]) => {
-    const wd = t.length * 13 + 30;
-    const r = add('rect', { x: x - wd / 2, y: y - 20, width: wd, height: 40, rx: 20, class: 'kk-pill-bg' }); r.style.stroke = c;
-    add('text', { x, y: y + 8, 'text-anchor': 'middle', class: 'kk-pill-text' }, t);
-  });
-
-  const bar = (x        , y        , w        , parts                    , max        , h = 10) => {
-    add('rect', { x, y, width: w, height: h, rx: h / 2, class: 'kk-track' });
-    const id = kkId(), clip = svgEl('clipPath', { id });
-    clip.appendChild(svgEl('rect', { x, y, width: w, height: h, rx: h / 2 }));
-    defs.appendChild(clip);
-    const g = add('g', { 'clip-path': `url(#${id})` });
-    let o = 0;
-    parts.forEach(([v, c]) => {
-      const pw = max > 0 ? w * Math.max(0, v) / max : 0;
-      if (!(pw > 0)) return;
-      const r = svgEl('rect', { x: x + o, y, width: pw, height: h }); r.style.fill = c;
-      g.appendChild(r); o += pw + 2;
-    });
-  };
-  const node = (key        , label        , state        , body                                ) => {
-    if (!shown(key)) return;
-    const n = N[key], c = col[key], x = n.x - nw / 2, y = n.y - nh / 2, gid = kkId();
-    const tint = svgEl('linearGradient', { id: gid, x1: 0, y1: 0, x2: .6, y2: 1 });
-    tint.append(kkStop(0, c, .16), kkStop(.55, c, 0));
-    defs.appendChild(tint);
-    const g = add('g', { class: 'kk-node kk-node-' + key + (key === 'battery' ? ' kk-soc-' + kkSocLevel(s.soc) : '') });
-    g.style.setProperty('--n', c);
-    g.append(svgEl('rect', { x, y, width: nw, height: nh, rx: 20, class: 'kk-node-bg' }),
-      svgEl('rect', { x, y, width: nw, height: nh, rx: 20, fill: `url(#${gid})`, class: 'kk-node-edge' }),
-      svgEl('rect', { x: x + 22, y, width: 70, height: 3, rx: 1.5, class: 'kk-node-tab' }),
-      svgEl('circle', { cx: x + 40, cy: y + 38, r: 19, class: 'kk-node-badge' }));
-    const icon = svgEl('path', { d: KK_ICON[key], class: 'kk-node-icon', transform: `translate(${x + 28},${y + 26})` });
-    const lab = svgEl('text', { x: x + 70, y: y + 44, class: 'kk-node-label' }); lab.textContent = label;
-    g.append(icon, lab);
-    if (state) {
-      const sw = state.length * 9.5 + 26;
-      const pill = svgEl('rect', { x: x + nw - 20 - sw, y: y + 22, width: sw, height: 30, rx: 15, class: 'kk-state-bg' });
-      const st = svgEl('text', { x: x + nw - 20 - sw / 2, y: y + 43, 'text-anchor': 'middle', class: 'kk-state-text' }); st.textContent = state;
-      g.append(pill, st);
-    }
-    body(x, y);
-  };
-  const big = (x        , y        , text        , cls        ) => add('text', { x: x + 24, y: y + 112, class: 'kk-big ' + cls }, text);
-  const right = (x        , y        , dy        , text        , cls = 'kk-note') => add('text', { x: x + nw - 24, y: y + dy, 'text-anchor': 'end', class: cls }, text);
-  const left = (x        , y        , dy        , text        , cls = 'kk-note') => add('text', { x: x + 24, y: y + dy, class: cls }, text);
-
-  node('solar', 'SOLAR', (s.solar ?? 0) > 1 ? 'PRODUCING' : 'IDLE', (x, y) => {
-    big(x, y, kkW(s.solar), (s.solar ?? 0) > 1 ? 'kk-c-solar' : 'kk-c-idle');
-    right(x, y, 112, `${kkKwh(s.today.solar)} today`, 'kk-note-hi');
-    const peak = Math.max(s.solarPeak ?? 0, s.solar ?? 0);
-    bar(x + 24, y + 140, nw - 48, [[s.solar ?? 0, SOURCE_COLOR.solar]], peak);
-    if (s.solarPeak != null) right(x, y, 176, `24 h peak ${kkW(s.solarPeak)}`);
-  });
-  node('grid', 'GRID', exporting ? 'EXPORTING' : importing ? 'IMPORTING' : 'IDLE', (x, y) => {
-    big(x, y, kkW(s.grid), exporting ? 'kk-c-export' : importing ? 'kk-c-import' : 'kk-c-idle');
-    const tw = (nw - 68) / 2, max = Math.max(s.today.imported ?? 0, s.today.exported ?? 0, 0) * 1.15;
-    left(x, y, 148, 'In today'); add('text', { x: x + 24 + tw, y: y + 148, 'text-anchor': 'end', class: 'kk-note-val' }, kkKwh(s.today.imported));
-    bar(x + 24, y + 160, tw, [[s.today.imported ?? 0, SOURCE_COLOR.grid]], max);
-    add('text', { x: x + 44 + tw, y: y + 148, class: 'kk-note' }, 'Out today'); right(x, y, 148, kkKwh(s.today.exported), 'kk-note-val');
-    bar(x + 44 + tw, y + 160, tw, [[s.today.exported ?? 0, KK_EXPORT]], max);
-  });
-  node('home', 'HOME', '', (x, y) => {
-    big(x, y, kkW(s.home), 'kk-c-home');
-    right(x, y, 112, `${kkKwh(s.today.home)} today`, 'kk-note-hi');
-    const mix                             = [['Solar', split.solarHome, SOURCE_COLOR.solar], ['Battery', split.batteryHome, SOURCE_COLOR.battery], ['Grid', split.gridHome, SOURCE_COLOR.grid]]
-      .filter(([l]) => (s.has       )[l.toLowerCase()])                              ;
-    const tot = mix.reduce((t, m) => t + m[1], 0);
-    bar(x + 24, y + 136, nw - 48, mix.map(([, v, c]) => [v, c]                    ), tot, 14);
-    let lx = x + 24;
-    mix.forEach(([l, v, c]) => {
-      const dot = add('circle', { cx: lx + 5, cy: y + 172, r: 5 }); dot.style.fill = c;
-      add('text', { x: lx + 16, y: y + 177, class: v > 1 ? 'kk-mix' : 'kk-mix kk-mix-off' }, `${l} ${tot > 0 ? Math.round(100 * v / tot) : 0}%`);
-      lx += 130;
-    });
-  });
-  node('battery', 'BATTERY', bmode === 'charge' ? 'CHARGING' : bmode ? 'DISCHARGING' : 'IDLE', (x, y) => {
-    const g = kkBattery(s.soc, 250, 92, bmode);
-    g.setAttribute('x', x + 22); g.setAttribute('y', y + 66);
-    svg.appendChild(g);
-    right(x, y, 100, kkW(bmode ? s.battery : 0), 'kk-mid');
-    if (bmode) right(x, y, 126, bmode === 'charge' ? 'in' : 'out');
-    left(x, y, 182, `Today: charged ${kkKwh(s.today.charged)} · discharged ${kkKwh(s.today.discharged)}`, 'kk-note-hi');
-  });
-  return svg;
-}
-
-/// The last 24 hours of solar, home, grid and battery on one power axis, with hour marks.
-function kkDay(lines                                                                                             , at          , W        , H        ) {
-  const padL = 70, padR = 10, padT = 12, padB = 28;
-  const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, class: 'kk-chart' });
-  const known = lines.flatMap(l => l.values).filter((v)              => typeof v === 'number');
-  if (known.length < 2) return svg;
-  const hi = kkNice(Math.max(0, ...known)), lo = -kkNice(-Math.min(0, ...known));
-  const span = hi - lo || 1, steps = Math.max(...lines.map(l => l.values.length));
-  const x = (i        ) => padL + (i * (W - padL - padR)) / Math.max(1, steps - 1);
-  const y = (v        ) => padT + ((hi - v) / span) * (H - padT - padB);
-  const ticks = lo < 0 ? [hi, hi / 2, 0, lo] : [hi, hi / 2, 0];
-  ticks.forEach(v => {
-    svg.appendChild(svgEl('line', { x1: padL, x2: W - padR, y1: y(v), y2: y(v), class: v === 0 ? 'kk-zero' : 'kk-gridline' }));
-    const t = svgEl('text', { x: padL - 10, y: y(v) + 5, class: 'kk-axis', 'text-anchor': 'end' });
-    t.textContent = v === 0 ? '0' : (v < 0 ? '−' : '') + kkW(v);
-    svg.appendChild(t);
-  });
-  at.forEach((iso, i) => {
-    const d = new Date(iso);
-    if (i === 0 || d.getHours() % 3 !== 0 || new Date(at[i - 1]).getHours() === d.getHours()) return;
-    svg.appendChild(svgEl('line', { x1: x(i), x2: x(i), y1: padT, y2: H - padB, class: 'kk-gridline' }));
-    const edge = x(i) > W - padR - 28;
-    const t = svgEl('text', { x: edge ? W - padR : x(i), y: H - 6, class: 'kk-axis', 'text-anchor': edge ? 'end' : 'middle' });
-    t.textContent = new Date(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours()).toLocaleTimeString([], { hour: 'numeric' });
-    svg.appendChild(t);
-  });
-  const defs = svgEl('defs', {});
-  svg.appendChild(defs);
-  const z = y(Math.max(lo, 0));
-  lines.forEach(l => {
-    const runs                               = [];
-    let run                             = [];
-    l.values.forEach((v, i) => { if (typeof v !== 'number') { if (run.length) runs.push(run); run = []; } else run.push({ i, v }); });
-    if (run.length) runs.push(run);
-    let fill = '';
-    if (l.fill) {
-      const id = kkId(), g = svgEl('linearGradient', { id, x1: 0, x2: 0, y1: 0, y2: 1 });
-      g.append(kkStop(0, l.color, .42), kkStop(1, l.color, .03));
-      defs.appendChild(g); fill = `url(#${id})`;
-    }
-    runs.forEach(r => {
-      const pts = r.map(p => `${x(p.i).toFixed(1)},${y(p.v).toFixed(1)}`).join(' L');
-      if (fill) svg.appendChild(svgEl('path', { d: `M${x(r[0].i).toFixed(1)},${z} L${pts} L${x(r[r.length - 1].i).toFixed(1)},${z} Z`, fill, class: 'kk-area' }));
-      const p = svgEl('path', { d: `M${pts}`, class: 'kk-line' + (l.dash ? ' kk-line-dash' : '') + (l.key === 'home' ? ' kk-line-home' : '') });
-      p.style.setProperty('--c', l.color);
-      svg.appendChild(p);
-    });
-  });
-  return svg;
-}
-
-function startKiosk() {
-  const root      = document.documentElement;
-  root.classList.add('kiosk');
-  const theme = kioskTheme(location.search);
-  if (theme) root.setAttribute('data-theme', theme); else root.removeAttribute('data-theme');
-  document.title = 'rPDU2MQTT';
-
-  const live = el('span', { class: 'kk-dot' });
-  const mqtt = el('span', { class: 'kk-pill' }, el('span', { class: 'kk-dot' }), 'MQTT');
-  const alerts = el('div', { class: 'kk-alerts' });
-  const health = el('span', { class: 'kk-health' });
-  const clock = el('div', { class: 'kk-clock' });
-  const date = el('div', { class: 'kk-date' });
-  const head = el('header', { class: 'kk-head' },
-    el('div', { class: 'kk-brand' }, el('span', { text: '⚡' }), el('span', { text: 'rPDU2MQTT' }), live),
-    alerts, health, mqtt,
-    el('div', { class: 'kk-time' }, clock, date));
-
-  const card = (cls        , label        , color        , ...body       ) => {
-    const c = el('section', { class: 'kk-card ' + cls }, el('div', { class: 'kk-card-head' }, el('span', { class: 'kk-card-label' }, el('i'), label)), ...body);
-    c.style.setProperty('--edge', color);
-    return c;
-  };
-  const flow = el('div', { class: 'kk-flow' });
-  const netPct = el('div', { class: 'kk-net' });
-  const netStats = el('div', { class: 'kk-stats' });
-  const legend = el('div', { class: 'kk-legend' });
-  const chart = el('div', { class: 'kk-chart-box' });
-  const loads = el('div', { class: 'kk-loads' });
-  const dayCard = card('kk-day', 'Last 24 hours', KK_HOME, chart);
-  dayCard.firstChild.appendChild(legend);
-  const view = el('div', { id: 'kiosk', class: 'kk' }, head, flow,
-    el('div', { class: 'kk-bottom' },
-      card('kk-netcard', 'Net self-produced today', 'var(--good)', netPct, netStats),
-      dayCard,
-      card('kk-loadcard', 'Loads now', '#b06fd0', loads)));
-  document.body.innerHTML = '';
-  document.body.appendChild(view);
-
-  const stat = (label        , value        , cls = '') =>
-    el('div', { class: 'kk-stat' }, el('div', { class: 'kk-stat-label', text: label }), el('div', { class: 'kk-stat-value ' + cls, text: value }));
-
-  const tick = () => {
-    const d = new Date();
-    clock.textContent = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-    date.textContent = d.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
-  };
-  tick();
-  setInterval(tick, 5000);
-
-  // Keeps a static screen from burning in.
-  let shift = 0;
-  setInterval(() => { shift = (shift + 1) % 4; view.style.transform = `translate(${[0, 2, 2, 0][shift]}px, ${[0, 0, 2, 2][shift]}px)`; }, 10 * 60_000);
-
-  onRealtimeState(s => { live.className = 'kk-dot ' + (s === 'live' ? 'good' : s === 'down' ? 'bad' : 'warn'); });
-
-  let bootVersion                = null;
-  const status = (body     ) => {
-    if (!body) return;
-    mqtt.className = 'kk-pill ' + (body.mqttConnected ? 'good' : 'bad');
-    if (body.version) {
-      if (bootVersion && body.version !== bootVersion) location.reload();
-      bootVersion = bootVersion || body.version;
-    }
-  };
-
-  let day      = null;
-  let solarPeak                = null;
-
-  const drawNow = (power     , energy     , lv                        ) => {
-    const nodes = (power?.nodes || [])         ;
-    const ids = { solar: kkIds(nodes, 'solar'), grid: kkIds(nodes, 'grid'), battery: kkIds(nodes, 'battery') };
-    const solarW = kkSum(nodes, 'solar');
-    const gridW = kkNet(kkSum(nodes, 'grid'), sumKnown(ids.grid.map(id => lv[`${id}|realpower#in`])));
-    const battW = kkNet(kkSum(nodes, 'battery'), sumKnown(ids.battery.map(id => lv[`${id}|realpower#in`])));
-    const loadW = kkIds(nodes, 'home').length ? kkSum(nodes, 'home') : undefined;
-    const homeW = homeEnergy({ solar: solarW, grid: gridW, battery: battW, ...(loadW === undefined ? {} : { load: loadW }) });
-
-    const eNodes = (energy?.nodes || [])         ;
-    const eIn = (list          ) => sumKnown(list.map(id => {
-      const n = eNodes.find((x     ) => x.id === id + '#in');
-      return typeof n?.value === 'number' ? n.value : undefined;
-    }));
-    const eSolar = kkSum(eNodes, 'solar');
-    const eGridOut = kkSum(eNodes, 'grid'), eGridIn = eIn(ids.grid);
-    const eBattOut = kkSum(eNodes, 'battery'), eBattIn = eIn(ids.battery);
-    const eLoad = kkIds(eNodes, 'home').length ? kkSum(eNodes, 'home') : undefined;
-    const eHome = homeEnergy({ solar: eSolar, battery: kkNet(eBattOut, eBattIn), grid: kkNet(eGridOut, eGridIn), ...(eLoad === undefined ? {} : { load: eLoad }) });
-    const self = selfSufficiencyPct(eHome, eGridOut);
-    const net = netSelfProducedPct(eHome, eGridOut == null || eGridIn == null ? null : eGridOut - eGridIn);
-
-    const soc = ids.battery.map(id => lv[`${id}|soc`]).filter((v)              => typeof v === 'number');
-    const now        = {
-      solar: solarW, grid: gridW, battery: battW, home: homeW,
-      soc: soc.length ? Math.max(0, Math.min(100, soc.reduce((a, b) => a + b, 0) / soc.length)) : null,
-      has: { solar: ids.solar.length > 0, grid: ids.grid.length > 0, battery: ids.battery.length > 0 },
-      today: { solar: eSolar, home: eHome, imported: eGridOut, exported: eGridIn, charged: eBattIn, discharged: eBattOut },
-      solarPeak,
-    };
-    const W = flow.clientWidth, H = flow.clientHeight;
-    if (W > 0 && H > 0) flow.replaceChildren(kkFlow(now, W, H));
-
-    netPct.textContent = net == null ? '—' : `${Math.round(net)}%`;
-    netPct.className = 'kk-net' + (net == null ? '' : ' ov-band-' + shareBand(net));
-    netStats.replaceChildren(
-      stat('Self-sufficiency', self == null ? '—' : `${Math.round(self)}%`),
-      stat('Solar today', kkKwh(eSolar)),
-      stat('Imported', kkKwh(eGridOut)),
-      stat('Exported', kkKwh(eGridIn), 'kk-c-export'));
-
-    const list = kkLoads(nodes, power?.links || []);
-    const max = list[0]?.value || 1;
-    const rows = list.slice(0, 12).map(l => {
-      const fill = el('span');
-      fill.style.width = `${Math.max(1, 100 * l.value / max)}%`;
-      return el('div', { class: 'kk-load' },
-        el('div', { class: 'kk-load-row' }, el('span', { class: 'kk-load-name', text: l.label }), el('b', { text: kkW(l.value) })),
-        el('div', { class: 'kk-load-bar' }, fill));
-    });
-    loads.replaceChildren(...rows);
-    // Only whole rows
-    while (loads.childElementCount > 1 && loads.clientHeight > 0 && loads.scrollHeight > loads.clientHeight + 1) loads.lastChild.remove();
-    drawDay(false);
-  };
-
-  const drawDay = (force = true) => {
-    const series = (day?.ok && day.series) || [];
-    const at           = day?.at || [];
-    const steps = (series[0]?.values || []).length;
-    const sum = (list       ) => !list.length ? [] : Array.from({ length: steps }, (_, i) => {
-      let t = 0;
-      for (const s of list) { const v = s.values[i]; if (typeof v !== 'number') return null; t += v; }
-      return t                 ;
-    });
-    const ofRole = (role        , back = false) => series.filter((s     ) => s.balance === role && String(s.node).endsWith('#in') === back);
-    const signed = (role        ) => {
-      const o = sum(ofRole(role)), b = sum(ofRole(role, true));
-      if (!o.length && !b.length) return [];
-      return Array.from({ length: steps }, (_, i) => o[i] == null && b[i] == null ? null : (o[i] ?? 0) - (b[i] ?? 0));
-    };
-    const home = () => {
-      const metered = ofRole('home');
-      if (metered.length) return sum(metered);
-      const parts = [sum(ofRole('solar')), signed('grid'), signed('battery')].filter(p => p.some(v => v != null));
-      if (!parts.length) return [];
-      return Array.from({ length: steps }, (_, i) => {
-        let t = 0;
-        for (const p of parts) { const v = p[i]; if (v == null) return null; t += v; }
-        return t                 ;
-      });
-    };
-    const has = (v                   ) => v.some(x => typeof x === 'number');
-    const solar = sum(ofRole('solar'));
-    const known = solar.filter((v)              => typeof v === 'number');
-    solarPeak = known.length ? Math.max(...known) : null;
-    const lines = [
-      { key: 'solar', label: 'Solar', color: SOURCE_COLOR.solar, values: solar, fill: true },
-      { key: 'home', label: 'Home', color: KK_HOME, values: home() },
-      { key: 'grid', label: 'Grid', color: SOURCE_COLOR.grid, values: signed('grid') },
-      { key: 'battery', label: 'Battery', color: SOURCE_COLOR.battery, values: signed('battery'), dash: true },
-    ].filter(l => has(l.values));
-    view.classList.toggle('kk-nohist', !lines.length);
-    legend.replaceChildren(...lines.map(l => {
-      const k = el('span', { class: 'kk-key' + (l.dash ? ' dash' : '') }); k.style.setProperty('--c', l.color);
-      return el('span', {}, k, l.label);
-    }));
-    const W = chart.clientWidth, H = chart.clientHeight;
-    if (!force && chart.dataset.size === `${W}x${H}`) return;
-    chart.dataset.size = `${W}x${H}`;
-    chart.replaceChildren(...(lines.length && W && H ? [kkDay(lines, at, W, H)] : []));
-  };
-
-  const loadNow = async () => {
-    try {
-      const [p, e] = await Promise.all([api('/api/flow?metric=realpower'), api('/api/flow?metric=energy_d')]);
-      const nodes = (p.body?.nodes || [])         ;
-      const battIds = kkIds(nodes, 'battery'), gridIds = kkIds(nodes, 'grid');
-      const q = [
-        ...[...battIds, ...gridIds].map(id => ({ Node: id, Metric: 'realpower#in' })),
-        ...battIds.map(id => ({ Node: id, Metric: 'soc' })),
-      ];
-      const lv                         = {};
-      if (q.length) {
-        try {
-          const r = await api('/api/flow/live', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(q) });
-          (r.body?.values || []).forEach((v     ) => { if (typeof v.value === 'number') lv[`${v.node}|${v.metric}`] = v.value; });
-        } catch { /* absent readings stay dashes */ }
-      }
-      drawNow(p.body, e.body, lv);
-      view.classList.remove('kk-stale');
-    } catch { view.classList.add('kk-stale'); }
-  };
-
-  const loadDay = async () => {
-    try { day = (await api('/api/flow/series?minutes=1440&step=900&metric=realpower')).body; } catch { day = null; }
-    drawDay();
-  };
-
-  const loadBoard = async () => {
-    let list        = [];
-    try { list = ((await api('/api/status/board')).body?.cards) || []; } catch { list = []; }
-    const wrong = list.filter((c     ) => c.level === 'bad' || c.level === 'warn')
-      .sort((a     , b     ) => (a.level === 'bad' ? 0 : 1) - (b.level === 'bad' ? 0 : 1));
-    health.className = 'kk-health ' + (wrong.some((c     ) => c.level === 'bad') ? 'bad' : wrong.length ? 'warn' : 'good');
-    health.textContent = !list.length || wrong.length ? '' : 'All healthy';
-    alerts.replaceChildren(...wrong.slice(0, 3).map((c     ) => el('div', { class: 'kk-alert ' + c.level },
-      el('span', { text: c.level === 'bad' ? '⛔' : '⚠' }),
-      el('span', { class: 'kk-alert-title', text: c.title }),
-      el('span', { class: 'kk-alert-state', text: c.state || '' }))));
-    if (wrong.length > 3) alerts.appendChild(el('span', { class: 'kk-alert-more', text: `+${wrong.length - 3}` }));
-  };
-
-  let pending      = null;
-  const soon = () => { if (!pending) pending = setTimeout(() => { pending = null; loadNow(); }, 2000); };
-  subscribeLive('flow:realpower', soon);
-  subscribeLive('status', status);
-  setInterval(() => { if (!realtimeLive()) loadNow(); }, 15_000);
-  setInterval(loadDay, 5 * 60_000);
-  setInterval(loadBoard, 30_000);
-  setInterval(async () => { try { status((await api('/api/status')).body); } catch { /* retried */ } }, 60_000);
-  window.addEventListener('resize', () => loadNow());
-
-  api('/api/status').then((r     ) => status(r.body)).catch(() => { });
-  loadDay().then(loadNow);
-  loadBoard();
-}
-
 // ── main.ts ─────────────────────────────────────────────────────
 // Shell bootstrap: app bar, live indicator, theme, palette and save bar.
 
@@ -18512,5 +18031,5 @@ function initShell() {
   document.getElementById('st-range')?.appendChild(rangeBar());
 }
 
-if (isKiosk()) startKiosk();
+if (fullPageId()) startFullPage(fullPageId());
 else { initShell(); load(); }

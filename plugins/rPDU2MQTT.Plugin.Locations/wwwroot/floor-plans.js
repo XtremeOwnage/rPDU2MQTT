@@ -1303,6 +1303,7 @@ function mount(sec     , host     ) {
   sec.appendChild(banner);
   let storage      = null;
   const readStorage = async () => {
+    if (host.fixed) return;
     try { const r      = await api('/api/plans/storage'); storage = r.body?.ok ? r.body : null; } catch { storage = null; }
     drawBanner();
   };
@@ -1329,7 +1330,7 @@ function mount(sec     , host     ) {
   const placeNode = (node     , place        ) => { ensure(ensure(node, 'Ext', {}), 'locations', {}).Location = place; };
   const onScreen = () => JSON.stringify({ EnergyFlow: flowIn(), Plugins: { locations: locIn() } });
   const call = async (action        , query = '', body         ) => {
-    const r      = await api(`/api/integrations/locations/${action}${query}`, { method: 'POST', body: body ?? onScreen() });
+    const r      = await api(`/api/integrations/locations/${action}${query}`, host.fixed ? undefined : { method: 'POST', body: body ?? onScreen() });
     const b = r?.body || {};
     return { body: b.ok && b.result ? b.result : b };
   };
@@ -1352,8 +1353,8 @@ function mount(sec     , host     ) {
   };
 
   // --- Page state ----------------------------------------------------------------------------------
-  const remembered = (key        , fallback        ) => { try { return localStorage.getItem('rpdu-fp-' + key) || fallback; } catch { return fallback; } };
-  const remember = (key        , v        ) => { try { localStorage.setItem('rpdu-fp-' + key, v); } catch { /* this session only */ } };
+  const remembered = (key        , fallback        ) => { if (host.fixed) return host.fixed[key] ?? fallback; try { return localStorage.getItem('rpdu-fp-' + key) || fallback; } catch { return fallback; } };
+  const remember = (key        , v        ) => { if (host.fixed) return; try { localStorage.setItem('rpdu-fp-' + key, v); } catch { /* this session only */ } };
   let floorId = remembered('floor', '');
   let mode                  = 'view';
   let tool       = 'select';

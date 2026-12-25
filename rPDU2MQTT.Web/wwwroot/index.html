@@ -14,7 +14,7 @@
 <meta name="apple-mobile-web-app-title" content="rPDU2MQTT" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%E2%9A%A1%3C/text%3E%3C/svg%3E" />
 <!-- Theme before first paint. -->
-<script>try{var d=document.documentElement;if(/^\/kiosk\/?$/i.test(location.pathname)){d.className='kiosk';var q=new URLSearchParams(location.search).get('theme');if(q==='dark'||q==='light')d.dataset.theme=q;}else{var t=localStorage.getItem('rpdu-theme');if(t&&t!=='system')d.dataset.theme=t;}}catch(e){}</script>
+<script>try{var d=document.documentElement;if(document.querySelector('meta[name="full-page"]')){d.className='full-page';var q=new URLSearchParams(location.search).get('theme');if(q==='dark'||q==='light')d.dataset.theme=q;}else{var t=localStorage.getItem('rpdu-theme');if(t&&t!=='system')d.dataset.theme=t;}}catch(e){}</script>
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to content</a>

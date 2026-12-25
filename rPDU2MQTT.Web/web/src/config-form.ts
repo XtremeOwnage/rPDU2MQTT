@@ -124,8 +124,9 @@ function switchWrap(input: any) {
 // `path` locates `target` in the config document.
 export function renderObjectBody(properties: any[], target: any, container: any, path: string[] = []) {
   const isComplex = (c: any) => c.type === 'object' || c.type === 'list' || c.type === 'dictionary';
-  const scalars = (properties || []).filter(c => !isComplex(c));
-  const complex = (properties || []).filter(isComplex);
+  properties = (properties || []).filter(c => !c.hidden);
+  const scalars = properties.filter(c => !isComplex(c));
+  const complex = properties.filter(isComplex);
   const fields = new Map<string, any>();
 
   // Schema-grouped settings render together in a box, in first-appearance order.

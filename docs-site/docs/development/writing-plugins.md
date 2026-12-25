@@ -59,6 +59,7 @@ Implement any combination.
 | `IStatusProvider` | Decide what your own health means. |
 | `IConfigurablePlugin` | Carry your own settings section. |
 | `IGuiPageProvider` | Ship your own GUI pages. |
+| `IFullPageProvider` | Serve a page at its own address, without the GUI around it. |
 | `IEntityExtensionProvider` | Keep your own settings on nodes, panels and breakers. |
 | `IExportContributor` | Publish your own tiers. |
 | `IAreaProvider` | Set each node's Home Assistant area. |

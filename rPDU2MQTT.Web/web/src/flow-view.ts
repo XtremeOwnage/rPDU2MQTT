@@ -205,6 +205,15 @@ export function applyUnmeasuredPref(nodes: any[], links: any[]): { nodes: any[];
   };
 }
 
+/// What a full-screen view draws, in place of this browser's own switches.
+export type FlowView = { hideEmpty: boolean; hideNoData: boolean; hideSmall: number; unmeasured: boolean; routing: string; expand: string[] };
+
+export function fixFlowView(v: FlowView) {
+  hideEmpty = v.hideEmpty; hideNoData = v.hideNoData; hideSmallPercent = v.hideSmall; showUnmeasured = v.unmeasured;
+  ribbonStyle = RIBBON_STYLES.some(([id]) => id === v.routing) ? v.routing as RibbonStyle : 'curved';
+  v.expand.forEach(id => { seenGroups.add(id); collapsedGroups.delete(id); });
+}
+
 /// "Hide empty" preference.
 export let hideEmpty = (() => { try { return localStorage.getItem('rpdu-flow-hide-empty') !== '0'; } catch { return true; } })();
 
