@@ -395,7 +395,12 @@ export function renderNodeManager(flow: any, customNodes: any[], links: any[], c
       el('td', { text: '—' }), el('td', { class: 'num', text: '—' }), el('td', { class: 'num', text: '—' }),
       el('td', { text: b.Tags.join(', ') || '—' }),
       el('td', { text: fedBy.map((f: string) => (cand.get(f) || {}).label || f).join(', ') || '—' }),
-      el('td', { text: b.channels.join(', ') }),
+      el('td', {}, ...b.channels.flatMap((ch, i) => {
+        const leg = allNodes.find((n: any) => String(n.Id || '').toLowerCase() === ch.toLowerCase());
+        const name = leg ? el('a', { href: '#', text: ch, title: `Edit ${leg.Label || ch}` }) : el('span', { text: ch });
+        if (leg) name.onclick = (e: any) => { e.preventDefault?.(); editing.id = leg.Id; rerender(); };
+        return i ? [', ', name] : [name];
+      })),
       el('td', {}, open));
     Array.from(tr.children).forEach((td: any, i: number) => {
       if (cols[i]) td.dataset.label = cols[i];

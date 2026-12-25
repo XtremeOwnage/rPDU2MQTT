@@ -682,6 +682,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                     return new
                     {
                         ok = true, graphOverDays.Nodes, graphOverDays.Links, graphOverDays.Metric, graphOverDays.Units,
+                        legs = LegReadings(m, new HistoricalFlowValueSource(totals, m)),
                         at = atUtc, historical = true, source = history.Id, spanDays,
                         incomplete = FlowSpan.Incomplete(covered, spanDays).Where(x => !legs.ContainsKey(x.Node)).Select(x => new { node = x.Node, days = x.Days }).ToList(),
                     };
@@ -697,14 +698,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
             return new
             {
                 ok = true, graph.Nodes, graph.Links, graph.Metric, graph.Units,
-                legs = BreakerLegs.Of(config.EnergyFlow).Select(l => new
-                {
-                    id = l.Key,
-                    label = config.EnergyFlow.Nodes.FirstOrDefault(n => string.Equals(n.Id, l.Key, StringComparison.OrdinalIgnoreCase))?.Label is { Length: > 0 } text ? text : l.Key,
-                    kind = "breaker",
-                    breaker = l.Value.Id,
-                    value = values is not null && values.TryGetValue(l.Key, m, out var reading) ? reading : (double?)null,
-                }).ToArray(),
+                legs = LegReadings(m, values),
                 at = atUtc, historical = atUtc is not null, source = atUtc is null ? null : history?.Id,
             };
         }
@@ -713,6 +707,17 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
             return new { ok = false, message = $"Could not build flow graph: {ex.Message}" };
         }
     }
+
+    /// <summary>Each two-pole breaker's leg channels, with what each reads.</summary>
+    private object[] LegReadings(string metric, IFlowValueSource? values)
+        => [.. BreakerLegs.Of(config.EnergyFlow).Select(l => new
+        {
+            id = l.Key,
+            label = config.EnergyFlow.Nodes.FirstOrDefault(n => string.Equals(n.Id, l.Key, StringComparison.OrdinalIgnoreCase))?.Label is { Length: > 0 } text ? text : l.Key,
+            kind = "breaker",
+            breaker = l.Value.Id,
+            value = values is not null && values.TryGetValue(l.Key, metric, out var reading) ? reading : (double?)null,
+        })];
 
     /// <summary>Each device's outlet states, alarms and whether its last poll is overdue.</summary>
     private async Task<object> BuildConditionsAsync(string? instance, CancellationToken ct)
@@ -2232,6 +2237,8 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
             DateTime? Instant(string key) => DateTime.TryParse(ctx.Request.Query[key].ToString(), null,
                 System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var instant)
                 ? instant : null;
+            if (SeriesWindow.Between(Instant("from"), Instant("to")) is null && Instant("from") is not null && Instant("to") is not null)
+                return Results.Json(new { ok = false, message = "Nothing recorded yet in this window." }, ConfigSchema.Json);
             if (SeriesWindow.Between(Instant("from"), Instant("to")) is { } picked)
             {
                 var stepPicked = SeriesWindow.ClampStep(int.TryParse(ctx.Request.Query["step"].ToString(), out var sp) ? sp : null, 300);

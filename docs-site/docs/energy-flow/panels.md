@@ -64,7 +64,18 @@ Click a breaker, or an empty slot, to edit it.
 
 Breakers reach the Flow diagram, Home Assistant, EmonCMS and Prometheus with no extra wiring. A panel has one feeder.
 
-The two channels of a 240 V breaker are not nodes of their own. They are listed on the breaker's row on **Nodes**, and as **Its legs** in the breaker's history. Links, groups, balance rows and tags set on a channel apply to the breaker.
+The two channels of a 240 V breaker are not nodes of their own. Each leg stays available:
+
+| Where | Shows |
+| --- | --- |
+| **Flow**, hover the breaker | Each leg's reading |
+| **History…** on the breaker, in Flow or Breaker Panels | Each leg under the chart. **split by leg** draws a line per leg |
+| **Nodes**, breaker's row | Channel ids. Click one to edit its bindings |
+| **Node Data** | Every reading of each channel |
+
+![Breaker history split by leg](../assets/screenshots/panel-history-legs.webp)
+
+Links, groups, balance rows and tags set on a channel apply to the breaker.
 
 ### Checks
 

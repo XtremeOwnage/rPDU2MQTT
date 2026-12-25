@@ -587,13 +587,11 @@ export function addPanelScheduleSection(nav: any, sections: any) {
     openHistorySheet({
       title: `${b.number}${b.description ? ' — ' + b.description : ''}${b.amps ? ` (${b.amps} A)` : ''}`,
       nodes: channels.length > 1 && b.node ? [b.node] : channels,
-      legs: channels.length > 1,
+      legs: channels.length > 1 ? channels : [],
       editNode: !(channels.length > 1 && b.derived),
       lineLabel: `${b.number}${b.description ? ' — ' + b.description : ''}`,
       labelOf,
       empty: GAPS[b.gap] || 'Nothing is measuring this breaker, so there is nothing to chart.',
-      parts: channels.length > 1 ? channels : [],
-      partsLabel: 'Its legs',
       footer: [toEditor],
     });
   };

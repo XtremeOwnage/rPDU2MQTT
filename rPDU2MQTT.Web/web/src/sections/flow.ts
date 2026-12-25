@@ -1,5 +1,5 @@
 // The Sankey: the energy hierarchy drawn as ribbons for one metric at one moment.
-import { activate, api, attachZoom, btn, el, ensure, formatMeasure, formatNum, instanceSelector, navLink, svgEl, toast, withInstance } from '../helpers.js';
+import { activate, api, attachZoom, btn, closeSheet, el, ensure, formatMeasure, formatNum, instanceSelector, navLink, svgEl, toast, withInstance } from '../helpers.js';
 import { busyInSection, liveWhileActive, realtimeLive } from '../realtime.js';
 import { configSaveUrl, setBaseline, refreshDirty } from '../dirty.js';
 import { state } from '../state.js';
@@ -322,8 +322,15 @@ export function addFlowSection(nav: any, sections: any) {
   };
 
   let cardFor: string | null = null;
-  const withReadings = (id: string, build: (readings: any[]) => any[]) => {
+  let breakerLegsNow: any[] = [], drawnUnits = '';
+  const legsOf = (id: string) => breakerLegsNow.filter(l => l.breaker === id);
+  const withReadings = (id: string, rows: (readings: any[]) => any[]) => {
     cardFor = id;
+    const legs = legsOf(id);
+    const perLeg = () => !legs.length ? [] : [el('div', { class: 'nh-head', text: 'Legs' }), ...legs.map(l => el('div', { class: 'nh-row' },
+      el('span', { class: 'nh-name', text: l.label }),
+      el('span', { class: 'nh-num', text: l.value == null ? '—' : formatMeasure(l.value, drawnUnits) })))];
+    const build = (readings: any[]) => rows([...perLeg(), ...readings]);
     if (historyQuery(hist)) return build([]);
     refreshReadings(withInstance('/api/flow/readings', instSel))
       .then(fresh => { if (fresh && cardFor === id) updateNodeCard(build(readingRows(id, measured()))); });
@@ -353,6 +360,8 @@ export function addFlowSection(nav: any, sections: any) {
     if (!mapped || !flowMap.holds(wrap)) wrap.innerHTML = '';
     ensureGroupState();
     const whole = graph;
+    breakerLegsNow = whole.legs || [];
+    drawnUnits = whole.units || '';
     if (drillTo && !(graph.nodes || []).some((n: any) => n.id === drillTo)) drillTo = null;
     graph = drilled(graph, drillTo);
     const visible = hideHiddenNodes((graph.nodes || []).slice(), (graph.links || []).slice());
@@ -465,6 +474,10 @@ export function addFlowSection(nav: any, sections: any) {
 
     const nodeHistory = (n: any, window?: string) => {
       const named = n.label || n.id;
+      // A breaker's own tier is edited on its panel.
+      const onPanel = String(n.id).startsWith('breaker:') && !(state.data?.EnergyFlow?.Nodes || []).some((x: any) => x.Id === n.id);
+      const toPanel = btn('Edit breaker', 'edit-only');
+      toPanel.onclick = () => { closeSheet(); (document.querySelector('nav a[data-label="Breaker Panels"]') as any)?.click(); };
       openHistorySheet({
         title: named,
         nodes: n.ids || [n.id],
@@ -472,9 +485,12 @@ export function addFlowSection(nav: any, sections: any) {
         labelOf: (id: string) => byId[id]?.label || id,
         metric: measured(),
         empty: 'Nothing is measuring this node, so there is nothing to chart.',
+        legs: n.ids?.length > 1 ? [] : legsOf(n.id).map(l => l.id),
         parts: n.ids?.length > 1 ? n.ids : (outgoing[n.id] || []).map((l: any) => l.target),
         partsLabel: n.ids?.length > 1 ? 'Feeds' : 'What it feeds',
         window,
+        editNode: !onPanel,
+        footer: onPanel ? [toPanel] : [],
       });
     };
 
