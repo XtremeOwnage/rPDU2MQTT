@@ -96,4 +96,35 @@ public class FlowSpanTests
         Assert.Equal(20, days[0]["Unbracked"]);
         Assert.False(days[1].ContainsKey("Unbracked"));
     }
+
+    [Theory]
+    [InlineData("untracked")]
+    [InlineData("residual")]
+    public void ASpanAddsUpEachDaysUntracked(string mode)
+    {
+        var flow = new EnergyFlowConfig
+        {
+            Nodes =
+            {
+                new() { Id = "main_panel", Kind = "panel", CreateUntracked = true },
+                new() { Id = "b1", Kind = "breaker" },
+                new() { Id = "Unbracked", Mode = mode },
+            },
+            Links = { new() { From = "main_panel", To = "b1" }, new() { From = "main_panel", To = "Unbracked" } },
+        };
+        // The panel recorded nothing on the second day.
+        IReadOnlyDictionary<string, double>[] days =
+        [
+            new Dictionary<string, double> { ["main_panel"] = 30, ["b1"] = 10, ["Unbracked"] = 3600 },
+            new Dictionary<string, double> { ["b1"] = 15, ["Unbracked"] = 25 },
+        ];
+        var shape = FlowGraphBuilder.Build(new PduData(), flow, "energy_d", new HistoricalFlowValueSource(days[0], "energy_d"));
+
+        var (totals, covered) = FlowSpan.Fold(FlowSpan.WithSlices(shape, flow, days));
+        var graph = FlowGraphBuilder.Build(new PduData(), flow, "energy_d", new HistoricalFlowValueSource(totals, "energy_d") { SlicesWorkedOut = true });
+
+        Assert.Equal(20, graph.Nodes.Single(n => n.Id == "Unbracked").Value);
+        Assert.Equal(20, graph.Links.Single(l => l.Target == "Unbracked").Value);
+        Assert.Equal(1, covered["Unbracked"]);
+    }
 }
