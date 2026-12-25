@@ -1,6 +1,6 @@
-import { el } from '../helpers.js';
-import { homeEnergy, selfSufficiencyPct, netSolarPct, sumKnown } from '../energy.js';
-import { barChart, KIND_COLOR, type Line } from '../charts.js';
+import { el, formatMeasure } from '../helpers.js';
+import { homeEnergy, selfSufficiencyPct, netSelfProducedPct, sumKnown } from '../energy.js';
+import { barChart, pieChart, KIND_COLOR, type Line } from '../charts.js';
 import { trendsPage, isReturn, signed } from './trends-shared.js';
 
 export function addTrendsSection(nav: any, sections: any) {
@@ -40,6 +40,21 @@ export function addTrendsSection(nav: any, sections: any) {
       };
       let drawn = 0;
 
+      // --- Shares of the window ----------------------------------------------------------------------
+      if (p.summable()) {
+        const total = (role: string, back: boolean) => Math.abs(sumKnown(sumOf(ofKind(role, (s: any) => isReturn(s) === back))) || 0);
+        const pies = ([
+          ['Sources', [['Solar', KIND_COLOR.solar, total('solar', false)], ['Battery out', KIND_COLOR.battery, total('battery', false)],
+            ['Grid import', KIND_COLOR.grid, total('grid', false)]]],
+          ['Uses', [['Home', KIND_COLOR.load, total('home', false)], ['Battery in', '#2f8f52', total('battery', true)],
+            ['Grid export', '#6fb0e0', total('grid', true)]]],
+        ] as [string, [string, string, number][]][])
+          .map(([title, slices]) => ({ title, slices: slices.filter(([, , v]) => v > 0).map(([label, color, value]) => ({ label, color, value })) }))
+          .filter(x => x.slices.length > 1);
+        if (pies.length) p.charts.appendChild(el('div', { class: 'trend-pies' }, ...pies.map(x =>
+          el('div', { class: 'trend-pie' }, el('h3', { text: x.title }), pieChart({ slices: x.slices, units })))));
+      }
+
       // --- Grid ------------------------------------------------------------------------------------
       const gridSupply = ofKind('grid', (s: any) => !isReturn(s));
       const gridReturn = ofKind('grid', (s: any) => isReturn(s));
@@ -48,7 +63,7 @@ export function addTrendsSection(nav: any, sections: any) {
         const exports_ = gridReturn.length ? sumOf(gridReturn) : null;
         const gridLines: Line[] = [{ label: 'Import', color: KIND_COLOR.grid, values: sumOf(gridSupply) }];
         if (exports_) gridLines.push({ label: 'Export', color: '#6fb0e0', values: exports_ });
-        p.section(p.perDay() ? 'Grid per day' : 'Grid',
+        p.section(p.perDay() ? `Grid per ${p.period()}` : 'Grid',
           exports_ ? 'Import above zero, export below.' : 'Import.',
           barChart({ days, lines: gridLines, units, stacked: true, kind: p.kind(), log: p.log(), partial, fitTo: p.fitTo() }), gridLines);
         drawn++;
@@ -65,15 +80,17 @@ export function addTrendsSection(nav: any, sections: any) {
           ...(gridIn ? { grid: gridIn[d] } : {}),
           ...(load ? { load: load[d] } : {}),
         });
-        const ns = days.map((_, d) => solar ? netSolarPct(homeOn(d), solar[d]) : null);
+        const back = gridReturn.length ? sumOf(gridReturn) : null;
+        const ns = days.map((_, d) => imported?.[d] != null && back?.[d] != null
+          ? netSelfProducedPct(homeOn(d), imported[d]! + back[d]!) : null);
         const ss = days.map((_, d) => gridIn && imported ? selfSufficiencyPct(homeOn(d), imported[d]) : null);
         const shareLines: Line[] = [];
-        if (ns.some(v => v != null)) shareLines.push({ label: 'Net solar coverage', color: KIND_COLOR.solar, values: ns });
+        if (ns.some(v => v != null)) shareLines.push({ label: 'Self-produced (net)', color: KIND_COLOR.solar, values: ns });
         if (ss.some(v => v != null)) shareLines.push({ label: 'Self-sufficiency', color: 'var(--good)', values: ss });
         if (shareLines.length) {
           const top = Math.max(100, ...ns.map(v => v ?? 0));
-          p.section(p.perDay() ? 'Solar share per day' : 'Solar share',
-            'Net solar coverage is solar produced ÷ home energy, and can pass 100%. Self-sufficiency is the home energy not taken from the grid.',
+          p.section(p.perDay() ? `Solar share per ${p.period()}` : 'Solar share',
+            'Share of home energy. Net counts export against import.',
             barChart({ days, lines: shareLines, units: '%', stacked: false, kind: 'line', max: top, pct: true, ref: 100, partial, fitTo: p.fitTo() }), shareLines);
           drawn++;
         }
@@ -94,7 +111,7 @@ export function addTrendsSection(nav: any, sections: any) {
           if (v.some(x => x != null)) supplyLines.push({ label, color: colour, values: v });
         });
       if (supplyLines.length > 1) {
-        p.section(p.perDay() ? `Where the day’s ${p.metricName()} came from` : `Where the ${p.metricName()} is coming from`,
+        p.section(p.perDay() ? `Where the ${p.period()}’s ${p.metricName()} came from` : `Where the ${p.metricName()} is coming from`,
           'Supply above zero; battery charge and grid export below.',
           barChart({ days, lines: supplyLines, units, stacked: true, kind: p.kind(), log: p.log(), partial, fitTo: p.fitTo() }), supplyLines);
         drawn++;
@@ -138,7 +155,7 @@ export function addTrendsSection(nav: any, sections: any) {
       const shown = columns.filter(([, v]) => v && v.some(x => x != null)) as [string, (number | null)[]][];
       if (p.summable() && shown.length) {
         const col = (name: string) => shown.find(([label]) => label === name)?.[1] || null;
-        const fig = (v: number | null) => v == null ? '—' : (Math.round(v * (p.cost() ? 100 : 10)) / (p.cost() ? 100 : 10)).toLocaleString('en-US');
+        const fig = (v: number | null) => v == null ? '—' : formatMeasure(Math.round(v * (p.cost() ? 100 : 10)) / (p.cost() ? 100 : 10), units);
         const share = (of: (number | null)[] | null, by: (number | null)[] | null, f: (home: number, x: number) => number | null) => {
           if (!of || !by) return null;
           const both = days.map((_, d) => d).filter(d => of[d] != null && by[d] != null);
@@ -150,15 +167,15 @@ export function addTrendsSection(nav: any, sections: any) {
             el('div', { class: 'trend-sum-value', text: value }),
             el('div', { class: 'trend-sum-sub', text: sub })));
         const home = col('Load'), sol = col('Solar'), net = col('Net grid'), inn = col('Grid used'), out = col('Grid exported');
-        const soFar = partial ? 'incl. today so far' : `over ${days.length} ${p.perDay() ? 'days' : 'readings'}`;
-        if (home) tile('Home', `${fig(sumKnown(home))} ${units}`, soFar, 'home', 'Measured load, else the balance of the measured sources.');
-        if (sol) tile('Solar', `${fig(sumKnown(sol))} ${units}`, soFar, 'solar', 'Solar produced in the window.');
-        if (net) tile('Net grid', `${fig(sumKnown(net))} ${units}`,
+        const soFar = partial ? 'incl. today so far' : `over ${days.length} ${p.perDay() ? `${p.period()}s` : 'readings'}`;
+        if (home) tile('Home', fig(sumKnown(home)), soFar, 'home', 'Measured load, else the balance of the measured sources.');
+        if (sol) tile('Solar', fig(sumKnown(sol)), soFar, 'solar', 'Solar produced in the window.');
+        if (net) tile('Net grid', fig(sumKnown(net)),
           out ? `${fig(sumKnown(inn || []))} in · ${fig(sumKnown(out))} out` : 'all import', 'grid', 'Grid used − grid exported.');
         const ss = share(home, inn, (h, x) => selfSufficiencyPct(h, x));
         if (ss != null) tile('Self-sufficiency', `${Math.round(ss)}%`, 'not from the grid', 'battery', 'Over the days with both a load and a grid reading.');
-        const ns = share(home, sol, (h, x) => netSolarPct(h, x));
-        if (ns != null) tile('Net solar', `${Math.round(ns)}%`, 'solar ÷ home energy', 'solar', 'Over the days with both a load and a solar reading.');
+        const ns = out ? share(home, net, (h, x) => netSelfProducedPct(h, x)) : null;
+        if (ns != null) tile('Self-produced (net)', `${Math.round(ns)}%`, 'export counted against import', 'solar', 'Over the days with both a load and a net grid reading.');
 
         const scale = p.cost() ? 100 : 10;
         const num = (v: number | null) => (v == null ? '—' : Math.round(v * scale) / scale === 0 ? '0' : (Math.round(v * scale) / scale).toLocaleString('en-US'));
@@ -167,7 +184,7 @@ export function addTrendsSection(nav: any, sections: any) {
           Load: 'Measured load, else the balance of the measured sources.',
           'Net grid': 'Grid used − grid exported.',
         };
-        table.appendChild(el('thead', {}, el('tr', {}, el('th', { text: p.perDay() ? 'Day' : 'At' }),
+        table.appendChild(el('thead', {}, el('tr', {}, el('th', { text: !p.perDay() ? 'At' : p.period() === 'week' ? 'Week of' : 'Day' }),
           ...shown.map(([label]) => el('th', { text: `${label} (${units})`, title: why[label] || '' })))));
         const rows = el('tbody');
         days.map((day, d) => ({ day, d })).reverse().forEach(({ day, d }) => {
@@ -194,7 +211,7 @@ export function addTrendsSection(nav: any, sections: any) {
           }));
         });
         table.appendChild(el('tfoot', {}, foot));
-        tableBox.appendChild(el('h3', { text: p.perDay() ? 'Day by day' : 'Reading by reading' }));
+        tableBox.appendChild(el('h3', { text: !p.perDay() ? 'Reading by reading' : p.period() === 'week' ? 'Week by week' : 'Day by day' }));
         tableBox.appendChild(table);
       }
 

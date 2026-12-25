@@ -8,23 +8,21 @@ const schema = JSON.parse(await readFile(new URL('./schema.fixture.json', import
   .filter(n => n.key !== '_README');
 const fail = (m) => { console.error('trends check FAILED: ' + m); process.exit(1); };
 
-// Day-end readings of the energy counter: one before the window, then seven days. Nothing read at the end of
-// the third day, which empties the third and fourth, since each day is the rise from the reading before it.
+// Seven daily totals, two of them missing.
 const series = {
-  ok: true, metric: 'energy', units: 'kWh', source: 'prometheus',
-  days: ['2026-07-31', '2026-08-01', '2026-08-02', '2026-08-03', '2026-08-04', '2026-08-05', '2026-08-06', '2026-08-07'],
+  ok: true, metric: 'energy_d', units: 'kWh', source: 'prometheus',
+  days: ['2026-08-01', '2026-08-02', '2026-08-03', '2026-08-04', '2026-08-05', '2026-08-06', '2026-08-07'],
   partial: '2026-08-07',
   series: [
-    { node: 'solar', label: 'Solar', kind: 'solar', balance: 'solar', values: [100, 130, 162, null, 200, 228, 262, 297] },
+    { node: 'solar', label: 'Solar', kind: 'solar', balance: 'solar', values: [30, 32, null, null, 28, 34, 35] },
     // The strings the PV total is grouped from: the same energy again, which a per-kind total must not add.
-    { node: 'mppt_1', label: 'MPPT 1', kind: 'solar', within: 'solar', values: [60, 78, 97, null, 120, 137, 157, 178] },
-    { node: 'mppt_2', label: 'MPPT 2', kind: 'solar', within: 'solar', values: [40, 52, 65, null, 80, 91, 105, 119] },
-    { node: 'grid', label: 'Grid', kind: 'grid', balance: 'grid', values: [50, 55, 59, null, 70, 79, 85, 88] },
-    // The battery counter was re-based on the last day: what it reads is what has run since.
-    { node: 'battery', label: 'Battery', kind: 'battery', balance: 'battery', values: [20, 28, 37, null, 50, 57, 59, 2] },
-    { node: 'battery#in', label: 'Battery (charging)', kind: 'battery', balance: 'battery', values: [30, 40, 51, null, 60, 69, 72, 80] },
+    { node: 'mppt_1', label: 'MPPT 1', kind: 'solar', within: 'solar', values: [18, 19, null, null, 17, 20, 21] },
+    { node: 'mppt_2', label: 'MPPT 2', kind: 'solar', within: 'solar', values: [12, 13, null, null, 11, 14, 14] },
+    { node: 'grid', label: 'Grid', kind: 'grid', balance: 'grid', values: [5, 4, null, null, 9, 6, 3] },
+    { node: 'battery', label: 'Battery', kind: 'battery', balance: 'battery', values: [8, 9, null, null, 7, 2, 2] },
+    { node: 'battery#in', label: 'Battery (charging)', kind: 'battery', balance: 'battery', values: [10, 11, null, null, 9, 3, 8] },
     // Nothing read from the export meter at the end of the last day: the import is known, the net is not.
-    { node: 'grid#in', label: 'Grid (export)', kind: 'grid', balance: 'grid', values: [5, 6, 8, null, 10, 14, 14, null] },
+    { node: 'grid#in', label: 'Grid (export)', kind: 'grid', balance: 'grid', values: [1, 2, null, null, 4, 0, null] },
   ],
 };
 
@@ -67,10 +65,15 @@ await new Promise(r => setTimeout(r, 300));
 
 const sec = query(getEl('sections'), '.section', true).find(s => s.classList.contains('active'));
 if (!sec) fail('clicking Trends activated no section');
-if (!asked.length || !/days=31/.test(asked[0]) || !/metric=energy(&|$)/.test(asked[0])) fail(`the default range was not requested as the energy counter: ${asked[0]}`);
+if (!asked.length || !/days=30/.test(asked[0]) || !/metric=energy_d(&|$)/.test(asked[0])) fail(`the default range was not requested as daily totals: ${asked[0]}`);
 
-const charts = query(sec, 'svg', true);
-const headings = query(sec, 'h3', true).map(h => h.textContent);
+// The shares of the window, as pies: solar 159 of 159 + 28 out of the battery + 27 imported.
+const pies = query(sec, '.trend-pie', true);
+if (pies.map(p => query(p, 'h3').textContent).join() !== 'Sources,Uses') fail(`the pies are wrong: ${pies.map(p => p.textContent).join(' | ')}`);
+if (query(pies[0], 'path', true).length !== 3 || !/Solar\s*74\.3%\s*159 kWh/.test(pies[0].textContent)) fail(`the sources pie is wrong: ${pies[0].textContent}`);
+
+const charts = query(sec, 'svg', true).filter(s => s.attrs.class === 'trend-chart');
+const headings = query(sec, 'h3', true).map(h => h.textContent).filter(h => !['Sources', 'Uses'].includes(h));
 for (const want of ['Grid per day', 'Solar share per day', 'Where the day’s energy came from'])
   if (!headings.includes(want)) fail(`no "${want}" chart (got: ${headings.join(', ')})`);
 
@@ -117,15 +120,6 @@ if (cellsOn('2026-08-05').join('|') !== '31|28|9|7|9|4|5') fail(`the day's row d
 if (cellsOn('2026-08-07')[4] !== '3') fail(`the import for the last day is wrong: ${cellsOn('2026-08-07').join('|')}`);
 if (cellsOn('2026-08-07')[6] !== '—') fail(`a net was given for a day with no export reading: ${cellsOn('2026-08-07').join('|')}`);
 
-// A counter that was re-based is counted from zero, and the cell says the day may have been more.
-const lastRow = bodyRows.find(r => r.dataset.day === '2026-08-07');
-if (cellsOn('2026-08-07')[3] !== '2') fail(`a re-based counter was not counted from zero: ${cellsOn('2026-08-07').join('|')}`);
-const resetCell = query(lastRow, 'td', true)[3];
-if (!resetCell.classList.contains('is-reset')) fail('a day counted from a reset counter is not marked');
-if (!/known to have run since/.test(resetCell.title || resetCell.attrs?.title || '')) fail('the mark does not say what it means');
-if (!/1 counted from a counter reset/.test(query(sec, 'span', true).map(x => x.textContent).join(' ')))
-  fail('the page does not say how many readings came from a reset counter');
-
 // A day nothing reported is empty, not zero.
 if (cellsOn('2026-08-03').some(c => c !== '—')) fail(`a day with no readings was given numbers: ${cellsOn('2026-08-03').join('|')}`);
 // The strings the PV total is made of are not added to it here either.
@@ -137,9 +131,9 @@ if (!/readings are missing/.test(totals[1].title || totals[1].attrs?.title || ''
 // The window in figures above the charts: the same solar total as the table's footer.
 const sum = query(sec, '.trend-sum');
 if (!sum || !/Solar\s*159 kWh/.test(sum.textContent)) fail(`the window summary does not give the solar total: ${sum?.textContent}`);
-if (!/Self-sufficiency/.test(sum.textContent) || !/Net solar/.test(sum.textContent)) fail(`the window summary has no shares: ${sum.textContent}`);
+if (!/Self-sufficiency/.test(sum.textContent) || !/Self-produced \(net\)/.test(sum.textContent)) fail(`the window summary has no shares: ${sum.textContent}`);
 
-// Net solar coverage and self-sufficiency share one chart, as two lines on one percent axis.
+// Net self-production and self-sufficiency share one chart, as two lines on one percent axis.
 // Self-sufficiency on 2026-08-05: home 28 + (7 - 9) + (9 - 4) = 31, of which 9 was imported: 70.97%.
 const ssChart = charts[headings.indexOf('Solar share per day')];
 const ssHits = query(ssChart, 'rect', true).filter(r => (r.attrs.class || '') === 'trend-hit');
@@ -149,11 +143,11 @@ if (!query(sandbox.document.body, '.trend-card').textContent.includes('70.97')) 
 ssHits.find(h => h.attrs['data-day'] === '2026-08-03').dispatch('mouseenter', { clientX: 10, clientY: 10 });
 if (!/no reading|—/.test(query(sandbox.document.body, '.trend-card').textContent)) fail('a day missing an input was given a percentage anyway');
 
-// Net solar on 2026-08-05: 28 of the home's 31: 90.32%, with a reference line at 100%.
+// Net on 2026-08-05: 31 used less 9 - 4 from the grid: 83.87%, with a reference line at 100%.
 const nsChart = ssChart;
 query(nsChart, 'rect', true).filter(r => (r.attrs.class || '') === 'trend-hit')
   .find(h => h.attrs['data-day'] === '2026-08-05').dispatch('mouseenter', { clientX: 10, clientY: 10 });
-if (!query(sandbox.document.body, '.trend-card').textContent.includes('90.32')) fail('net solar coverage for the day is wrong');
+if (!query(sandbox.document.body, '.trend-card').textContent.includes('83.87')) fail('net self-production for the day is wrong');
 if (!query(nsChart, 'line', true).some(l => l.attrs.class === 'trend-ref')) fail('no 100% line on the net solar chart');
 
 // Charge and export are below the line and subtract: 28 + 7 + 9 - 9 - 4 = 31.
@@ -179,6 +173,14 @@ if (!intervalSel) fail('no interval control on the whole-system page');
 rangeSel.value = 'days=7';
 rangeSel.onchange({});
 await new Promise(r => setTimeout(r, 300));
+intervalSel.value = 'week';
+intervalSel.onchange({});
+await new Promise(r => setTimeout(r, 300));
+if (/step=/.test(asked.at(-1))) fail(`weeks were not read from daily totals: ${asked.at(-1)}`);
+const weekRows = query(query(sec, '.trend-table'), 'tr', true).filter(r => r.dataset.day);
+if (weekRows.map(r => r.dataset.day).join() !== '2026-08-02,2026-07-26') fail(`the weeks are wrong: ${weekRows.map(r => r.dataset.day).join()}`);
+if (query(weekRows[0], 'td', true)[1].textContent !== '129') fail(`the week's solar is wrong: ${weekRows[0].textContent}`);
+if (!query(sec, 'h3', true).some(h => h.textContent === 'Grid per week')) fail('the grid is not charted per week');
 intervalSel.value = '3600';
 intervalSel.onchange({});
 await new Promise(r => setTimeout(r, 300));

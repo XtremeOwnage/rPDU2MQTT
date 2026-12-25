@@ -10,7 +10,7 @@ const schema = JSON.parse(await readFile(new URL('./schema.fixture.json', import
 const fail = (m) => { console.error('timeline check FAILED: ' + m); process.exit(1); };
 const tick = (ms = 60) => new Promise(r => setTimeout(r, ms));
 
-// Day-end readings of the energy counter, one before the window then seven days, each ending at 05:00 UTC.
+// Seven daily totals, each ending at 05:00 UTC.
 const dayEnd = (i) => new Date(Date.UTC(2026, 6, 31, 5) + i * 86_400_000).toISOString();
 const nodes = [
   { node: 'solar', label: 'Solar', kind: 'solar' },
@@ -19,9 +19,9 @@ const nodes = [
 ];
 const whole = {
   ok: true, metric: 'energy', units: 'kWh', source: 'prometheus',
-  days: Array.from({ length: 8 }, (_, i) => dayEnd(i).slice(0, 10)),
-  at: Array.from({ length: 8 }, (_, i) => dayEnd(i)),
-  series: nodes.map((n, k) => ({ ...n, values: Array.from({ length: 8 }, (_, i) => 100 * (k + 1) + i * 10 * (k + 1)) })),
+  days: Array.from({ length: 7 }, (_, i) => dayEnd(i + 1).slice(0, 10)),
+  at: Array.from({ length: 7 }, (_, i) => dayEnd(i + 1)),
+  series: nodes.map((n, k) => ({ ...n, values: Array.from({ length: 7 }, () => 10 * (k + 1)) })),
 };
 // A picked stretch comes back sampled, not as daily totals.
 const detail = {

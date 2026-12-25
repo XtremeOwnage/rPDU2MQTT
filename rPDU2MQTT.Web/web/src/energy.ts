@@ -32,11 +32,6 @@ export function netSelfProducedPct(home: number | null, gridNet: number | null):
   return Math.max(0, ((home - gridNet) / home) * 100);
 }
 
-export function netSolarPct(home: number | null, solar: number | null): number | null {
-  if (home == null || solar == null || home <= 0) return null;
-  return Math.max(0, (solar / home) * 100);
-}
-
 export function shareBand(pct: number): number {
   return pct > 90 ? 1 : pct > 75 ? 2 : pct > 50 ? 3 : pct > 25 ? 4 : 5;
 }
