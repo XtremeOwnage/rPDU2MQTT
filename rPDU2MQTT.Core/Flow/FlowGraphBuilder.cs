@@ -344,7 +344,9 @@ public static class FlowGraphBuilder
             var uid = UntrackedNode.IdFor(n.Id);
             if (!label.ContainsKey(uid)) label[uid] = UntrackedNode.LabelFor(label.TryGetValue(n.Id, out var pl) ? pl : n.Id);
             if (!kind.ContainsKey(uid)) kind[uid] = "unmeasured";
-            if (AddEdgeSafe(n.Id, uid)) untrackedIds.Add(uid);
+            if (!AddEdgeSafe(n.Id, uid)) continue;
+            untrackedIds.Add(uid);
+            if (live is HistoricalFlowValueSource { SlicesWorkedOut: true } && live.TryGetValue(uid, metric, out var workedOut)) leaf[uid] = workedOut;
         }
 
         var (legMissing, offLeg, dcNodes) = viewLeg is { } onLeg

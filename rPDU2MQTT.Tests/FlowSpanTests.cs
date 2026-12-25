@@ -100,7 +100,8 @@ public class FlowSpanTests
     [Theory]
     [InlineData("untracked")]
     [InlineData("residual")]
-    public void ASpanAddsUpEachDaysUntracked(string mode)
+    [InlineData(null)]
+    public void ASpanAddsUpEachDaysUntracked(string? mode)
     {
         var flow = new EnergyFlowConfig
         {
@@ -108,23 +109,29 @@ public class FlowSpanTests
             {
                 new() { Id = "main_panel", Kind = "panel", CreateUntracked = true },
                 new() { Id = "b1", Kind = "breaker" },
-                new() { Id = "Unbracked", Mode = mode },
             },
-            Links = { new() { From = "main_panel", To = "b1" }, new() { From = "main_panel", To = "Unbracked" } },
+            Links = { new() { From = "main_panel", To = "b1" } },
         };
+        // With no entry of its own, the panel's untracked node is made for it.
+        var id = mode is null ? UntrackedNode.IdFor("main_panel") : "Unbracked";
+        if (mode is not null)
+        {
+            flow.Nodes.Add(new() { Id = id, Mode = mode });
+            flow.Links.Add(new() { From = "main_panel", To = id });
+        }
         // The panel recorded nothing on the second day.
         IReadOnlyDictionary<string, double>[] days =
         [
-            new Dictionary<string, double> { ["main_panel"] = 30, ["b1"] = 10, ["Unbracked"] = 3600 },
-            new Dictionary<string, double> { ["b1"] = 15, ["Unbracked"] = 25 },
+            new Dictionary<string, double> { ["main_panel"] = 30, ["b1"] = 10, [id] = 3600 },
+            new Dictionary<string, double> { ["b1"] = 15, [id] = 25 },
         ];
         var shape = FlowGraphBuilder.Build(new PduData(), flow, "energy_d", new HistoricalFlowValueSource(days[0], "energy_d"));
 
         var (totals, covered) = FlowSpan.Fold(FlowSpan.WithSlices(shape, flow, days));
         var graph = FlowGraphBuilder.Build(new PduData(), flow, "energy_d", new HistoricalFlowValueSource(totals, "energy_d") { SlicesWorkedOut = true });
 
-        Assert.Equal(20, graph.Nodes.Single(n => n.Id == "Unbracked").Value);
-        Assert.Equal(20, graph.Links.Single(l => l.Target == "Unbracked").Value);
-        Assert.Equal(1, covered["Unbracked"]);
+        Assert.Equal(20, graph.Nodes.Single(n => n.Id == id).Value);
+        Assert.Equal(20, graph.Links.Single(l => l.Target == id).Value);
+        Assert.Equal(1, covered[id]);
     }
 }
