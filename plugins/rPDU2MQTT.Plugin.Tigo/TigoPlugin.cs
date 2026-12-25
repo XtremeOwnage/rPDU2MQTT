@@ -270,7 +270,7 @@ public sealed class TigoPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
         if (r.Standby) return new(HealthLevel.Good, "Standby", "another process reads this gateway");
         if (!r.Connected) return new(HealthLevel.Bad, "Not connected", r.LastError ?? "connecting");
         if (r.Bus.OtherController && r.Settings.Kind == TigoMode.Poll)
-            return new(HealthLevel.Warn, "Another controller on the bus", $"a CCA is polling, so Poll mode is not transmitting; it resumes {TigoBus.ControllerGone.TotalSeconds:0} s after the CCA goes quiet, or switch to Listen");
+            return new(HealthLevel.Warn, "Another controller on the bus", $"a CCA is polling, so Poll mode is not transmitting; it resumes {TigoBus.ControllerGone.TotalMinutes:0} min after the CCA goes quiet, or switch to Listen");
         if (r.Settings.Kind == TigoMode.Poll && r.Bus.GatewayId is null && r.Bus.LastAnswerUtc is null)
             return new(HealthLevel.Warn, "Looking for the TAP", $"no TAP answered gateway id {string.Join(" or ", TigoBus.ProbeIds.Select(i => i.ToString("X4")))}; set the gateway id, and check A/B wiring and the gateway's serial settings (38400 8N1, raw TCP)");
         if (r.SilentSeconds(nowUtc) is { } quiet)
