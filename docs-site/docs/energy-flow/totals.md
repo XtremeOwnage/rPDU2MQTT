@@ -15,6 +15,8 @@ title: Totals and counters
 - For a node with an energy source, `energy_d` is the counter's rise since the boundary.
 - For a node with power only, `energy_d` needs **Derive kWh from power** (`Aggregation.Enabled`).
 - A counter that goes backwards is treated as a reset. Energy before it is kept.
+- When a node's energy source is changed, counting continues from the new counter's first reading. Energy already counted today is kept.
+- When a counter is silent across the day boundary for more than 15 minutes and has risen by more than 0.1 kWh when it returns, that rise is added to the lifetime total only. `energy_d` is left empty until the next day boundary.
 - Set `PeriodTimeZone` or `TZ`. Diagnostics flags an unset or unknown zone.
 
 Settings: [Flow settings](flow.md#settings).

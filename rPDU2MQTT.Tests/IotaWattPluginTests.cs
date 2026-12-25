@@ -115,15 +115,19 @@ public class IotaWattPluginTests
     }
 
     [Fact]
-    public async Task TodaysEnergy_IsWattHoursSinceMidnight_InKilowattHours()
+    public async Task TodaysEnergy_IsWattHoursSinceThePeriodStart_InKilowattHours()
     {
         var (plugin, device) = Plugin(Settings("main"),
             url => url.Contains("show=series") ? Ok(Series) : Ok(Live([5432.1])),
-            null, ("house", Bind("Main", "energy", accumulation: "period")));
+            null);
+        var cfg = new Config();
+        cfg.EnergyFlow.Aggregation.PeriodTimeZone = "America/Chicago";
+        cfg.EnergyFlow.Aggregation.PeriodStartHour = 2;
+        await plugin.ReconcileAsync(cfg, [new SourceBinding("house", "energy", Bind("Main", "energy", accumulation: "period"))], CancellationToken.None);
 
         await plugin.PollAsync(Settings("main"), Now, CancellationToken.None);
 
-        Assert.Contains(device.Requests, r => r.Contains("select=[Main.wh]&begin=d&end=s&group=all"));
+        Assert.Contains(device.Requests, r => r.Contains($"select=[Main.wh]&begin={Unix(new DateTime(2026, 10, 23, 7, 0, 0, DateTimeKind.Utc))}&end=s&group=all"));
         var key = Assert.Single(plugin.ReportedKeys);
         Assert.True(plugin.TryGetValue("house", key.Metric, Now, out var kwh));
         Assert.Equal(5.4321, kwh, 4);
