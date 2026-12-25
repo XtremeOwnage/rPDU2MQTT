@@ -251,7 +251,9 @@ public static class FlowGraphBuilder
                     .Distinct(StringComparer.OrdinalIgnoreCase)
                     .ToList();
                 if (tagged.Count > 0) tags[n.Id] = tagged;
-                if (live is not null && live.TryGetValue(n.Id, metric, out var liveValue))
+                // History works a derived slice out again rather than trust the stored figure.
+                var derivedSlice = live is { Exclusive: true } && UntrackedNode.Derived(n);
+                if (!derivedSlice && live is not null && live.TryGetValue(n.Id, metric, out var liveValue))
                 {
                     // A live reading is authoritative even at 0: solar at night generates nothing.
                     leaf[n.Id] = Math.Max(0, liveValue);
