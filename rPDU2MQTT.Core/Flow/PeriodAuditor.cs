@@ -1,40 +1,40 @@
 namespace rPDU2MQTT.Core.Flow;
 
-/// <summary>
-/// The period-counter audit: holds every binding's verdict, applies <see cref="PeriodCounterAudit"/>, and
-/// persists through <see cref="IPeriodAuditStore"/>.
-///
-/// <para>
-/// Withholding is a correctness decision — it is what keeps a counter that has been contradicted from being
-/// published as the day's total — so it is synchronous: the answer has to be in hand before the reading
-/// goes anywhere.
-/// </para>
-/// </summary>
-public sealed class PeriodAuditor : IPeriodAuditor
+/// <summary>Holds every binding's verdict, applies <see cref="PeriodCounterAudit"/>, and saves changes in the background.</summary>
+public sealed class PeriodAuditor : IPeriodAuditor, IDisposable
 {
     private readonly IPeriodAuditStore store;
     private readonly Dictionary<string, PeriodCounterAudit.State> audit = new(StringComparer.Ordinal);
     private readonly Action<string> warn;
     private readonly object gate = new();
+    private readonly object storeGate = new();   // always taken before gate
     private readonly Func<bool> mayPersist;
+    private bool loaded;
+    private bool dirty;
+    private bool saving;
 
-    /// <param name="mayPersist">Whether this process may write the verdicts — false on a standby (#506), which
-    /// judges the readings it shows but leaves the shared record to the leader.</param>
+    /// <param name="mayPersist">Whether this process may write the verdicts; false on a standby.</param>
     public PeriodAuditor(IPeriodAuditStore store, Action<string>? warn = null, Func<bool>? mayPersist = null)
     {
         this.store = store;
         this.warn = warn ?? (m => Serilog.Log.Warning(m));
         this.mayPersist = mayPersist ?? (() => true);
-        foreach (var (k, v) in store.Load()) audit[k] = v;
+        Reload();
     }
 
-    /// <summary>Take up the shared record again — on becoming the leader, where the last one left it.</summary>
+    /// <summary>Replace what is held with the shared record. A failed read keeps what is held.</summary>
     public void Reload()
     {
-        lock (gate)
+        lock (storeGate)
         {
-            audit.Clear();
-            foreach (var (k, v) in store.Load()) audit[k] = v;
+            var read = store.TryLoad(out var states);
+            lock (gate)
+            {
+                loaded = read;
+                if (!read) return;
+                audit.Clear();
+                foreach (var (k, v) in states) audit[k] = v;
+            }
         }
     }
 
@@ -57,14 +57,74 @@ public sealed class PeriodAuditor : IPeriodAuditor
             audit.TryGetValue(key, out var prior);
             var allowed = PeriodCounterAudit.Allow(audit, periodKey, nodeId, source, direction, value, warn);
 
-            // Only when something moved. The high-water mark changes on most readings, and the store is a
-            // file or a cache round-trip.
             var next = audit.TryGetValue(key, out var after) ? after : null;
             if (mayPersist() && (prior is null || next is null
                 || prior.PeriodKey != next.PeriodKey || prior.HighWater != next.HighWater || prior.Contradicted != next.Contradicted))
-                store.Save(new Dictionary<string, PeriodCounterAudit.State>(audit));
+            {
+                dirty = true;
+                if (!saving)
+                {
+                    saving = true;
+                    _ = Task.Run(SavePending);
+                }
+            }
 
             return allowed;
         }
     }
+
+    private void SavePending()
+    {
+        while (true)
+        {
+            var saved = Flush();
+            lock (gate)
+            {
+                if (saved && dirty) continue;
+                saving = false;
+                return;
+            }
+        }
+    }
+
+    /// <summary>Write any unsaved change now. False when the store could not be read or written.</summary>
+    public bool Flush()
+    {
+        lock (storeGate)
+        {
+            try
+            {
+                lock (gate) if (!dirty) return true;
+                if (!loaded && !TryMerge()) return false;
+
+                Dictionary<string, PeriodCounterAudit.State> copy;
+                lock (gate)
+                {
+                    copy = new(audit);
+                    dirty = false;
+                }
+                store.Save(copy);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                warn($"Could not save the period-counter audit ({ex.Message}).");
+                return false;
+            }
+        }
+    }
+
+    // Saving over a record that was never read would erase its verdicts.
+    private bool TryMerge()
+    {
+        if (!store.TryLoad(out var states)) return false;
+        lock (gate)
+        {
+            foreach (var (k, v) in states) audit[k] = v;
+            loaded = true;
+        }
+        return true;
+    }
+
+    public void Dispose() => Flush();
 }

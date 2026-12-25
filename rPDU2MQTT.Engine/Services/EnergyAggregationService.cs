@@ -226,6 +226,7 @@ public sealed class EnergyAggregationService : BackgroundService, IFlowValueSour
     {
         var next = new Dictionary<string, EnergyState>(states, StringComparer.OrdinalIgnoreCase);
         var periodKey = Periods ? EnergyPeriod.KeyFor(now, zone, cfg.EnergyFlow.Aggregation.PeriodStartHour) : null;
+        DateTime? periodStart = Periods ? EnergyPeriod.PeriodStart(now, zone, cfg.EnergyFlow.Aggregation.PeriodStartHour) : null;
         var sampled = 0;
 
         static EnergyState Prev(Dictionary<string, EnergyState> d, string k) => d.TryGetValue(k, out var s) ? s : EnergyState.Empty;
@@ -237,13 +238,13 @@ public sealed class EnergyAggregationService : BackgroundService, IFlowValueSour
 
             if (Periods && upstream.TryGetValue(id, EnergyMetric, out var counter))
             {
-                next[id] = Rebuild(id, ObserveLifetime(id, "energy", Resume(Prev(next, id)), counter, now, periodKey), now);
+                next[id] = Rebuild(id, ObserveLifetime(id, "energy", Held(next, node, id, "out", periodKey), counter, now, periodKey, periodStart), now);
                 sampled++;
             }
             else if (Periods && (upstream.TryGetValue(id, FlowMetricKey.DailyCounter, out var daily)
                                  || upstream.TryGetValue(id, EnergyPeriod.Metric, out daily)))
             {
-                next[id] = EnergyIntegrator.Observe(Resume(Prev(next, id)), daily, now, periodKey);
+                next[id] = EnergyIntegrator.Observe(Held(next, node, id, "out", periodKey), daily, now, periodKey, periodStart);
                 sampled++;
             }
             else if (Integrating && upstream.TryGetValue(id, PowerMetric, out var watts))
@@ -255,7 +256,7 @@ public sealed class EnergyAggregationService : BackgroundService, IFlowValueSour
             var inId = id + FlowMetricKey.InSuffix;
             if (Periods && upstream.TryGetValue(id, EnergyInMetric, out var inCounter))
             {
-                next[inId] = Rebuild(inId, ObserveLifetime(id, "energy (in)", Resume(Prev(next, inId)), inCounter, now, periodKey), now);
+                next[inId] = Rebuild(inId, ObserveLifetime(id, "energy (in)", Held(next, node, inId, "in", periodKey), inCounter, now, periodKey, periodStart), now);
                 sampled++;
 
                 AuditDirection(id, next, now);
@@ -263,7 +264,7 @@ public sealed class EnergyAggregationService : BackgroundService, IFlowValueSour
             else if (Periods && (upstream.TryGetValue(id, DailyCounterInMetric, out var dailyIn)
                                  || upstream.TryGetValue(id, PeriodInMetric, out dailyIn)))
             {
-                next[inId] = EnergyIntegrator.Observe(Resume(Prev(next, inId)), dailyIn, now, periodKey);
+                next[inId] = EnergyIntegrator.Observe(Held(next, node, inId, "in", periodKey), dailyIn, now, periodKey, periodStart);
                 sampled++;
                 AuditDirection(id, next, now);
             }
@@ -274,7 +275,7 @@ public sealed class EnergyAggregationService : BackgroundService, IFlowValueSour
             }
         }
 
-        sampled += SampleOutlets(next, periodKey, now);
+        sampled += SampleOutlets(next, periodKey, periodStart, now);
 
         newestSampleUtc = Newest(next.Values);
         states = next;
@@ -285,6 +286,7 @@ public sealed class EnergyAggregationService : BackgroundService, IFlowValueSour
     internal EnergyState Rebuild(string key, EnergyState s, DateTime now)
     {
         if (s.PeriodKey is null || s.LastCounterKWh is not { } counter || history is null) return s;
+        if (s.SourceChangedIn == s.PeriodKey) return s;
         if (!rebuildTried.Add(key + "|" + s.PeriodKey)) return s;
 
         var start = EnergyPeriod.PeriodStart(now, zone, cfg.EnergyFlow.Aggregation.PeriodStartHour);
@@ -293,7 +295,7 @@ public sealed class EnergyAggregationService : BackgroundService, IFlowValueSour
         catch (Exception ex) { Log.Warning($"Energy-flow: could not read history to rebuild today's total for '{key}': {ex.Message}"); return s; }
 
         const double Slack = 0.5;
-        var opening = points.Where(p => p.At <= start.AddMinutes(15)).Select(p => p.Value).ToList();
+        var opening = points.Where(p => p.At <= start + EnergyIntegrator.BoundarySlack).Select(p => p.Value).ToList();
         if (opening.Count == 0)
             return Skip("no reading within 15 minutes of the period start");
         var first = opening.Min();
@@ -318,10 +320,32 @@ public sealed class EnergyAggregationService : BackgroundService, IFlowValueSour
     private static EnergyState Resume(EnergyState prev)
         => prev.Bridged ? prev with { LastCounterKWh = null, PendingResetKWh = null, Bridged = false } : prev;
 
-    /// <summary>Fold in a reading of a counter declared <c>lifetime</c>, warning once if it restarts.</summary>
-    private EnergyState ObserveLifetime(string id, string lane, EnergyState prev, double counter, DateTime now, string? periodKey)
+    /// <summary>What is held for a lane, ready for the next reading of the counter it is bound to now.</summary>
+    private static EnergyState Held(Dictionary<string, EnergyState> held, Models.Config.EnergyFlowNode node, string key, string direction, string? periodKey)
+        => Resume(EnergyIntegrator.Rebind(held.TryGetValue(key, out var s) ? s : EnergyState.Empty, CounterSource(node, direction), periodKey));
+
+    /// <summary>Identifies the energy binding behind a lane; null when the node has none of its own.</summary>
+    internal static string? CounterSource(Models.Config.EnergyFlowNode node, string direction)
     {
-        var observed = EnergyIntegrator.Observe(prev, counter, now, periodKey);
+        var bound = node.AllSources()
+            .Where(s => string.Equals(s.Metric, EnergyMetric, StringComparison.OrdinalIgnoreCase))
+            .Where(s => FlowMetricKey.IsSplit(s.Direction)
+                        || string.Equals(s.Direction, "in", StringComparison.OrdinalIgnoreCase) == (direction == "in"))
+            .Select(s => string.Join('|', new object?[]
+            {
+                s.Type, s.Accumulation, s.Direction, s.Unit, s.Scale, s.Topic, s.JsonField, s.Connection, s.Register, s.RegisterType,
+                s.DataType, s.WordOrder, s.Feed,
+                string.Join(',', s.Settings.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => $"{kv.Key}={kv.Value}")),
+            }.Select(v => Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture))))
+            .Order(StringComparer.Ordinal)
+            .ToList();
+        return bound.Count == 0 ? null : string.Join('\n', bound);
+    }
+
+    /// <summary>Fold in a reading of a counter declared <c>lifetime</c>, warning once if it restarts.</summary>
+    private EnergyState ObserveLifetime(string id, string lane, EnergyState prev, double counter, DateTime now, string? periodKey, DateTime? periodStart)
+    {
+        var observed = EnergyIntegrator.Observe(prev, counter, now, periodKey, periodStart);
         if (prev.LastCounterKWh is { } was && observed.LastCounterKWh is { } mark && mark < was
             && warnedReset.Add(id + "|" + lane))
             Log.Warning($"Energy-flow: the {lane} counter on node '{id}' is declared 'lifetime' but restarted — it "
@@ -370,7 +394,7 @@ public sealed class EnergyAggregationService : BackgroundService, IFlowValueSour
     }
 
     /// <summary>Fold each outlet's firmware counter into a total of our own.</summary>
-    private int SampleOutlets(Dictionary<string, EnergyState> next, string? periodKey, DateTime now)
+    private int SampleOutlets(Dictionary<string, EnergyState> next, string? periodKey, DateTime? periodStart, DateTime now)
     {
         if (!Periods || snapshots is null) return 0;
 
@@ -388,7 +412,7 @@ public sealed class EnergyAggregationService : BackgroundService, IFlowValueSour
 
                     var id = Core.Flow.FlowNodeId.ForOutlet(device.Entity_Name, outlet.Key);
                     next[id] = EnergyIntegrator.Observe(
-                        next.TryGetValue(id, out var prev) ? prev : EnergyState.Empty, counter, now, periodKey);
+                        next.TryGetValue(id, out var prev) ? prev : EnergyState.Empty, counter, now, periodKey, periodStart);
                     sampled++;
 
                 }

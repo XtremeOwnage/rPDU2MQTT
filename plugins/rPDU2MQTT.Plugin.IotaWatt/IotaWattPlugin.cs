@@ -16,8 +16,8 @@ namespace rPDU2MQTT.Plugin.IotaWatt;
 /// every bound series, so adding bindings does not add requests — IoTaWatt stops sampling while it answers.
 /// </para>
 /// <para>
-/// Energy has no running counter on the device, so it is asked for as watt-hours over a range: since today's
-/// midnight for a <c>period</c> binding, and since a fixed instant for a <c>lifetime</c> one. That instant is
+/// Energy has no running counter on the device, so it is asked for as watt-hours over a range: since the
+/// start of the day for a <c>period</c> binding, and since a fixed instant for a <c>lifetime</c> one. That instant is
 /// pinned on the first poll and remembered, so the counter only ever rises.
 /// </para>
 /// </summary>
@@ -245,7 +245,7 @@ public sealed class IotaWattPlugin
                 continue;
             }
             var since = modifier == "wh"
-                ? FlowMetricKey.IsPeriod(b.Source.Accumulation) ? "d" : Since(device, nowUtc)
+                ? FlowMetricKey.IsPeriod(b.Source.Accumulation) ? PeriodBegin(nowUtc) : Since(device, nowUtc)
                 : null;
             wanted.Add((b, new IotaWattColumn(series.Name, modifier), unit, since));
         }
@@ -307,6 +307,14 @@ public sealed class IotaWattPlugin
                      FlowMetricKey.ForAccumulation(b.Source.Metric, b.Source.Accumulation), b.Source.Direction, value))
             latest.Set(b.NodeId, key, x, b.Source.StaleAfterSeconds, at);
         return true;
+    }
+
+    /// <summary>The start of the current energy period, in the time zone and start hour every node uses.</summary>
+    private string PeriodBegin(DateTime nowUtc)
+    {
+        var agg = cfg.EnergyFlow.Aggregation;
+        var start = EnergyPeriod.PeriodStart(nowUtc, EnergyPeriod.Resolve(agg.PeriodTimeZone), agg.PeriodStartHour);
+        return new DateTimeOffset(start).ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
     }
 
     /// <summary>Where a lifetime energy counter starts: the configured instant, or the first poll's, remembered.</summary>

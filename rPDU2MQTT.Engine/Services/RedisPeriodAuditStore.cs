@@ -3,19 +3,7 @@ using rPDU2MQTT.Core.Flow;
 
 namespace rPDU2MQTT.Services;
 
-/// <summary>
-/// The period-counter audit's verdicts in Redis/Valkey, in a hash beside the energy totals.
-///
-/// <para>
-/// Shared across replicas as well as across restarts: the verdict is about a source, not about a process,
-/// so two replicas reading the same broker should reach the same conclusion rather than each learning it
-/// separately at the next rollover.
-/// </para>
-/// <para>
-/// An unreachable instance reports empty and says so rather than throwing. The caller then treats every
-/// source as unproven, which is the behaviour before this store existed.
-/// </para>
-/// </summary>
+/// <summary>The period-counter audit's verdicts in Redis/Valkey, in a hash beside the energy totals.</summary>
 public sealed class RedisPeriodAuditStore : IPeriodAuditStore
 {
     private readonly ICacheClient cache;
@@ -32,15 +20,21 @@ public sealed class RedisPeriodAuditStore : IPeriodAuditStore
 
     public IReadOnlyDictionary<string, PeriodCounterAudit.State> Load()
     {
-        var states = new Dictionary<string, PeriodCounterAudit.State>();
+        TryLoad(out var states);
+        return states;
+    }
+
+    public bool TryLoad(out IReadOnlyDictionary<string, PeriodCounterAudit.State> states)
+    {
+        var read = new Dictionary<string, PeriodCounterAudit.State>();
+        states = read;
         try
         {
             foreach (var (source, json) in cache.HashGetAll(key))
             {
-                // One unreadable field must not discard every other source's verdict.
                 try
                 {
-                    if (JsonSerializer.Deserialize<PeriodCounterAudit.State>(json) is { } s) states[source] = s;
+                    if (JsonSerializer.Deserialize<PeriodCounterAudit.State>(json) is { } s) read[source] = s;
                 }
                 catch (JsonException ex)
                 {
@@ -48,13 +42,14 @@ public sealed class RedisPeriodAuditStore : IPeriodAuditStore
                                + "that source is unproven until the next rollover.");
                 }
             }
+            return true;
         }
         catch (Exception ex)
         {
             Complain($"Could not read the period-counter audit from the cache ({ex.Message}). Sources declared as "
-                   + "daily counters are unproven for this run.");
+                   + "daily counters are unproven until it answers.");
+            return false;
         }
-        return states;
     }
 
     public void Save(IReadOnlyDictionary<string, PeriodCounterAudit.State> states)
@@ -71,7 +66,7 @@ public sealed class RedisPeriodAuditStore : IPeriodAuditStore
         }
     }
 
-    // An unreachable cache fails on every pass; say it once per outage rather than filling the log.
+    // Logged once per outage.
     private void Complain(string message)
     {
         if (complained) return;
