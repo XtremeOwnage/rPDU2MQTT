@@ -252,7 +252,7 @@ public static class FlowGraphBuilder
                     .ToList();
                 if (tagged.Count > 0) tags[n.Id] = tagged;
                 // History works a derived slice out again rather than trust the stored figure.
-                var derivedSlice = live is { Exclusive: true } && UntrackedNode.Derived(n);
+                var derivedSlice = live is { Exclusive: true } and not HistoricalFlowValueSource { SlicesWorkedOut: true } && UntrackedNode.Derived(n);
                 if (!derivedSlice && live is not null && live.TryGetValue(n.Id, metric, out var liveValue))
                 {
                     // A live reading is authoritative even at 0: solar at night generates nothing.
@@ -344,7 +344,9 @@ public static class FlowGraphBuilder
             var uid = UntrackedNode.IdFor(n.Id);
             if (!label.ContainsKey(uid)) label[uid] = UntrackedNode.LabelFor(label.TryGetValue(n.Id, out var pl) ? pl : n.Id);
             if (!kind.ContainsKey(uid)) kind[uid] = "unmeasured";
-            if (AddEdgeSafe(n.Id, uid)) untrackedIds.Add(uid);
+            if (!AddEdgeSafe(n.Id, uid)) continue;
+            untrackedIds.Add(uid);
+            if (live is HistoricalFlowValueSource { SlicesWorkedOut: true } && live.TryGetValue(uid, metric, out var workedOut)) leaf[uid] = workedOut;
         }
 
         var (legMissing, offLeg, dcNodes) = viewLeg is { } onLeg
@@ -549,6 +551,7 @@ public static class FlowGraphBuilder
                 var untracked = kids.Where(c => Mode(c) == "untracked").ToList();
                 if (untracked.Count > 0)
                 {
+                    if (Mode(to) == "untracked" && leaf.TryGetValue(to, out var ownSlice)) return ownSlice;
                     var trackedDraw = kids.Where(c => Mode(c) != "untracked").Sum(c => ShareOf(from, c, path));
                     var spare = Math.Max(0, produced - trackedDraw);
                     return Mode(to) == "untracked" ? spare : ShareOf(from, to, path);

@@ -54,6 +54,9 @@ public sealed class HistoricalFlowValueSource : IFlowValueSource
     /// <summary>Nothing else may fill a gap in a past instant — least of all the present.</summary>
     public bool Exclusive => true;
 
+    /// <summary>The untracked figures held were worked out from the nodes around them, not read back.</summary>
+    public bool SlicesWorkedOut { get; init; }
+
     private readonly IReadOnlyDictionary<string, double> values;
     private readonly string metric;
 

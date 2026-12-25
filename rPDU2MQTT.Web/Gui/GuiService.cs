@@ -662,7 +662,8 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                     return new { ok = false, message = "History is not enabled. Turn it on under Features and set a backend." };
 
                 // The nodes, plus their return lanes.
-                var live_ = FlowGraphBuilder.Build(data, config.EnergyFlow, m, live).Nodes
+                var shape = FlowGraphBuilder.Build(data, config.EnergyFlow, m, live);
+                var live_ = shape.Nodes
                     .Where(n => !n.Synthetic).Select(n => n.Id).ToList();
                 var ids = BreakerLegs.With(config.EnergyFlow, live_.Concat(live_.Select(id => id + FlowMetricKey.InSuffix)));
 
@@ -676,12 +677,13 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                     var when = EnergyPeriod.RecentPeriodEnds(at, zone, config.EnergyFlow.Aggregation.PeriodStartHour, spanDays);
                     var perDay = await history.SeriesAsync(ids, m, when.Select(w => w.AtUtc).ToList(), cts.Token);
 
-                    var (totals, covered) = FlowSpan.Fold(perDay.Select(day => BreakerLegs.Fill(config.EnergyFlow, m, day)));
+                    var (totals, covered) = FlowSpan.Fold(FlowSpan.WithSlices(shape, config.EnergyFlow,
+                        [.. perDay.Select(day => BreakerLegs.Fill(config.EnergyFlow, m, day))]));
                     var legs = BreakerLegs.Of(config.EnergyFlow);
                     if (totals.Count == 0)
                         return new { ok = false, message = $"No history for the {spanDays} days to {at:u} from {history.Id}. The backend may not reach that far back, or may not hold this metric." };
 
-                    var graphOverDays = FlowGraphBuilder.Build(data, config.EnergyFlow, m, new HistoricalFlowValueSource(totals, m));
+                    var graphOverDays = FlowGraphBuilder.Build(data, config.EnergyFlow, m, new HistoricalFlowValueSource(totals, m) { SlicesWorkedOut = true });
                     return new
                     {
                         ok = true, graphOverDays.Nodes, graphOverDays.Links, graphOverDays.Metric, graphOverDays.Units,
