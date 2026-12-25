@@ -19,6 +19,16 @@ public static class UntrackedSeries
     public static bool Differenced(string metric, bool perDay)
         => FlowUnits.Epoch(metric) switch { "lifetime" => true, "period" => !perDay, _ => false };
 
+    /// <summary>Every slice in <paramref name="graph"/> with no meter of its own, residual ones included.</summary>
+    public static IReadOnlySet<string> Slices(FlowGraph graph, Models.Config.EnergyFlowConfig flow)
+    {
+        var slices = new HashSet<string>(graph.Untracked, Ids);
+        foreach (var n in flow.Nodes.Where(n => !string.IsNullOrEmpty(n.Id)))
+            if (UntrackedNode.Derived(n)) slices.Add(n.Id);
+            else slices.Remove(n.Id);
+        return slices;
+    }
+
     /// <summary>The untracked nodes in <paramref name="graph"/> that can be rebuilt: one feeder, and the only untracked child of it.</summary>
     public static IReadOnlyList<Plan> For(FlowGraph graph) => For(graph, graph.Untracked);
 
@@ -101,6 +111,22 @@ public static class UntrackedSeries
         }
         return counter;
     }
+
+    /// <summary>Each day with the planned nodes' recorded totals replaced by their parent's total less its tracked children's.</summary>
+    public static IReadOnlyList<IReadOnlyDictionary<string, double>> ApplyDaily(
+        IReadOnlyCollection<Plan> plans, IReadOnlyList<IReadOnlyDictionary<string, double>> perDay)
+        => [.. perDay.Select(day =>
+        {
+            var filled = new Dictionary<string, double>(day, Ids);
+            double Sum(IEnumerable<string> ids) => ids.Sum(id => day.TryGetValue(id, out var v) ? v : 0);
+            foreach (var plan in plans)
+            {
+                if (day.TryGetValue(plan.Parent, out var total))
+                    filled[plan.Node] = Math.Max(0, total - Math.Max(0, Sum(plan.Tracked) + Sum(plan.Added) - Sum(plan.Removed)));
+                else filled.Remove(plan.Node);
+            }
+            return (IReadOnlyDictionary<string, double>)filled;
+        })];
 
     /// <summary>Each step with the planned nodes' recorded readings replaced by their rebuilt counters.</summary>
     public static IReadOnlyList<IReadOnlyDictionary<string, double>> Apply(

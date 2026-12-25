@@ -44,6 +44,9 @@ public static class UntrackedNode
     public static bool TakesSpare(EnergyFlowNode node)
         => Is(node) || string.Equals((node.Mode ?? "").Trim(), "residual", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>A slice with no meter of its own, whose figure is always worked out from the nodes around it.</summary>
+    public static bool Derived(EnergyFlowNode node) => TakesSpare(node) && !node.AllSources().Any();
+
     /// <summary>A node set to be the untracked slice of its parent, by hand or by id.</summary>
     public static bool Is(EnergyFlowNode node)
         => string.Equals((node.Mode ?? "").Trim(), Mode, StringComparison.OrdinalIgnoreCase)

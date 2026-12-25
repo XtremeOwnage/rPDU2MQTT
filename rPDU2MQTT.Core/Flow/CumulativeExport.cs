@@ -14,6 +14,15 @@ public sealed class CumulativeExport
     public CumulativeExport(IEnergyStore store)
     {
         this.store = store;
+    }
+
+    private bool loaded;
+
+    // Read on first use: a standby's marks would be out of date by the time it leads.
+    private void Load()
+    {
+        if (loaded || store is null) return;
+        loaded = true;
         foreach (var (key, high) in store.LoadPeaks())
             if (key.EndsWith(OffsetSuffix, StringComparison.Ordinal)) offset[key[..^OffsetSuffix.Length]] = high;
             else peak[key] = high;
@@ -28,6 +37,7 @@ public sealed class CumulativeExport
     public double? Continue(string key, double? total)
     {
         if (total is not { } t) return null;
+        Load();
 
         var first = !offset.TryGetValue(key, out var off);
         var v = t + off;
@@ -59,6 +69,7 @@ public sealed class CumulativeExport
     public double? Publish(string key, double? value)
     {
         if (value is not { } v) return null;
+        Load();
 
         // TryGetValue, not GetOrAdd: GetOrAdd inserts before the comparison can tell a first sighting from an unchanged one.
         if (peak.TryGetValue(key, out var high) && v < high)
@@ -77,10 +88,32 @@ public sealed class CumulativeExport
         return v;
     }
 
+    private readonly ConcurrentDictionary<string, double> owed = new(StringComparer.Ordinal);
+
+    /// <summary>A roll-up's value, or while it reads below the mark, the mark raised by what its parts rose.</summary>
+    public double? Follow(string key, double? value, double rise)
+    {
+        if (value is not { } v) return null;
+        Load();
+        if (!peak.TryGetValue(key, out var high) || v >= high)
+        {
+            owed.TryRemove(key, out _);
+            return Publish(key, v);
+        }
+
+        withheld.TryRemove(key, out _);
+        var due = owed.GetValueOrDefault(key) + rise;
+        owed[key] = Math.Min(0, due);
+        if (due <= 0) return high;
+        peak[key] = high + due;
+        store?.SavePeak(key, high + due);
+        return high + due;
+    }
+
     /// <summary>Keys currently being withheld, with the reason.</summary>
     public IReadOnlyCollection<(string Key, string Reason)> Withheld
         => withheld.Select(kv => (kv.Key, kv.Value)).ToList();
 
     /// <summary>Forget what has been seen — for tests, and for a deliberate re-baseline.</summary>
-    public void Reset() { peak.Clear(); withheld.Clear(); offset.Clear(); }
+    public void Reset() { peak.Clear(); withheld.Clear(); offset.Clear(); owed.Clear(); }
 }

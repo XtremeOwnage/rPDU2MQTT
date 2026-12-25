@@ -36,7 +36,8 @@ When totals do not carry over, the log says `Daily energy totals did not carry o
 
 - For a node the bridge keeps a running total for (any node with an energy or power source), the value is that total. It keeps counting from power when the node's energy counter stops arriving.
 - The first value continues from the last one published, and a drop in the total is absorbed, so the sensor never goes backwards.
-- For a roll-up tier with no source of its own, a value lower than one already published is held back and logged:
+- For a roll-up tier with no source of its own (a PV string, a two-pole breaker, a group, a room), a value lower than the last one published continues from it and adds what each member has used since.
+- When the members of a roll-up cannot be told apart, the lower value is held back and logged:
 
 ```
 Holding back main_panel|energy: 9800 is below the 14616.54 already published.

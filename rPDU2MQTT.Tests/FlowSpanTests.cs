@@ -1,4 +1,6 @@
 using rPDU2MQTT.Core.Flow;
+using rPDU2MQTT.Models.Config;
+using rPDU2MQTT.Models.PDU;
 using Xunit;
 
 namespace rPDU2MQTT.Tests;
@@ -60,5 +62,38 @@ public class FlowSpanTests
         // The one metric whose days share a starting point. Lifetime counters run from unrelated epochs and
         // power is not a quantity of energy at all.
         Assert.Equal("energy_d", FlowSpan.SpannableMetric);
+    }
+
+    [Theory]
+    [InlineData("untracked")]
+    [InlineData("residual")]
+    public void AStoredUntrackedFigure_IsWorkedOutFromItsPanelInstead(string mode)
+    {
+        var flow = new EnergyFlowConfig
+        {
+            Nodes =
+            {
+                new() { Id = "main_panel", Kind = "panel", CreateUntracked = true },
+                new() { Id = "b1", Kind = "breaker" },
+                new() { Id = "Unbracked", Label = "Main Panel: Untracked", Mode = mode },
+            },
+            Links = { new() { From = "main_panel", To = "b1" }, new() { From = "main_panel", To = "Unbracked" } },
+        };
+        var (totals, _) = FlowSpan.Fold([
+            new Dictionary<string, double> { ["main_panel"] = 30, ["b1"] = 10, ["Unbracked"] = 3600 },
+            new Dictionary<string, double> { ["main_panel"] = 40, ["b1"] = 15, ["Unbracked"] = 25 },
+        ]);
+
+        var graph = FlowGraphBuilder.Build(new PduData(), flow, "energy_d", new HistoricalFlowValueSource(totals, "energy_d"));
+
+        Assert.Equal(45, graph.Nodes.Single(n => n.Id == "Unbracked").Value);
+
+        var plans = UntrackedSeries.For(graph, UntrackedSeries.Slices(graph, flow));
+        var days = UntrackedSeries.ApplyDaily(plans, [
+            new Dictionary<string, double> { ["main_panel"] = 30, ["b1"] = 10, ["Unbracked"] = 3600 },
+            new Dictionary<string, double> { ["b1"] = 15, ["Unbracked"] = 25 },
+        ]);
+        Assert.Equal(20, days[0]["Unbracked"]);
+        Assert.False(days[1].ContainsKey("Unbracked"));
     }
 }

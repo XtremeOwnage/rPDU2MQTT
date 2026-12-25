@@ -542,14 +542,17 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                     "breaker", null))];
             if (lanes.Count == 0) return new { ok = false, message = "No nodes to chart yet." };
 
-            // An untracked node's recorded counter is a difference of counters, so it is rebuilt from theirs.
-            var untracked = UntrackedSeries.Differenced(metric, labels is not null)
-                ? UntrackedSeries.For(shape)
+            // An untracked node's recorded energy is derived, so it is rebuilt from the nodes around it.
+            var differenced = UntrackedSeries.Differenced(metric, labels is not null);
+            var daily = labels is not null && string.Equals(metric, FlowSpan.SpannableMetric, StringComparison.OrdinalIgnoreCase);
+            var untracked = differenced || daily
+                ? UntrackedSeries.For(shape, UntrackedSeries.Slices(shape, config.EnergyFlow))
                     .Where(p => lanes.Any(l => string.Equals(l.Id, p.Node, StringComparison.OrdinalIgnoreCase))).ToList()
                 : new List<UntrackedSeries.Plan>();
             var asked = lanes.Select(l => l.Id).Concat(UntrackedSeries.Inputs(untracked)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             var stored = await history.SeriesAsync(BreakerLegs.With(config.EnergyFlow, asked), metric, when, cts.Token);
-            var perDay = UntrackedSeries.Apply(untracked, [.. stored.Select(day => BreakerLegs.Fill(config.EnergyFlow, metric, day))]);
+            IReadOnlyList<IReadOnlyDictionary<string, double>> filled = [.. stored.Select(day => BreakerLegs.Fill(config.EnergyFlow, metric, day))];
+            var perDay = daily ? UntrackedSeries.ApplyDaily(untracked, filled) : UntrackedSeries.Apply(untracked, filled);
 
             var drawn = lanes
                 .Select(n => new

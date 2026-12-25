@@ -56,7 +56,7 @@ public sealed class LocationContributor(Func<IFlowValueSource?>? live = null) : 
                 if (h is not null) fields["humidity"] = h;
             }
             tiers.Add(new(LocationExport.NodeId(place.Id), place.Label, place.Kind, watts, energy[place.Id].Value, today[place.Id].Value,
-                place.Kind == LocationKind.Room ? place.Label : null, fields, climate ? LocationClimate.Sensors : null));
+                place.Kind == LocationKind.Room ? place.Label : null, fields, climate ? LocationClimate.Sensors : null) { EnergyParts = energy[place.Id].Parts });
         }
         return tiers;
     }

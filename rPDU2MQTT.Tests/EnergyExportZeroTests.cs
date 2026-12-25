@@ -89,11 +89,7 @@ public class EnergyExportZeroTests
     private static JsonElement Node(Dictionary<string, JsonElement> sent, string id)
         => sent.Values.Single(v => v.GetProperty("id").GetString() == id);
 
-    /// <summary>
-    /// A roll-up sums the links whose flow is known, so a contributor going stale makes the parent's total
-    /// smaller with nothing wrong at the meter. Publishing that dip into a total_increasing sensor records
-    /// the whole counter as one period's usage (#403).
-    /// </summary>
+    /// <summary>A dip holds the last published figure (#403).</summary>
     [Fact]
     public async Task ALifetimeCounterIsNotPublishedGoingBackwards()
     {
@@ -104,12 +100,7 @@ public class EnergyExportZeroTests
 
         Assert.Equal(14616.54, Node(sent[0], "solar").GetProperty("energy").GetDouble(), 3);
 
-        var dipped = Node(sent[1], "solar").GetProperty("energy");
-        Assert.True(dipped.ValueKind == JsonValueKind.Null,
-            $"a lifetime counter went backwards to {dipped} — to a total_increasing sensor that is a meter "
-          + "reset, and the next reading is recorded as a whole counter's worth of usage");
-
-        // …and it publishes again by itself once the reading passes where it was.
+        Assert.Equal(14616.54, Node(sent[1], "solar").GetProperty("energy").GetDouble(), 3);
         Assert.Equal(14620.00, Node(sent[2], "solar").GetProperty("energy").GetDouble(), 3);
     }
 
