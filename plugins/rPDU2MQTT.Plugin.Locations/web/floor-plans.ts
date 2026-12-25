@@ -1636,7 +1636,7 @@ export default function mount(sec: any, host: any) {
   /// The room whose name was pressed, if it was one.
   const labelOf = (e: any): string => { for (let n = e.target; n && n !== svg; n = n.parentNode || n.parent) if (n.dataset?.label) return n.dataset.label as string; return ''; };
   svg.addEventListener('pointerdown', (e: any) => {
-    if (e.button != null && e.button > 1) return;
+    if (e.button != null && e.button > 2) return;
     if (e.pointerType) touch = e.pointerType === 'touch' || e.pointerType === 'pen';
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     try { svg.setPointerCapture?.(e.pointerId); } catch { /* capture is a nicety */ }
@@ -1651,6 +1651,7 @@ export default function mount(sec: any, host: any) {
     const hit = layerHit(hitOf(e));
     const additive = !!(e.shiftKey || e.ctrlKey || e.metaKey);
     gesture = { start: p, sx: e.clientX, sy: e.clientY, hit, moved: false, pushed: false, vb: { ...vb }, kind: 'pan', additive };
+    if (e.button === 2) { gesture.right = true; dragging = true; return; }
     if (e.button === 1 || spaceDown) { e.preventDefault?.(); gesture.kind = 'pan'; dragging = true; return; }
 
     const plotSide = (() => { for (let n = e.target; n && n !== svg; n = n.parentNode || n.parent) if (n.dataset?.plot) return n.dataset.plot as string; return ''; })();
@@ -1727,7 +1728,6 @@ export default function mount(sec: any, host: any) {
     if (!gesture.moved && Math.hypot(e.clientX - gesture.sx, e.clientY - gesture.sy) < 6) return;
     gesture.moved = true;
     const p = toPlan(e);
-    // A drag is one change: remembered once, as it starts.
     const begin = () => { if (!gesture.pushed) { history.push(); gesture.pushed = true; gesture.before = outlines(); } };
     const { w, h } = floorSize();
     if (gesture.kind === 'tap' && gesture.grab) holdGrab(gesture.grab, gesture.apart);
@@ -1864,6 +1864,11 @@ export default function mount(sec: any, host: any) {
     gesture = null;
     dragging = false;
     if (!g) return;
+    if (g.right) {
+      if (!g.moved) { if (g.menu) showMenu(g.menu); }
+      else if (!g.menu) skipMenu = true;
+      return;
+    }
     const p = toPlan(e);
     const { w, h } = floorSize();
 
@@ -1920,7 +1925,7 @@ export default function mount(sec: any, host: any) {
     if (room && room.LabelX != null && !room.Locked) { act(() => { delete room.LabelX; delete room.LabelY; }); return; }
     if (wireDraft) finishWire(''); else if (tool === 'wall' && draft.length >= 2) finishWall(draft); else if (draft.length >= 3) finishOutline(draft); });
 
-  // --- The menu a right-click opens, over whatever it was aimed at ----------------------------------
+  // --- Context menu --------------------------------------------------------------------------------
   type Entry = { label: string; run?: () => void; danger?: boolean; disabled?: boolean; head?: boolean };
   const closeMenu = () => fpMenu.close();
   const openMenu = (e: any, entries: Entry[]) => fpMenu.open(e, entries);
@@ -2022,8 +2027,7 @@ export default function mount(sec: any, host: any) {
       ...(editing ? [] : [toEdit]),
     ];
   };
-  svg.addEventListener('contextmenu', (e: any) => {
-    e.preventDefault?.();
+  const showMenu = (e: any) => {
     const p = toPlan(e);
     let entries = menuFor(hitOf(e), p);
     if (mode !== 'edit') {
@@ -2033,7 +2037,19 @@ export default function mount(sec: any, host: any) {
     }
     render();
     openMenu(e, entries);
+  };
+  // Windows sends contextmenu on release, Linux and macOS on press.
+  let skipMenu = false;
+  svg.addEventListener('contextmenu', (e: any) => {
+    e.preventDefault?.();
+    if (gesture?.right) gesture.menu = e; else showMenu(e);
   });
+  window.addEventListener('pointerdown', () => { skipMenu = false; }, true);
+  window.addEventListener('contextmenu', (e: any) => {
+    if (!skipMenu) return;
+    skipMenu = false;
+    e.preventDefault(); e.stopPropagation();
+  }, true);
   stage.addEventListener('pointerdown', (e: any) => { if (!menu.hidden && !menu.contains?.(e.target)) closeMenu(); }, true);
   svg.addEventListener('wheel', (e: any) => {
     e.preventDefault();
@@ -2246,7 +2262,6 @@ export default function mount(sec: any, host: any) {
     });
     tool = 'select';
     render();
-    // Straight to its name: nobody wants to live with "Room 4".
     setTimeout(() => (side.querySelector?.('.fp-name') as any)?.focus?.(), 0);
   };
 

@@ -2834,7 +2834,7 @@ function mount(sec     , host     ) {
   /// The room whose name was pressed, if it was one.
   const labelOf = (e     )         => { for (let n = e.target; n && n !== svg; n = n.parentNode || n.parent) if (n.dataset?.label) return n.dataset.label          ; return ''; };
   svg.addEventListener('pointerdown', (e     ) => {
-    if (e.button != null && e.button > 1) return;
+    if (e.button != null && e.button > 2) return;
     if (e.pointerType) touch = e.pointerType === 'touch' || e.pointerType === 'pen';
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     try { svg.setPointerCapture?.(e.pointerId); } catch { /* capture is a nicety */ }
@@ -2849,6 +2849,7 @@ function mount(sec     , host     ) {
     const hit = layerHit(hitOf(e));
     const additive = !!(e.shiftKey || e.ctrlKey || e.metaKey);
     gesture = { start: p, sx: e.clientX, sy: e.clientY, hit, moved: false, pushed: false, vb: { ...vb }, kind: 'pan', additive };
+    if (e.button === 2) { gesture.right = true; dragging = true; return; }
     if (e.button === 1 || spaceDown) { e.preventDefault?.(); gesture.kind = 'pan'; dragging = true; return; }
 
     const plotSide = (() => { for (let n = e.target; n && n !== svg; n = n.parentNode || n.parent) if (n.dataset?.plot) return n.dataset.plot          ; return ''; })();
@@ -2925,7 +2926,6 @@ function mount(sec     , host     ) {
     if (!gesture.moved && Math.hypot(e.clientX - gesture.sx, e.clientY - gesture.sy) < 6) return;
     gesture.moved = true;
     const p = toPlan(e);
-    // A drag is one change: remembered once, as it starts.
     const begin = () => { if (!gesture.pushed) { history.push(); gesture.pushed = true; gesture.before = outlines(); } };
     const { w, h } = floorSize();
     if (gesture.kind === 'tap' && gesture.grab) holdGrab(gesture.grab, gesture.apart);
@@ -3062,6 +3062,11 @@ function mount(sec     , host     ) {
     gesture = null;
     dragging = false;
     if (!g) return;
+    if (g.right) {
+      if (!g.moved) { if (g.menu) showMenu(g.menu); }
+      else if (!g.menu) skipMenu = true;
+      return;
+    }
     const p = toPlan(e);
     const { w, h } = floorSize();
 
@@ -3118,7 +3123,7 @@ function mount(sec     , host     ) {
     if (room && room.LabelX != null && !room.Locked) { act(() => { delete room.LabelX; delete room.LabelY; }); return; }
     if (wireDraft) finishWire(''); else if (tool === 'wall' && draft.length >= 2) finishWall(draft); else if (draft.length >= 3) finishOutline(draft); });
 
-  // --- The menu a right-click opens, over whatever it was aimed at ----------------------------------
+  // --- Context menu --------------------------------------------------------------------------------
 
   const closeMenu = () => fpMenu.close();
   const openMenu = (e     , entries         ) => fpMenu.open(e, entries);
@@ -3220,8 +3225,7 @@ function mount(sec     , host     ) {
       ...(editing ? [] : [toEdit]),
     ];
   };
-  svg.addEventListener('contextmenu', (e     ) => {
-    e.preventDefault?.();
+  const showMenu = (e     ) => {
     const p = toPlan(e);
     let entries = menuFor(hitOf(e), p);
     if (mode !== 'edit') {
@@ -3231,7 +3235,19 @@ function mount(sec     , host     ) {
     }
     render();
     openMenu(e, entries);
+  };
+  // Windows sends contextmenu on release, Linux and macOS on press.
+  let skipMenu = false;
+  svg.addEventListener('contextmenu', (e     ) => {
+    e.preventDefault?.();
+    if (gesture?.right) gesture.menu = e; else showMenu(e);
   });
+  window.addEventListener('pointerdown', () => { skipMenu = false; }, true);
+  window.addEventListener('contextmenu', (e     ) => {
+    if (!skipMenu) return;
+    skipMenu = false;
+    e.preventDefault(); e.stopPropagation();
+  }, true);
   stage.addEventListener('pointerdown', (e     ) => { if (!menu.hidden && !menu.contains?.(e.target)) closeMenu(); }, true);
   svg.addEventListener('wheel', (e     ) => {
     e.preventDefault();
@@ -3444,7 +3460,6 @@ function mount(sec     , host     ) {
     });
     tool = 'select';
     render();
-    // Straight to its name: nobody wants to live with "Room 4".
     setTimeout(() => (side.querySelector?.('.fp-name')       )?.focus?.(), 0);
   };
 
