@@ -215,10 +215,12 @@ public class LeaderElectionTests
         var auditor = new PeriodAuditor(store, _ => { }, () => leader.IsLeader);
 
         auditor.Allow("pv", "mqtt", null, "2026-09-26", 1.0);
+        auditor.Flush();
         Assert.Equal(0, store.Saves);
 
         leader.Promote();
         auditor.Allow("pv", "mqtt", null, "2026-09-26", 2.0);
+        auditor.Flush();
         Assert.Equal(1, store.Saves);
     }
 

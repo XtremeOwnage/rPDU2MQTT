@@ -384,7 +384,11 @@ public static class ServiceConfiguration
             var leader = sp.GetService<LeaderState>();
             var auditor = new Core.Flow.PeriodAuditor(sp.GetRequiredService<Core.Flow.IPeriodAuditStore>(),
                                                       mayPersist: leader is null ? null : () => leader.IsLeader);
-            if (leader is not null) leader.Promoted += auditor.Reload;
+            if (leader is not null)
+            {
+                leader.Promoted += auditor.Reload;
+                leader.SteppingDown += () => auditor.Flush();
+            }
             return auditor;
         });
 
