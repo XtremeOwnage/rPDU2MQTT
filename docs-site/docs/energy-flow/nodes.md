@@ -72,6 +72,13 @@ Fields on every binding:
 - Home Assistant bindings use `HomeAssistant.Url` and its token.
 - `unavailable` or non-numeric values supply nothing.
 
+MQTT bindings also go stale before **Stale after**, unless it is `0`:
+
+| Condition | Stale |
+| --- | --- |
+| A `status` topic above the bound topic reports `offline` (ESPHome, Solar Assistant) | Immediately, until `online` or a new reading |
+| No message for 3 times the longest interval seen in the last day | After that time, minimum 60 s. Needs 15 minutes of readings |
+
 ### Derived values
 
 | Relation | Exact |

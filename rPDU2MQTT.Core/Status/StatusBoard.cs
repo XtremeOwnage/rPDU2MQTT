@@ -20,6 +20,7 @@ public enum AgeStyle { None, Ago, At }
 /// <param name="Count">A count worth showing — values exported, entities discovered.</param>
 /// <param name="FreeBytes">Free space on a volume, where that decides whether it is nearly full.</param>
 /// <param name="TotalBytes">That volume's size; 0 when it could not be read.</param>
+/// <param name="State">Headline for an integration with no pass/fail outcome.</param>
 public sealed record ComponentReport(
     bool Enabled = true,
     bool? Ok = null,
@@ -29,26 +30,15 @@ public sealed record ComponentReport(
     string? Title = null,
     int Count = 0,
     long FreeBytes = 0,
-    long TotalBytes = 0);
+    long TotalBytes = 0,
+    string? State = null);
 
 /// <summary>One card on the Status board.</summary>
 public sealed record ComponentStatus(
     string Id, string Title, StatusLevel Level, string State, string? Detail,
     DateTime? EventUtc, AgeStyle Age, int Count, int Order);
 
-/// <summary>
-/// The Status board, in memory.
-///
-/// <para>
-/// A dictionary of reports and one function that judges them. Evaluating <b>on read</b> rather than on a
-/// tick is what makes an "…ago" impossible to show stale — it is computed when someone looks — and what
-/// lets a component going quiet turn amber without anything having to notice.
-/// </para>
-/// <para>
-/// Silence is handled here, once, so no component has to know how to say "nobody is telling us about this
-/// any more".
-/// </para>
-/// </summary>
+/// <summary>The Status board, in memory. Reports are judged when read.</summary>
 public sealed class StatusBoard
 {
     /// <summary>Past this with no report, the verdict is "nobody is reporting this any more".</summary>
@@ -113,7 +103,6 @@ public sealed class StatusBoard
         var (order, defaultTitle, age) = Shape(entry.Kind);
         var title = string.IsNullOrWhiteSpace(r.Title) ? defaultTitle : r.Title!;
 
-        // Nobody has reported this recently. Said once, here, rather than by every component.
         if ((now - entry.ReportedUtc).TotalSeconds > SilentAfterSeconds)
             return new(id, title, StatusLevel.Warn, "No reports", "Nothing has reported on this recently",
                        r.EventUtc, age, r.Count, order);
@@ -125,16 +114,12 @@ public sealed class StatusBoard
                 : r.Ok == true ? (StatusLevel.Good, "Connected", r.Detail)
                 : (StatusLevel.Bad, "Disconnected", r.Detail),
 
-            // Judged against ITS OWN interval: a five-minute poller is not stale by a thirty-second one's
-            // standard, which is why the cadence travels on the report.
             ComponentKind.Device => r.EventUtc is not { } polled
                 ? (StatusLevel.Warn, "No data yet", r.Detail ?? "Waiting for the first poll")
                 : SnapshotFreshness.IsStale(polled, r.IntervalSeconds, now)
                     ? (StatusLevel.Bad, "Stale", "Updated")
                     : (StatusLevel.Good, "Polling", "Updated"),
 
-            // Configured but unreachable is a real failure here, not an "off": the counters it holds are
-            // what let a restart continue a total instead of looking like a meter reset.
             ComponentKind.Cache => !r.Enabled
                 ? (StatusLevel.Off, "Not configured", r.Detail)
                 : r.Ok is null ? (StatusLevel.Warn, "Checking", r.Detail)
@@ -147,8 +132,6 @@ public sealed class StatusBoard
                 : r.Ok == false ? (StatusLevel.Bad, "Unreachable", r.Detail)
                 : (StatusLevel.Warn, "Not checked", r.Detail),
 
-            // Not there or not writable loses every reading from now on; full is about to. Nearly full is
-            // the warning worth having while there is still time to grow the volume.
             ComponentKind.Storage => !r.Enabled
                 ? (StatusLevel.Off, "Nothing stored", r.Detail)
                 : r.Ok == false ? (StatusLevel.Bad, "Unavailable", r.Detail)
@@ -161,11 +144,10 @@ public sealed class StatusBoard
 
             ComponentKind.Process => (StatusLevel.Good, "Running", r.Detail),
 
-            // Integrations and nodes: enabled, failing, working, or enabled and yet to report.
             _ => !r.Enabled ? (StatusLevel.Off, "Disabled", r.Detail)
                : r.Ok == false ? (StatusLevel.Bad, "Failing", r.Detail)
                : r.Ok == true ? (StatusLevel.Good, "Exporting", r.Detail)
-               : (StatusLevel.Warn, "No data yet", r.Detail ?? "Enabled, nothing reported yet"),
+               : (StatusLevel.Warn, r.State ?? "No data yet", r.Detail ?? "Enabled, nothing reported yet"),
         };
 
         return new(id, title, level, state, detail, r.EventUtc, age, r.Count, order);
@@ -197,5 +179,6 @@ public sealed class StatusBoard
             Detail: health.Detail ?? health.Summary,
             EventUtc: at,
             Title: title,
-            Count: count);
+            Count: count,
+            State: health.Level == HealthLevel.Warn ? health.Summary : null);
 }

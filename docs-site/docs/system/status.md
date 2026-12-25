@@ -19,6 +19,8 @@ title: Status, Export, Diagnostics
 
 Cards: MQTT, each PDU, EmonCMS, EmonCMS feeds, Home Assistant, Home Assistant entities, Modbus sources, MQTT energy flow, MQTT sources, Prometheus, Vertiv rPDU, Cache, History, Storage, and each node (roles, version, uptime).
 
+**MQTT sources** is amber when a bound topic is offline or silent, and names it.
+
 **Storage** is red when a directory is missing, read-only or full, amber when under 10% free.
 
 ## Export

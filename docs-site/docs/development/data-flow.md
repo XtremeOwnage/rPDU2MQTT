@@ -145,7 +145,7 @@ never 0`"]
   period boundary when `TrackPeriods` is on. Those totals are saved to the cache (Valkey/Redis) when
   `Cache.Enabled`, otherwise to `energy-totals.json`. See
   [Totals and counters](../energy-flow/totals.md).
-- A reading older than its binding's `StaleAfterSeconds` is skipped; the next source is tried. With none left, the node has no value.
+- A reading older than its binding's `StaleAfterSeconds` is skipped, as is an MQTT reading from an offline or silent device; the next source is tried. With none left, the node has no value.
 
 ## The export pass
 

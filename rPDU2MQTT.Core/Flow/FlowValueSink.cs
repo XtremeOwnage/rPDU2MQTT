@@ -47,6 +47,13 @@ public sealed class FlowValueSink : ISnapshotSink<MeasurementSnapshot>
         return ValueTask.CompletedTask;
     }
 
+    /// <summary>Mark a value stale if this source wrote it last.</summary>
+    public void Expire(string sourceId, string nodeId, Metric metric)
+    {
+        var key = (nodeId, metric.CanonicalName());
+        if (owners.TryGetValue(key, out var owner) && owner == sourceId) cache.Expire(key.nodeId, key.Item2);
+    }
+
     /// <summary>Drop values last written by a source that no longer binds them.</summary>
     public void Release(string sourceId, Func<string, string, bool> stillBound)
     {

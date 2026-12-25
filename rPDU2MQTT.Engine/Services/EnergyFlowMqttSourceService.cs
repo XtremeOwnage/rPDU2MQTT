@@ -27,16 +27,41 @@ public sealed class EnergyFlowMqttSourceService : BackgroundService, IFlowValueS
         var bound = Core.Integrations.SourceBindings.For(c, "mqtt").Count;
         if (bound == 0) return new(Core.Integrations.HealthLevel.Off, "No topics bound");
 
-        var withheld = ((IWithheldSources)this).Withheld.Count;
-        return withheld > 0
-            ? new(Core.Integrations.HealthLevel.Warn, "Some sources stale", $"{withheld} of {bound} binding(s) withheld")
-            : new(Core.Integrations.HealthLevel.Good, "Subscribed", $"{bound} binding(s)");
+        return Describe(bindings, activity, bound, ((IWithheldSources)this).Withheld.Count, DateTime.UtcNow);
     }
+
+    internal static Core.Integrations.IntegrationHealth Describe(
+        IReadOnlyDictionary<string, List<(string NodeId, EnergyFlowSource Source)>> bindings,
+        MqttSourceActivity activity, int bound, int withheld, DateTime nowUtc)
+    {
+        var states = bindings
+            .SelectMany(b => b.Value.Select(x => (Topic: b.Key, At: activity.StateOf(b.Key, x.Source.StaleAfterSeconds, nowUtc))))
+            .ToList();
+        var offline = states.Where(s => s.At.State == SourceState.Offline)
+            .GroupBy(s => s.At.StatusTopic!, StringComparer.Ordinal).OrderBy(g => g.Key, StringComparer.Ordinal)
+            .Select(g => $"{g.Key[..^"/status".Length]} ({g.Count()} binding(s))").ToList();
+        var silent = states.Where(s => s.At.State == SourceState.Silent)
+            .Select(s => s.Topic).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+
+        var detail = new List<string>();
+        if (offline.Count > 0) detail.Add("Offline: " + Listed(offline));
+        if (silent.Count > 0) detail.Add("Silent: " + Listed(silent));
+        if (withheld > 0) detail.Add($"{withheld} of {bound} binding(s) withheld");
+
+        if (detail.Count == 0) return new(Core.Integrations.HealthLevel.Good, "Subscribed", $"{bound} binding(s)");
+        var summary = offline.Count > 0 ? "Sources offline" : silent.Count > 0 ? "Sources silent" : "Sources withheld";
+        return new(Core.Integrations.HealthLevel.Warn, summary, string.Join(" · ", detail));
+    }
+
+    private static string Listed(List<string> items)
+        => string.Join(", ", items.Take(3)) + (items.Count > 3 ? $", +{items.Count - 3} more" : "");
 
     private readonly HiveMQClient mqtt;
     private readonly Config cfg;
     private readonly FlowValueCache latest = new();
     private volatile Dictionary<string, List<(string NodeId, EnergyFlowSource Source)>> bindings = new(StringComparer.Ordinal);
+    private readonly MqttSourceActivity activity = new();
+    private readonly object messageGate = new();
     private readonly HashSet<string> subscribed = new(StringComparer.Ordinal);
     private readonly ISnapshotSink<MeasurementSnapshot>? sink;
     private long version;
@@ -103,10 +128,14 @@ public sealed class EnergyFlowMqttSourceService : BackgroundService, IFlowValueS
             if (subscribed.Count > 0)
                 Log.Information($"Energy-flow: MQTT reconnected — re-establishing {subscribed.Count} subscription(s).");
             subscribed.Clear();
+            activity.ConnectionReset();
         }
 
         var desired = BuildBindings(Core.Integrations.SourceBindings.Nodes(cfg));
+        activity.Bind(desired.Keys, DateTime.UtcNow);
         bindings = desired;
+        var statusTopics = desired.Keys.SelectMany(MqttSourceActivity.StatusTopics)
+            .Where(t => !desired.ContainsKey(t)).ToHashSet(StringComparer.Ordinal);
         ReleaseUnbound(desired);
 
         var bindingCount = desired.Values.Sum(v => v.Count);
@@ -116,7 +145,7 @@ public sealed class EnergyFlowMqttSourceService : BackgroundService, IFlowValueS
             lastDesiredCount = bindingCount;
         }
 
-        foreach (var topic in desired.Keys)
+        foreach (var topic in desired.Keys.Concat(statusTopics))
         {
             if (!subscribed.Add(topic)) continue;
             try
@@ -124,7 +153,11 @@ public sealed class EnergyFlowMqttSourceService : BackgroundService, IFlowValueS
                 var result = await MqttSubscriptions.SubscribeAsync(mqtt, topic, QualityOfService.AtLeastOnceDelivery);
 
                 var granted = result.Subscriptions.All(sub => (int)sub.SubscribeReasonCode <= 2);
-                if (granted)
+                if (statusTopics.Contains(topic))
+                {
+                    if (!granted) Log.Warning($"Energy-flow: no read permission on status topic {topic}.");
+                }
+                else if (granted)
                 {
                     Log.Information($"Energy-flow: subscribed to {topic}.");
                 }
@@ -143,7 +176,7 @@ public sealed class EnergyFlowMqttSourceService : BackgroundService, IFlowValueS
             if (ct.IsCancellationRequested) return;
         }
 
-        foreach (var topic in subscribed.Where(t => !desired.ContainsKey(t)).ToList())
+        foreach (var topic in subscribed.Where(t => !desired.ContainsKey(t) && !statusTopics.Contains(t)).ToList())
         {
             try
             {
@@ -197,20 +230,40 @@ public sealed class EnergyFlowMqttSourceService : BackgroundService, IFlowValueS
 
     private void OnMessageReceived(object? sender, OnMessageReceivedEventArgs e)
     {
+        lock (messageGate) Receive(e.PublishMessage);
+    }
+
+    private void Receive(MQTT5PublishMessage message)
+    {
+        if (message.Topic is not { } topic) return;
         var now = DateTime.UtcNow;
+        var current = bindings;
+
+        if (topic.EndsWith("/status", StringComparison.Ordinal)
+            && activity.ApplyStatus(topic, message.PayloadAsString, message.Retain, now))
+        {
+            var expired = Expire(current, latest, topic, (node, metric) =>
+            {
+                if (Metrics.TryParse(metric, out var m)) (sink as FlowValueSink)?.Expire("mqtt", node, m);
+            });
+            if (expired > 0) Log.Warning($"Energy-flow: {topic} is offline; {expired} binding(s) unavailable.");
+        }
+
+        if (current.ContainsKey(topic) && !activity.Arrived(topic, message.Retain, now)) return;
+
         List<MeasurementReading>? readings = sink is null ? null : new();
-        Apply(bindings, latest, e.PublishMessage.Topic, e.PublishMessage.PayloadAsString, now,
+        Apply(current, latest, topic, message.PayloadAsString, now,
             readings is null ? null : (node, metric, value, stale) =>
             {
                 if (Metrics.TryParse(metric, out var m)) readings.Add(new MeasurementReading(node, m, value, stale));
             },
-            Audit, CurrentPeriodKey(now));
+            Audit, CurrentPeriodKey(now), activity.StaleAfter);
 
         if (sink is not null && readings is { Count: > 0 })
         {
             _ = sink.EmitAsync(new MeasurementSnapshot("mqtt", now, System.Threading.Interlocked.Increment(ref version), readings));
             if (System.Threading.Interlocked.Increment(ref received) is var n && (n == 1 || n % 100 == 0))
-                Log.Information($"Energy-flow MQTT ingest: received {n} message(s); latest from '{e.PublishMessage.Topic}' → {readings.Count} reading(s).");
+                Log.Information($"Energy-flow MQTT ingest: received {n} message(s); latest from '{topic}' → {readings.Count} reading(s).");
         }
     }
 
@@ -233,13 +286,37 @@ public sealed class EnergyFlowMqttSourceService : BackgroundService, IFlowValueS
         return desired;
     }
 
+    /// <summary>Mark every reading covered by a status topic stale, except bindings set to never expire.</summary>
+    internal static int Expire(
+        IReadOnlyDictionary<string, List<(string NodeId, EnergyFlowSource Source)>> bindings,
+        FlowValueCache cache, string statusTopic, Action<string, string>? onExpired = null)
+    {
+        var count = 0;
+        foreach (var (topic, list) in bindings)
+        {
+            if (!MqttSourceActivity.StatusTopics(topic).Contains(statusTopic)) continue;
+            foreach (var (nodeId, src) in list)
+            {
+                if (src.StaleAfterSeconds <= 0) continue;
+                count++;
+                foreach (var key in FlowMetricKey.Keys(FlowMetricKey.ForAccumulation(src.Metric, src.Accumulation), src.Direction))
+                {
+                    cache.Expire(nodeId, key, PartId(topic, src));
+                    onExpired?.Invoke(nodeId, key);
+                }
+            }
+        }
+        return count;
+    }
+
     /// <summary>Route one received message into the cache.</summary>
     internal static void Apply(
         IReadOnlyDictionary<string, List<(string NodeId, EnergyFlowSource Source)>> bindings,
         FlowValueCache cache, string? topic, string? payload, DateTime nowUtc,
         Action<string, string, double, int>? onReading = null,
         Func<string, string, string?, string, double, bool>? auditor = null,
-        string? periodKey = null)
+        string? periodKey = null,
+        Func<string, int, int>? staleAfter = null)
     {
         if (topic is null || !bindings.TryGetValue(topic, out var list) || string.IsNullOrWhiteSpace(payload))
             return;
@@ -259,11 +336,12 @@ public sealed class EnergyFlowMqttSourceService : BackgroundService, IFlowValueS
                 continue;
 
             var part = PartId(topic, src);
+            var stale = staleAfter?.Invoke(topic, src.StaleAfterSeconds) ?? src.StaleAfterSeconds;
             foreach (var (key, v) in FlowMetricKey.Fan(FlowMetricKey.ForAccumulation(src.Metric, src.Accumulation), src.Direction, value))
             {
                 IReadOnlyCollection<string> expected = sums.TryGetValue((nodeId, key), out var e) ? e : new[] { part };
-                if (!cache.SetPart(nodeId, key, part, expected, v, src.StaleAfterSeconds, nowUtc, out var total)) continue;
-                onReading?.Invoke(nodeId, key, total, src.StaleAfterSeconds);
+                if (!cache.SetPart(nodeId, key, part, expected, v, stale, nowUtc, out var total)) continue;
+                onReading?.Invoke(nodeId, key, total, stale);
             }
         }
     }
