@@ -135,6 +135,7 @@ public class EnergyAggregationTests
         svc.Sample(TimeSpan.FromMinutes(2), new DateTime(2026, 8, 1, 23, 0, 0, DateTimeKind.Utc));
         Assert.True(svc.TryGetValue("outlet:rack_pdu_1:3", EnergyPeriod.Metric, out var beforeMidnight));
         Assert.Equal(10, beforeMidnight, 6);
+        svc.Sample(TimeSpan.FromMinutes(2), new DateTime(2026, 8, 1, 23, 59, 50, DateTimeKind.Utc));
 
         pdus.Reads(112);
         svc.Sample(TimeSpan.FromMinutes(2), new DateTime(2026, 8, 2, 1, 0, 0, DateTimeKind.Utc));
