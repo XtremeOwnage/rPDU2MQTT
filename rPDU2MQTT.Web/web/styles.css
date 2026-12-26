@@ -1874,7 +1874,7 @@
 .flow-drill { max-width: 15em; }
 
 /* Settings the schema groups: drawn together, with the group's name on the border. */
-.setting-group { margin: 14px 0 0; padding: 4px 14px 12px; border: 1px solid var(--line); border-radius: var(--r-sm); }
+.setting-group { min-width: 0; margin: 14px 0 0; padding: 4px 14px 12px; border: 1px solid var(--line); border-radius: var(--r-sm); }
 .setting-group > .grid > .field:first-child { margin-top:0; }
 .setting-group > .grid { padding-top:var(--sp-2); }
 .history-facts { display:flex; flex-wrap:wrap; gap:var(--sp-2) var(--sp-6); margin:var(--sp-3) 0 var(--sp-2); }
