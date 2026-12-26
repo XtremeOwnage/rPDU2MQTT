@@ -104,6 +104,9 @@ public class KasaPluginTests
         Assert.Equal("rack_strip", device.Entity_Name);
         Assert.Equal("Rack", device.Entity_DisplayName);
         Assert.Equal("HS300(US)", device.Entity_Model);
+        Assert.Equal("c0:06:c3:00:00:01", device.MacAddress);
+        Assert.Equal("10.0.0.5", device.IpAddress);
+        Assert.Equal("2.0", device.Hardware);
         Assert.Equal(3, device.Outlets.Count);
         Assert.Equal(["on", "off", "on"], device.Outlets.Select(o => o.State));
         Assert.Equal(["NAS", "Switch", "Outlet 3"], device.Outlets.Select(o => o.Entity_DisplayName));
