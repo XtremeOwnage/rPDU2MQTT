@@ -8,13 +8,26 @@ History is read from the backend set in [History](../system/history.md).
 
 ## Trends
 
-**Energy Flow › Trends**. Site totals from the [Balance](index.md#balance): grid import and export, solar, battery, home, self-sufficiency, net self-production, source and use pies, and a table.
+**Dashboards › Trends**. Site totals from the [Balance](index.md#balance): grid import and export, solar, battery, home, self-sufficiency, net self-production, source and use pies, and a table.
 
-![Trends page](../assets/screenshots/trends.webp)
+=== "Per day"
+
+    ![Trends, last 30 days per day](../assets/screenshots/trends.webp)
+
+=== "Per week"
+
+    ![Trends, last 12 months per week](../assets/screenshots/trends-week.webp)
+
+=== "Per month"
+
+    ![Trends, last 5 years per month](../assets/screenshots/trends-month.webp)
+
+=== "Max power"
+
+    ![Trends, max power of each day](../assets/screenshots/trends-max.webp)
 
 | Control | Options |
 | --- | --- |
-| Period | Today, Yesterday, This week, This month, This year, Last hour, Last 6 hours, Last 24 hours |
 | Show | Today so far through last 5 years |
 | Every | auto, 1 min to 12 hours, per day, per week (Sunday to Saturday), per month, per year. Auto uses weeks past 120 days and months past two years |
 | Of | power (W), energy (kWh), cost ($). With the `local` history provider, also every other recorded measurement: current, voltage, apparent power, frequency, power factor, temperature, state of charge |
@@ -24,13 +37,21 @@ History is read from the backend set in [History](../system/history.md).
 
 Min, max, p90, current, voltage and temperature are drawn one line per node, as they do not add up.
 
+**Historical** in the header picks a past period. See [Showing the past](../system/history.md#showing-the-past).
+
 A day with no reading is empty, not zero, and is left out of totals.
 
 ## Node Trends
 
-**Energy Flow › Node Trends**. Any set of nodes over time.
+**Dashboards › Node Trends**. Any set of nodes over time.
 
-![Node Trends page](../assets/screenshots/node-trends.webp)
+=== "Energy per day"
+
+    ![Node Trends, daily energy per breaker](../assets/screenshots/node-trends.webp)
+
+=== "Max power per day"
+
+    ![Node Trends, max power per breaker](../assets/screenshots/node-trends-max.webp)
 
 - Filter by **Kinds** and **Tags**, or **Choose nodes**.
 - **use** picks latest, average, min, max or p90. Min, max, p90, voltage and temperature are not stacked.
@@ -41,7 +62,7 @@ A day with no reading is empty, not zero, and is left out of totals.
 
 ## Node Data
 
-**Energy Flow › Node Data**. Every bound reading: node, metric, value, last update.
+**Tools › Node Data**. Every bound reading: node, metric, value, last update.
 
 ![Node Data page](../assets/screenshots/node-data.webp)
 
