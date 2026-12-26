@@ -3,6 +3,7 @@ import { api, btn, el, activate, navLink, instanceSelector, withInstance } from 
 import { hideCard, type Line } from '../charts.js';
 import { followRange, periodWindow, rangeSpan } from '../history-control.js';
 import { timelineStrip, type Span } from './timeline.js';
+import { tempSeries, tempUnit } from '../temp-units.js';
 import { isExtreme, statName, statSelect } from '../aggregation.js';
 import { energyPrice, currency, toCost } from '../cost.js';
 
@@ -11,7 +12,7 @@ export type Period = 'day' | 'week' | 'month' | 'year';
 /// day -> Daily.
 export const PERIOD_WORD: Record<Period, string> = { day: 'Daily', week: 'Weekly', month: 'Monthly', year: 'Yearly' };
 
-export type Metric = { metric: string; units: string; epoch?: string };
+export type Metric = { metric: string; units: string; epoch?: string; additive?: boolean };
 
 /// A window that can be charted: its query, its name, the metric it implies, and roughly how long it is.
 export type Range = { value: string; text: string; wants: 'power' | 'energy'; seconds: number };
@@ -50,9 +51,12 @@ export const MIN_BAR_PX = 6;
 
 export const LABELS: Record<string, string> = {
   realpower: 'power', apparentpower: 'apparent power', current: 'current', voltage: 'voltage',
-  frequency: 'frequency', energy: 'energy', cost: 'cost',
+  frequency: 'frequency', energy: 'energy', cost: 'cost', powerfactor: 'power factor', soc: 'state of charge',
+  percent: 'percent', temperature: 'temperature', current_l1: 'current, leg 1', current_l2: 'current, leg 2',
 };
 export const RATES = ['W', 'VA', 'A', 'V', 'Hz'];
+/// A reading of the moment, not a running total.
+export const isRate = (m: Metric) => (m.epoch ? m.epoch === 'instant' : RATES.includes(m.units));
 
 /// The smallest offered step that fits `seconds` into `points` samples.
 export function stepToFit(seconds: number, points: number) {
@@ -86,8 +90,10 @@ export type TrendsPage = {
   summable: () => boolean;
   rate: () => boolean;
   metricName: () => string;
-  /// The bars hold a min, max or p90, which do not add up across nodes.
+  /// The bars hold a min, max or p90.
   extreme: () => boolean;
+  /// Values of several nodes can be added together: not a min, max or p90, nor a voltage or temperature.
+  adds: () => boolean;
   /// Power samples that can be added up as energy.
   addsAsEnergy: () => boolean;
   /// Energy charted as cost.
@@ -109,8 +115,6 @@ export type TrendsSpec = {
   stackable: boolean;
   /// Asks for each series' figures over the whole window.
   range?: boolean;
-  /// Whether an answer can be charted as min, max or p90. Every one can when absent.
-  extremes?: (body: any) => boolean;
   controls?: (page: TrendsPage) => any[];
   above?: (page: TrendsPage) => any[];
   below?: (page: TrendsPage) => any[];
@@ -234,27 +238,44 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
   let metricChosen = false;
   const unitsOf = (m: string) => (chartable().find(x => x.metric === m) || { units: '' }).units;
   const epochOf = (m: string) => (chartable().find(x => x.metric === m) || {}).epoch || '';
-  const rate = () => RATES.includes(unitsOf(metricSel.value));
-  const stat = statSelect(() => { syncStack(); load(); });
+  const rate = () => { const m = chartable().find(x => x.metric === metricSel.value); return !!m && isRate(m); };
+  /// Values of several nodes can be added together.
+  const adds = () => !extreme() && chartable().find(m => m.metric === metricSel.value)?.additive !== false;
+  const powerMetric = () => measured().find(m => m.units === 'W') || measured().find(isRate);
+  const stat = statSelect(() => {
+    // Energy is a total: any other choice charts the power behind it.
+    const power = powerMetric();
+    if (!rate() && stat.sel.value !== 'total' && power) { metricSel.value = power.metric; metricChosen = true; }
+    syncStack(); load();
+  });
+  const totalOpt = el('option', { value: 'total', text: 'total' });
+  stat.sel.insertBefore(totalOpt, stat.sel.firstChild);
   const statLab = el('label', { class: 'ld-inst' }, 'use ', stat.sel);
   let hasStats = true;
   /// Energy and cost are always totals.
-  const statNow = () => (rate() && hasStats ? stat.sel.value : 'last');
+  const statNow = () => (rate() && hasStats && stat.sel.value !== 'total' ? stat.sel.value : 'last');
   const extreme = () => isExtreme(statNow());
-  const syncStat = () => { statLab.hidden = !rate() || !hasStats; };
+  const syncStat = () => {
+    const power = powerMetric();
+    statLab.hidden = !hasStats || !power;
+    totalOpt.hidden = totalOpt.disabled = rate();
+    const of = rate() || !power ? '' : ` ${LABELS[power.metric] || power.metric}`;
+    Array.from(stat.sel.children).forEach((o: any) => { if (o !== totalOpt) o.textContent = statName(o.value) + of; });
+    if (!rate()) stat.sel.value = 'total';
+    else if (stat.sel.value === 'total') stat.sel.value = 'last';
+  };
   const statQuery = () => (statNow() === 'last' ? '' : `&stat=${statNow()}`) + (spec.range && rate() ? '&range=1' : '');
   /// Notes what the answer supports. True when it has to be asked for again.
   const readStats = (b: any) => {
-    if (!b?.ok || !rate()) return false;
-    hasStats = b.stats !== false;
-    syncStat();
-    return stat.allowExtremes(!spec.extremes || spec.extremes(b)) && isExtreme(b.stat || '');
+    if (rate() && b?.stats === false && !b.ok) { hasStats = false; syncStat(); return true; }
+    if (b?.ok && rate()) { hasStats = b.stats !== false; syncStat(); }
+    return false;
   };
   const metricName = () => (statNow() === 'last' ? '' : `${statName(statNow())} `) + (LABELS[metricSel.value] || metricSel.value);
   const cost = () => metricSel.value === 'cost';
   // Only power and the energy counter are offered; per day is read from its daily totals.
   const measured = () => METRICS.filter(m => m.metric !== 'cost' && (m.epoch || '') !== 'period');
-  const energyFor = (_range: string) => measured().find(m => !RATES.includes(m.units));
+  const energyFor = (_range: string) => measured().find(m => !isRate(m));
   // Cost is the energy counter priced, offered once a price is set.
   const chartable = (): Metric[] => {
     const energy = energyFor(''), price = energyPrice();
@@ -265,14 +286,16 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
     const metric = cost() ? (energyFor('')?.metric || 'energy') : metricSel.value;
     return perDay && epochOf(metric) === 'lifetime' ? `${metric}_d` : metric;
   };
-  const priced = (b: any) => { const price = energyPrice(); if (cost() && b?.ok && price) toCost(b, price); };
+  const priced = (b: any) => {
+    tempSeries(b);
+    const price = energyPrice(); if (cost() && b?.ok && price) toCost(b, price); };
   const impliedMetric = () => {
-    const found = rangeOf().wants === 'power' ? chartable().find(m => RATES.includes(m.units)) : energyFor(rangeSel.value);
+    const found = rangeOf().wants === 'power' ? chartable().find(isRate) : energyFor(rangeSel.value);
     return (found || chartable()[0]).metric;
   };
   const fillMetrics = () => {
     metricSel.innerHTML = '';
-    chartable().forEach(m => metricSel.appendChild(el('option', { value: m.metric, text: `${LABELS[m.metric] || m.metric} (${m.units})` })));
+    chartable().forEach(m => metricSel.appendChild(el('option', { value: m.metric, text: (LABELS[m.metric] || m.metric) + (m.units ? ` (${m.units === '°C' ? tempUnit() : m.units})` : '') })));
     if (!metricChosen) metricSel.value = impliedMetric();
   };
   metricSel.onchange = () => { metricChosen = true; load(); };
@@ -289,7 +312,7 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
   logBox.type = 'checkbox';
   logBox.title = 'Use a logarithmic scale.';
   // Lines and log scales are never stacked.
-  const syncStack = () => { stackBox.disabled = chartSel.value === 'line' || logBox.checked || extreme(); };
+  const syncStack = () => { stackBox.disabled = chartSel.value === 'line' || logBox.checked || !adds(); };
   logBox.onchange = () => { syncStack(); draw(); };
   chartSel.onchange = () => { syncStack(); draw(); };
   stackBox.onchange = () => draw();
@@ -532,9 +555,9 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
   };
 
   const page: TrendsPage = {
-    sec, charts, status, body: () => body, load, draw, days, perDay, period, summable, rate, metricName, cost, extreme,
+    sec, charts, status, body: () => body, load, draw, days, perDay, period, summable, rate, metricName, cost, extreme, adds,
     addsAsEnergy: () => rate() && !perDay() && !extreme() && body?.units === 'W' && Number(body?.stepSeconds) > 0,
-    stacked: () => stackBox.checked && chartSel.value !== 'line' && !logBox.checked && !extreme(),
+    stacked: () => stackBox.checked && chartSel.value !== 'line' && !logBox.checked && adds(),
     log: () => logBox.checked,
     kind: () => chartSel.value as 'bar' | 'line' | 'area', fitTo, leadHeight, section, statusLine, showRange,
   };

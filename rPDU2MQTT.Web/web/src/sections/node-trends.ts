@@ -232,6 +232,7 @@ export function addNodeTrendsSection(nav: any, sections: any) {
 
   const drawTable = (p: TrendsPage, series: any[], days: string[], units: string, partial: string | null) => {
     const step = Number(p.body().stepSeconds) || 0;
+    const inUnits = units ? ` (${units})` : '';
     const rows = series.map((s: any) => {
       const vals = s.values
         .map((v: any, d: number) => [v, days[d]] as [number | null, string])
@@ -254,12 +255,12 @@ export function addNodeTrendsSection(nav: any, sections: any) {
 
     const perDay = p.perDay();
     const whole = rows.some((r: any) => r.latest != null);
-    const figure = (head: string, of: (r: any) => number | null, sub?: (r: any) => string) => ({ head: `${head} (${units})`, num: true,
+    const figure = (head: string, of: (r: any) => number | null, sub?: (r: any) => string) => ({ head: `${head}${inUnits}`, num: true,
       text: (r: any) => of(r) == null ? '—' : formatAmount(of(r)!), sub, sort: (r: any) => of(r) ?? -Infinity });
     type Column = { head: string; num: boolean; text: (r: any) => string; sub?: (r: any) => string; sort: (r: any) => any; title?: string; cls?: string };
     const cols: Column[] = [
       { head: 'Node', num: false, text: r => r.label, sort: r => r.label.toLowerCase() },
-      { head: p.summable() ? `Total (${units})` : `Peak (${units})`, num: true,
+      { head: p.summable() ? `Total${inUnits}` : `Peak${inUnits}`, num: true,
         text: r => r.headline == null ? '—' : formatAmount(r.headline),
         sort: r => r.headline ?? -Infinity,
         sub: whole ? r => r.peakAt : undefined,
@@ -270,14 +271,14 @@ export function addNodeTrendsSection(nav: any, sections: any) {
         text: (r: any) => r.kwh == null ? '—' : formatAmount(r.kwh, 3),
         sort: (r: any) => r.kwh ?? -Infinity,
         title: whole ? 'The average over the time that has readings.' : `Each sample held for its ${step}s step and added up. An estimate covering only the samples that exist.` }] : []),
-      ...(whole ? [] : [{ head: `Mean per ${perDay ? p.period() : 'sample'} (${units})`, num: true,
+      ...(whole ? [] : [{ head: `Mean per ${perDay ? p.period() : 'sample'}${inUnits}`, num: true,
         text: (r: any) => r.mean == null ? '—' : formatAmount(r.mean), sort: (r: any) => r.mean ?? -Infinity,
         title: !perDay || !partial ? undefined
           : `Over the days that reported. ${partial} is one of them and is only part-way through, so the mean reads low until it ends.` }]),
       { head: `${!perDay ? 'Samples' : { day: 'Days', week: 'Weeks', month: 'Months', year: 'Years' }[p.period()]} with data`, num: true,
         text: r => `${r.covered} of ${days.length}`, sort: r => r.covered,
         cls: rows.every((r: any) => r.covered === days.length) ? 'col-full' : '' },
-      p.summable() ? { head: `Peak (${units})`, num: true,
+      p.summable() ? { head: `Peak${inUnits}`, num: true,
         text: r => r.peakValue == null ? '—' : formatAmount(r.peakValue),
         sub: r => r.peakAt ? r.peakAt + (r.peakAt === partial ? ' · so far' : '') : '',
         sort: r => r.peakValue ?? -Infinity,
@@ -386,7 +387,7 @@ export function addNodeTrendsSection(nav: any, sections: any) {
       const lines: Line[] = selected.filter((s: any) => colours.has(s.node))
         .map((s: any) => ({ label: s.label || s.node, color: colours.get(s.node)!, values: signed(s) }));
       const rest = selected.filter((s: any) => !colours.has(s.node));
-      if (rest.length && !p.extreme()) {
+      if (rest.length && p.adds()) {
         const n = rest[0].values.length;
         lines.push({ label: 'Other', color: OTHER_COLOUR, values: Array.from({ length: n }, (_, d) => sumKnown(rest.map((s: any) => signed(s)[d]))) });
       }
@@ -420,7 +421,7 @@ export function addNodeTrendsSection(nav: any, sections: any) {
 
       const days = p.days();
       const series = shown();
-      const units = body.units || 'kWh';
+      const units = body.units ?? 'kWh';
       const partial: string | null = body.partial || null;
       const over = overlayId ? all().find((s: any) => s.node === overlayId) : null;
       const overlay: Line | undefined = over
@@ -436,12 +437,12 @@ export function addNodeTrendsSection(nav: any, sections: any) {
       }
 
       const lines: Line[] = fold.own.map((s: any) => ({ label: s.label || s.node, color: colours.get(s.node)!, values: signed(s) }));
-      if (fold.rest.length && !p.extreme())
+      if (fold.rest.length && p.adds())
         lines.push({ label: `Other (${fold.rest.length} nodes)`, color: OTHER_COLOUR,
           values: days.map((_, d) => sumKnown(fold.rest.map((s: any) => signed(s)[d]))) });
       const legend = overlay ? [...lines, { ...overlay, label: `${overlay.label} (overlay)` }] : lines;
       const gaps = p.section(byNodeTitle(p),
-        (fold.rest.length && p.extreme() ? `The ${fold.own.length} largest of the nodes selected above.` : 'The nodes selected above.') + (!partial ? ''
+        (fold.rest.length && !p.adds() ? `The ${fold.own.length} largest of the nodes selected above.` : 'The nodes selected above.') + (!partial ? ''
           : p.kind() === 'bar' ? ' The faded bar is today, still in progress — it counts in the totals below, so far.'
           : ' The last day is today, still in progress — it counts in the totals below, so far.'),
         barChart({ days, lines, units, stacked: p.stacked(), kind: p.kind(), log: p.log(), partial, fitTo: p.fitTo(), height: p.leadHeight(), overlay }), legend);

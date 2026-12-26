@@ -1,7 +1,25 @@
 import { el, formatMeasure } from '../helpers.js';
 import { homeEnergy, selfSufficiencyPct, netSelfProducedPct, sumKnown } from '../energy.js';
 import { barChart, pieChart, KIND_COLOR, type Line } from '../charts.js';
-import { trendsPage, isReturn, signed } from './trends-shared.js';
+import { trendsPage, isReturn, signed, type TrendsPage } from './trends-shared.js';
+
+/// Amps at different voltages do not add up either.
+const apart = (p: TrendsPage) => !p.adds() || p.body()?.units === 'A';
+const ROLE_COLOR: Record<string, string> = { grid: KIND_COLOR.grid, solar: KIND_COLOR.solar, battery: KIND_COLOR.battery, home: KIND_COLOR.load };
+
+const SPARE = ['var(--series-1)', 'var(--series-3)', 'var(--series-5)', 'var(--series-6)', 'var(--series-7)', 'var(--series-2)'];
+
+/// A line per grid, solar, battery and home node.
+function byNode(all: any[]): Line[] {
+  const used = new Set<string>();
+  let spare = 0;
+  return all.filter((s: any) => ROLE_COLOR[s.balance]).map((s: any) => {
+    let color = ROLE_COLOR[s.balance];
+    if (used.has(color)) color = SPARE[spare++ % SPARE.length];
+    used.add(color);
+    return { label: s.label || s.node, color, values: signed(s) };
+  });
+}
 
 export function addTrendsSection(nav: any, sections: any) {
   const tableBox = el('div', { class: 'trend-table-wrap' });
@@ -10,14 +28,10 @@ export function addTrendsSection(nav: any, sections: any) {
     label: 'Trends',
     icon: '▦',
     stackable: false,
-    // A role measured by several nodes is added up.
-    extremes: (b) => {
-      const lanes = (b.series || []).filter((s: any) => s.balance).map((s: any) => `${s.balance}${isReturn(s)}`);
-      return new Set(lanes).size === lanes.length;
-    },
     above: () => [summaryBox],
     below: () => [tableBox],
-    timeline: (_p, whole) => {
+    timeline: (p, whole) => {
+      if (apart(p)) return byNode(whole?.series || []);
       const all: any[] = whole?.series || [];
       const n = all[0]?.values?.length || 0;
       const lines: Line[] = [];
@@ -33,7 +47,7 @@ export function addTrendsSection(nav: any, sections: any) {
       if (!body?.ok) return;
 
       const days = p.days();
-      const units = body.units || 'kWh';
+      const units = body.units ?? 'kWh';
       const partial: string | null = body.partial || null;
       const all: any[] = body.series || [];
       const sumOf = (list: any[]) => days.map((_, d) => sumKnown(list.map((s: any) => signed(s)[d])));
@@ -44,6 +58,17 @@ export function addTrendsSection(nav: any, sections: any) {
         return members.length ? sumOf(members) : null;
       };
       let drawn = 0;
+
+      // What cannot be added up is drawn node by node.
+      if (apart(p)) {
+        tableBox.innerHTML = '';
+        const lines = byNode(all);
+        if (lines.length) p.section(`${p.metricName().charAt(0).toUpperCase()}${p.metricName().slice(1)} by source`, '',
+          barChart({ days, lines, units, stacked: false, kind: p.kind(), log: p.log(), partial, fitTo: p.fitTo(), height: p.leadHeight() }), lines);
+        else p.charts.appendChild(el('div', { class: 'desc', text: 'No grid, solar, battery or home data in this window.' }));
+        p.status.textContent = p.statusLine(days.filter((_, d) => !lines.some(l => l.values[d] != null)).length);
+        return;
+      }
 
       // --- Shares of the window ----------------------------------------------------------------------
       // Power samples are added up as energy.
@@ -73,7 +98,7 @@ export function addTrendsSection(nav: any, sections: any) {
         if (exports_) gridLines.push({ label: 'Export', color: '#6fb0e0', values: exports_ });
         p.section(p.perDay() ? `Grid per ${p.period()}` : 'Grid',
           exports_ ? 'Import above zero, export below.' : 'Import.',
-          barChart({ days, lines: gridLines, units, stacked: !p.extreme(), kind: p.kind(), log: p.log(), partial, fitTo: p.fitTo() }), gridLines);
+          barChart({ days, lines: gridLines, units, stacked: true, kind: p.kind(), log: p.log(), partial, fitTo: p.fitTo() }), gridLines);
         drawn++;
       }
 
@@ -119,9 +144,9 @@ export function addTrendsSection(nav: any, sections: any) {
           if (v.some(x => x != null)) supplyLines.push({ label, color: colour, values: v });
         });
       if (supplyLines.length > 1) {
-        p.section(p.extreme() ? `${p.metricName().charAt(0).toUpperCase()}${p.metricName().slice(1)} by source` : p.perDay() ? `Where the ${p.period()}’s ${p.metricName()} came from` : `Where the ${p.metricName()} is coming from`,
+        p.section(p.perDay() ? `Where the ${p.period()}’s ${p.metricName()} came from` : `Where the ${p.metricName()} is coming from`,
           'Supply above zero; battery charge and grid export below.',
-          barChart({ days, lines: supplyLines, units, stacked: !p.extreme(), kind: p.kind(), log: p.log(), partial, fitTo: p.fitTo() }), supplyLines);
+          barChart({ days, lines: supplyLines, units, stacked: true, kind: p.kind(), log: p.log(), partial, fitTo: p.fitTo() }), supplyLines);
         drawn++;
       }
 

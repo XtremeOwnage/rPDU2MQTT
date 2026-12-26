@@ -1,5 +1,5 @@
 import { api, btn, closeSheet, el, formatMeasure, openSheet } from './helpers.js';
-import { tempUnit, toTemp } from './temp-units.js';
+import { tempSeries, tempUnit } from './temp-units.js';
 import { isExtreme, statName, statSelect } from './aggregation.js';
 import { sparkline, type Line } from './charts.js';
 import { editNodeOnNextOpen } from './sections/nodes.js';
@@ -104,13 +104,7 @@ export function openHistorySheet(o: HistoryRequest) {
     const body = r?.body;
     if (!body?.ok) { note.textContent = body?.message || 'Could not read the history.'; return; }
     if (reading) { hasStats = body.stats !== false; statLab.hidden = !hasStats; }
-    if (metricNow === 'temperature') {
-      (body.series || []).forEach((s: any) => {
-        s.values = (s.values || []).map((v: any) => (typeof v === 'number' ? toTemp(v) : v));
-        if (s.range) ['min', 'max', 'avg', 'last', 'p90'].forEach(k => { if (s.range[k] != null) s.range[k] = toTemp(s.range[k]); });
-      });
-      body.units = tempUnit();
-    }
+    if (metricNow === 'temperature') { body.units ||= '°C'; tempSeries(body); }
     const all = body.series || [];
     const own = all.filter((s: any) => nodes.includes(s.node));
     const ofLegs = legs.map(id => all.find((s: any) => s.node === id)).filter(Boolean);

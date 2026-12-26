@@ -553,7 +553,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                 return new { ok = false, message = $"Only {FlowSpan.SpannableMetric} is added up by week, month or year." };
             var hasStats = history.HasStats(metric);
             if (stat != ReadingStat.Last && !hasStats)
-                return new { ok = false, message = $"{history.Id} only gives the latest {metric} reading of each period." };
+                return new { ok = false, stats = false, message = $"{history.Id} only gives the latest {metric} reading of each period." };
             var stepSeconds = when.Count > 1 ? (int)(when[1] - when[0]).TotalSeconds : 0;
             var startHour = config.EnergyFlow.Aggregation.PeriodStartHour;
 
@@ -2456,13 +2456,19 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                 periods[^1].Complete ? null : periods[^1].Day, ctx.RequestAborted, null, only, legs, per, stat, range), ConfigSchema.Json);
         });
 
-        // Exported history metrics with units.
-        app.MapGet("/api/flow/metrics", () => Results.Json(new
+        // History metrics with units: the exported ones, and every other the bridge's own store holds when it is read from.
+        app.MapGet("/api/flow/metrics", () =>
         {
-            ok = true,
-            metrics = FlowTiers.Metrics(config)
-                .Select(m => new { metric = m, units = FlowUnits.Canonical(m), epoch = FlowUnits.Epoch(m) }),
-        }, ConfigSchema.Json));
+            var folders = localHistory is not null && history?.HasStats(FlowGraphBuilder.DefaultMetric) == true
+                ? localHistory.Folders().Select(f => Path.GetFileNameWithoutExtension(f)).ToList() : [];
+            var recorded = FlowUnits.Metrics.Where(m => FlowUnits.Epoch(m) == "instant" && folders.Any(f => f.EndsWith("_" + m, StringComparison.OrdinalIgnoreCase)));
+            return Results.Json(new
+            {
+                ok = true,
+                metrics = FlowTiers.Metrics(config).Concat(recorded).Distinct(StringComparer.OrdinalIgnoreCase)
+                    .Select(m => new { metric = m, units = FlowUnits.Canonical(m), epoch = FlowUnits.Epoch(m), additive = FlowUnits.IsAdditive(m) }),
+            }, ConfigSchema.Json);
+        });
 
         // Relations a calculated binding can use.
         app.MapGet("/api/flow/derivations", () => Results.Json(new
