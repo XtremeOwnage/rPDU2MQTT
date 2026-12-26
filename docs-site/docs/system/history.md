@@ -14,6 +14,8 @@ Turn on with `History.Enabled: true` in the config file.
 
 ![History settings page](../assets/screenshots/history.webp)
 
+![Retention, one row per resolution](../assets/screenshots/history-retention.webp)
+
 ### Reading
 
 | Field | Setting | Default | Notes |
@@ -73,6 +75,8 @@ About 1 GB a year for 200 series at a 10 second interval, with the defaults.
 
 ### Copy history
 
+![Copy history](../assets/screenshots/history-copy.webp)
+
 Copies every node's history from one backend to another, in the background.
 
 | Field | Values |
@@ -85,6 +89,22 @@ Copies every node's history from one backend to another, in the background.
 - EmonCMS is written only into feeds that already exist.
 - Only the leader writes to `local`.
 - API: `POST /api/history/copy?from=emoncms&to=local&days=45&conflicts=keep`; `GET` for progress.
+
+## Showing the past
+
+**Historical** in the header sets the time every data page shows.
+
+![Show a time in the past](../assets/screenshots/history-picker.webp)
+
+| Choice | Shows |
+| --- | --- |
+| Periods | Today, yesterday, this or last week, this or last month, this year |
+| Whole days | A number of days ending on a date |
+| One moment | A day and time |
+
+**◀** and **▶** step to the period before or after. **Back to live** returns to live readings.
+
+![Flow showing the energy of last week](../assets/screenshots/history-week.webp)
 
 ## Stored metrics
 

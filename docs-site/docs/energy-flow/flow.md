@@ -6,7 +6,7 @@ title: Flow diagrams
 
 ## Flow
 
-**Energy Flow › Flow**.
+**Dashboards › Flow**.
 
 === "Sankey"
 
@@ -30,7 +30,7 @@ title: Flow diagrams
 | Colours | Solar yellow, grid import red, grid export green, battery blue, in every view |
 | Metric | Power (W), Energy (kWh), Cost ($), Apparent (VA), Current (A) |
 | Showing | The whole diagram, or one node and everything under it |
-| History | Show a past moment |
+| Historical (header) | Show a [past time](../system/history.md#showing-the-past) |
 | View menu | Hide small branches (**Adaptive** hides up to 5% of the total, only when the diagram does not fit), ribbon style (curved, wiring, wiring rounded), map direction (vertical, horizontal, or auto for whichever is larger), hide empty, hide no data, animate flow |
 | Export | Save the whole drawing as PNG or SVG, in the current theme |
 | Refresh | Redraw now |
@@ -62,12 +62,25 @@ Mouse:
 
 ## Map
 
-**Energy Flow › Flow**, view **Map**. A card per node, with the outlet and load on each cable. The metric, node, history and View menu work as in the other views. Ribbon style does not apply.
+**Dashboards › Flow**, view **Map**. A card per node, with the outlet and load on each cable. The metric, node, history and View menu work as in the other views. Ribbon style does not apply.
+
+=== "Vertical"
+
+    ![Map, vertical](../assets/screenshots/flow-map.webp)
+
+=== "Horizontal"
+
+    ![Map, horizontal, with the View menu open](../assets/screenshots/flow-map-horizontal.webp)
 
 - Cable width is proportional to the load. The largest load on the map has the widest cable. Arrows point the way the energy goes.
 - Solar, grid, battery, each panel and each PDU with its loads are bordered regions. Grid import and battery are left of the node they connect to, grid export right.
 - A node whose inputs are in [series](index.md#series-and-parallel) is drawn as the frame around them. The inputs are joined in link order, and the node's own cable leaves from the bottom of the frame, nearest to where it goes. Inputs in parallel share a bordered region.
+
+    ![Two strings in parallel on MPPT 1](../assets/screenshots/flow-map-wiring.webp)
+
 - Colors follow the node type: solar yellow, grid import red, grid export green, battery blue.
+
+Status is the bar at the left of each card.
 
 | Status | Meaning |
 | --- | --- |
@@ -78,16 +91,22 @@ Mouse:
 | No data | No reading, or the PDU stopped reporting |
 
 - Outlets with the same name are one device with several feeds. `Outlet N` names are not combined.
+
+    ![Two PDUs, with Server 1 fed by both](../assets/screenshots/flow-map-devices.webp)
+
 - An outlet linked to another PDU on [Hierarchy](#hierarchy) is drawn as the cable to it.
 - Scroll or pinch to zoom, drag to pan, Shift + scroll to move sideways. **⤢** fits the map to the page.
 - **Find** highlights cards by name or node id.
-- **Trace** highlights what feeds a card and what it feeds.
+- Click a card, then **Trace**, to highlight what feeds it and what it feeds.
+
+    ![Backup server traced back to the solar strings](../assets/screenshots/flow-map-trace.webp)
+
 - Double-click the background to leave a drilled-in node.
 - A card already shown stays when its load drops, until the view changes.
 
 ## Hierarchy
 
-**Energy Flow › Hierarchy**. Drag-and-drop editor for links. Energy flows left to right.
+**Energy Setup › Hierarchy**. Drag-and-drop editor for links. Energy flows left to right.
 
 ![Hierarchy editor](../assets/screenshots/hierarchy.webp)
 
@@ -99,13 +118,13 @@ Mouse:
 
 ## Roll-up
 
-**Energy Flow › Roll-up**. Every node's rolled-up value per metric.
+**Dashboards › Roll-up**. Every node's rolled-up value per metric.
 
 ![Roll-up page](../assets/screenshots/roll-up.webp)
 
 ## Settings
 
-**Energy Flow › Settings**.
+**Energy Setup › Settings**.
 
 ![Flow settings page](../assets/screenshots/flow-settings.webp)
 

@@ -6,7 +6,7 @@ title: Nodes
 
 ## Nodes page
 
-**Energy Flow › Nodes**. Every node you added. PDUs and outlets are added automatically and are not listed.
+**Energy Setup › Nodes**. Every node you added. PDUs and outlets are added automatically and are not listed.
 
 ![Nodes page](../assets/screenshots/nodes.webp)
 
@@ -122,7 +122,7 @@ EnergyFlow:
 
 ## Groups
 
-**Energy Flow › Groups**. Several nodes drawn as one collapsible node on the flow diagrams. Members keep their own links and exports. The group publishes the sum of members that have data.
+**Energy Setup › Groups**. Several nodes drawn as one collapsible node on the flow diagrams. Members keep their own links and exports. The group publishes the sum of members that have data.
 
 ![Groups page](../assets/screenshots/groups.webp)
 
@@ -141,7 +141,7 @@ EnergyFlow:
 
 ## Tags
 
-**Energy Flow › Tags**. Tags filter the diagram and decide what each destination exports. A tag never changes a value.
+**Energy Setup › Tags**. Tags filter the diagram and decide what each destination exports. A tag never changes a value.
 
 ![Tags page](../assets/screenshots/tags.webp)
 
