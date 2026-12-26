@@ -34,10 +34,20 @@ export async function loadPluginPages() {
   } catch { pluginPages = []; }
 }
 
-const pluginPageHost = () => ({ api, btn, el, ensure, toast, state, refreshDirty, saveConfig, openHistorySheet, busyInSection, timelineStrip, stepToFit,
+/// A page's mount function, its styles already in the document.
+export async function fetchPluginPage(integration: string, id: string): Promise<(section: any, host: any) => any> {
+  const base = `/api/integrations/${encodeURIComponent(integration)}/pages/${encodeURIComponent(id)}`;
+  const [js, css] = await Promise.all([fetch(base + '.js', { cache: 'no-cache' }).then(r => r.ok ? r.text() : Promise.reject(new Error('HTTP ' + r.status))),
+    fetch(base + '.css', { cache: 'no-cache' }).then(r => r.ok ? r.text() : '')]);
+  if (css) (document.head ?? document.body).appendChild(el('style', { text: css }));
+  return new Function(js)();
+}
+
+export const pluginPageHost = () => ({ api, btn, el, ensure, toast, state, refreshDirty, saveConfig, openHistorySheet, busyInSection, timelineStrip, stepToFit,
   openSheet, closeSheet, svgEl, formatMeasure, sparkline, analyse, circuitSession, searchSelect, makeMenu, saveFile, tagInput, busyButton,
   pdf: { document: pdfDocument, page: pdfPage, textWidth: pdfTextWidth, wrap: pdfWrap },
   followRange, rangeMoment, goLive: () => setRange(LIVE),
+  pages: () => pluginPages,
   temp: { unit: tempUnit, to: toTemp, from: fromTemp, fmt: fmtTemp } });
 
 export function pluginPageTool(p: PluginPage) {
@@ -46,15 +56,11 @@ export function pluginPageTool(p: PluginPage) {
     if (p.configSection) link.dataset.section = p.configSection;
     const sec = el('div', { class: 'section' });
     sections.appendChild(sec);
-    const base = `/api/integrations/${encodeURIComponent(p.integration)}/pages/${encodeURIComponent(p.id)}`;
     let page: any = null;
     const mount = async () => {
       if (page) return;
       try {
-        const [js, css] = await Promise.all([fetch(base + '.js', { cache: 'no-cache' }).then(r => r.ok ? r.text() : Promise.reject(new Error('HTTP ' + r.status))),
-          fetch(base + '.css', { cache: 'no-cache' }).then(r => r.ok ? r.text() : '')]);
-        if (css) (document.head ?? document.body).appendChild(el('style', { text: css }));
-        page = new Function(js)()(sec, pluginPageHost()) || {};
+        page = (await fetchPluginPage(p.integration, p.id))(sec, pluginPageHost()) || {};
       } catch (e: any) {
         sec.textContent = '';
         sec.append(el('h2', { text: p.title }), el('div', { class: 'desc', text: `${p.title} could not be loaded: ${e?.message || e}` }));

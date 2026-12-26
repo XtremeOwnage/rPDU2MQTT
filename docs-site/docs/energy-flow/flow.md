@@ -31,7 +31,7 @@ title: Flow diagrams
 | Metric | Power (W), Energy (kWh), Cost ($), Apparent (VA), Current (A) |
 | Showing | The whole diagram, or one node and everything under it |
 | History | Show a past moment |
-| View menu | Hide small branches, ribbon style (curved, wiring, wiring rounded), hide empty, hide no data, animate flow |
+| View menu | Hide small branches (**Adaptive** hides up to 5% of the total, only when the diagram does not fit), ribbon style (curved, wiring, wiring rounded), map direction (vertical, horizontal, or auto for whichever is larger), hide empty, hide no data, animate flow |
 | Export | Save the whole drawing as PNG or SVG, in the current theme |
 | Refresh | Redraw now |
 

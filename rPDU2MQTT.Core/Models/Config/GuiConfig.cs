@@ -48,8 +48,8 @@ public class GuiConfig
     public List<string> TrustedNetworks { get; set; } = new();
 
     [DefaultValue(true)]
-    [Display(Name = "Kiosk authentication")]
-    [Description("Require sign-in to open /kiosk. Off: anyone who can reach the GUI can open /kiosk, read-only.")]
+    [HiddenInGui]
+    [Description("Require sign-in for the built-in kiosk Overview. Replaced by each view's own setting once the Kiosk page is saved.")]
     public bool KioskAuth { get; set; } = true;
 
     [Display(Name = "Trusted proxies")]

@@ -93,9 +93,10 @@ export function nestExpandedGroups(nodes: any[], links: any[]): { nodes: any[]; 
   return { nodes: outNodes, links: outLinks };
 }
 
-// Groups start collapsed.
+// Groups start collapsed, unless a full-screen view expands them all.
+let expandAll = false;
 export function ensureGroupState() {
-  flowGroups().forEach((g: any) => { if (!seenGroups.has(g.Id)) { seenGroups.add(g.Id); collapsedGroups.add(g.Id); } });
+  flowGroups().forEach((g: any) => { if (!seenGroups.has(g.Id)) { seenGroups.add(g.Id); if (!expandAll) collapsedGroups.add(g.Id); } });
 }
 
 // The outermost collapsed group this group is nested in.
@@ -205,6 +206,16 @@ export function applyUnmeasuredPref(nodes: any[], links: any[]): { nodes: any[];
   };
 }
 
+/// What a full-screen view draws, in place of this browser's own switches.
+export type FlowView = { hideEmpty: boolean; hideNoData: boolean; hideSmall: number; unmeasured: boolean; routing: string; expand: string[]; expandAll: boolean };
+
+export function fixFlowView(v: FlowView) {
+  hideEmpty = v.hideEmpty; hideNoData = v.hideNoData; hideSmallPercent = v.hideSmall; showUnmeasured = v.unmeasured;
+  ribbonStyle = RIBBON_STYLES.some(([id]) => id === v.routing) ? v.routing as RibbonStyle : 'curved';
+  expandAll = v.expandAll;
+  v.expand.forEach(id => { seenGroups.add(id); collapsedGroups.delete(id); });
+}
+
 /// "Hide empty" preference.
 export let hideEmpty = (() => { try { return localStorage.getItem('rpdu-flow-hide-empty') !== '0'; } catch { return true; } })();
 
@@ -249,8 +260,8 @@ export function applyHideEmptyPref(nodes: any[], links: any[]): { nodes: any[]; 
   };
 }
 
-/// "Hide small" threshold, as a share of the total.
-export const HIDE_SMALL_CHOICES: [number, string][] = [[0, 'Off'], [0.5, 'under 0.5%'], [1, 'under 1%'], [2, 'under 2%'], [5, 'under 5%']];
+/// "Hide small" threshold, as a share of the total; below zero is adaptive.
+export const HIDE_SMALL_CHOICES: [number, string][] = [[0, 'Off'], [-1, 'Adaptive'], [0.5, 'under 0.5%'], [1, 'under 1%'], [2, 'under 2%'], [5, 'under 5%']];
 export let hideSmallPercent = (() => {
   try {
     const v = Number(localStorage.getItem('rpdu-flow-hide-small') || '0');
@@ -262,6 +273,9 @@ export function setHideSmall(percent: number) {
   hideSmallPercent = percent;
   try { localStorage.setItem('rpdu-flow-hide-small', String(percent)); } catch { /* private mode: this session only */ }
 }
+
+/// Hide only what does not fit the view.
+export const adaptiveHide = () => hideSmallPercent < 0;
 
 /// Drop nodes under the share of the total with nothing larger downstream; returns how many went.
 export function applyHideSmallPref(nodes: any[], links: any[], percent = hideSmallPercent): { nodes: any[]; links: any[]; hidden: number } {
@@ -431,11 +445,36 @@ export function animateToggle(onToggle: () => void): HTMLElement {
 }
 
 
+/// Which way the map runs.
+const MAP_DIRECTIONS: [string, string][] = [['down', 'Vertical'], ['across', 'Horizontal'], ['auto', 'Auto']];
+export let mapDirection = (() => {
+  try {
+    const v = localStorage.getItem('rpdu-flow-map-direction') || '';
+    return MAP_DIRECTIONS.some(([id]) => id === v) ? v : 'down';
+  } catch { return 'down'; }
+})() as 'down' | 'across' | 'auto';
+
+/// Map direction picker.
+export function mapDirectionRadios(onChange: () => void): HTMLElement {
+  const row = el('span', { class: 'desc flow-direction', role: 'radiogroup', 'aria-label': 'Direction' }, 'Direction');
+  MAP_DIRECTIONS.forEach(([id, label]) => {
+    const r: any = el('input', { type: 'radio', name: 'flow-map-direction', value: id });
+    r.checked = id === mapDirection;
+    r.onchange = () => {
+      mapDirection = id as typeof mapDirection;
+      try { localStorage.setItem('rpdu-flow-map-direction', id); } catch { /* private mode: this session only */ }
+      onChange();
+    };
+    row.append(el('label', {}, r, label));
+  });
+  return row;
+}
+
 /// The diagram view switches.
-export function viewSwitches(onToggle: () => void): HTMLElement {
+export function viewSwitches(onToggle: () => void, onDirection?: () => void): HTMLElement {
   const row = el('div', { class: 'flow-view-switches' });
   row.append(hideEmptyToggle(onToggle), hideSmallSelect(onToggle), hideNoDataToggle(onToggle),
-             unmeasuredToggle(onToggle), animateToggle(onToggle), ribbonStyleSelect(onToggle));
+             unmeasuredToggle(onToggle), animateToggle(onToggle), onDirection ? mapDirectionRadios(onDirection) : ribbonStyleSelect(onToggle));
   return row;
 }
 

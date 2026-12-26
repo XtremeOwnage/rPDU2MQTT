@@ -37,6 +37,7 @@
 		<GuiSource Include="web\*.mjs" />
 		<GuiSource Include="web\schema.fixture.json" />
 		<GuiSource Include="..\plugins\rPDU2MQTT.Plugin.Tigo\wwwroot\*" />
+		<GuiSource Include="..\plugins\rPDU2MQTT.Plugin.Kiosk\wwwroot\*" />
 	</ItemGroup>
 
 	<!-- Builds the GUI bundle and runs its checks; skipped when node is not installed. -->

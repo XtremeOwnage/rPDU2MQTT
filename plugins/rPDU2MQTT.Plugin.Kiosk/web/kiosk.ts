@@ -1,10 +1,8 @@
-// Full-screen, read-only wall display at /kiosk.
-import { api, el, svgEl, formatNum, formatMeasure } from './helpers.js';
-import { subscribeLive, realtimeLive, onRealtimeState } from './realtime.js';
-import { SOURCE_COLOR } from './charts.js';
-import { homeEnergy, selfSufficiencyPct, netSelfProducedPct, shareBand, sumKnown } from './energy.js';
-
-export const isKiosk = () => /^\/kiosk\/?$/i.test(location.pathname || '');
+// Full-screen, read-only views at /kiosk and /kiosk/{view}.
+let api: any, el: any, svgEl: any, formatNum: any, formatMeasure: any, state: any;
+let subscribeLive: any, realtimeLive: any, onRealtimeState: any;
+let homeEnergy: any, selfSufficiencyPct: any, netSelfProducedPct: any, shareBand: any, sumKnown: any;
+let SOURCE_COLOR: any = {};
 
 /// The theme a kiosk URL asks for, or null to follow the system.
 export function kioskTheme(search: string): string | null {
@@ -38,7 +36,6 @@ const kkSum = (nodes: any[], role: string) => {
 };
 const kkNet = (out: number | null, back: number | null) => out == null && back == null ? null : (out || 0) - (back || 0);
 
-const KK_EXPORT = SOURCE_COLOR.gridExport;
 const KK_HOME = 'var(--accent)';
 const KK_IDLE = 'var(--faint)';
 
@@ -124,7 +121,7 @@ export function kkBattery(pct: number | null, W: number, H: number, mode: 'charg
   return svg;
 }
 
-export type KkNow = {
+type KkNow = {
   solar: number | null; grid: number | null; battery: number | null; home: number | null; soc: number | null;
   has: { solar: boolean; grid: boolean; battery: boolean };
   today: { solar: number | null; home: number | null; imported: number | null; exported: number | null; charged: number | null; discharged: number | null };
@@ -156,7 +153,7 @@ export function kkFlow(s: KkNow, W: number, H: number) {
   const bmode: 'charge' | 'discharge' | null = (s.battery ?? 0) < -1 ? 'charge' : (s.battery ?? 0) > 1 ? 'discharge' : null;
   const col: Record<string, string> = {
     solar: (s.solar ?? 0) > 1 ? SOURCE_COLOR.solar : KK_IDLE,
-    grid: exporting ? KK_EXPORT : importing ? SOURCE_COLOR.grid : KK_IDLE,
+    grid: exporting ? SOURCE_COLOR.gridExport : importing ? SOURCE_COLOR.grid : KK_IDLE,
     battery: 'var(--soc)', home: KK_HOME,
   };
 
@@ -184,7 +181,7 @@ export function kkFlow(s: KkNow, W: number, H: number) {
     const inter = (a === 'grid' || a === 'battery') && (b === 'grid' || b === 'battery');
     if (!(w > 1)) { if (!inter) add('path', { d: curve(k, x0, y0, x1, y1), class: 'kk-idle' }); return; }
     const c0 = a === 'grid' ? SOURCE_COLOR.grid : a === 'battery' ? SOURCE_COLOR.battery : SOURCE_COLOR.solar;
-    const c1 = b === 'grid' ? KK_EXPORT : b === 'battery' ? SOURCE_COLOR.battery : c0;
+    const c1 = b === 'grid' ? SOURCE_COLOR.gridExport : b === 'battery' ? SOURCE_COLOR.battery : c0;
     const sw = Math.min(46, 10 + 36 * w / 6000), gid = kkId();
     const grad = svgEl('linearGradient', { id: gid, gradientUnits: 'userSpaceOnUse', x1: x0, y1: y0, x2: x1, y2: y1 });
     grad.append(kkStop(0, c0), kkStop(1, c1));
@@ -267,7 +264,7 @@ export function kkFlow(s: KkNow, W: number, H: number) {
     left(x, y, 148, 'In today'); add('text', { x: x + 24 + tw, y: y + 148, 'text-anchor': 'end', class: 'kk-note-val' }, kkKwh(s.today.imported));
     bar(x + 24, y + 160, tw, [[s.today.imported ?? 0, SOURCE_COLOR.grid]], max);
     add('text', { x: x + 44 + tw, y: y + 148, class: 'kk-note' }, 'Out today'); right(x, y, 148, kkKwh(s.today.exported), 'kk-note-val');
-    bar(x + 44 + tw, y + 160, tw, [[s.today.exported ?? 0, KK_EXPORT]], max);
+    bar(x + 44 + tw, y + 160, tw, [[s.today.exported ?? 0, SOURCE_COLOR.gridExport]], max);
   });
   node('home', 'HOME', '', (x, y) => {
     big(x, y, kkW(s.home), 'kk-c-home');
@@ -345,24 +342,8 @@ export function kkDay(lines: { key: string; color: string; values: (number | nul
   return svg;
 }
 
-export function startKiosk() {
-  const root: any = document.documentElement;
-  root.classList.add('kiosk');
-  const theme = kioskTheme(location.search);
-  if (theme) root.setAttribute('data-theme', theme); else root.removeAttribute('data-theme');
-  document.title = 'rPDU2MQTT';
-
-  const live = el('span', { class: 'kk-dot' });
-  const mqtt = el('span', { class: 'kk-pill' }, el('span', { class: 'kk-dot' }), 'MQTT');
-  const alerts = el('div', { class: 'kk-alerts' });
-  const health = el('span', { class: 'kk-health' });
-  const clock = el('div', { class: 'kk-clock' });
-  const date = el('div', { class: 'kk-date' });
-  const head = el('header', { class: 'kk-head' },
-    el('div', { class: 'kk-brand' }, el('span', { text: '⚡' }), el('span', { text: 'rPDU2MQTT' }), live),
-    alerts, health, mqtt,
-    el('div', { class: 'kk-time' }, clock, date));
-
+/// Power flow, today's self-produced share, the last 24 hours and the largest loads.
+function overview(into: any, stale: (on: boolean) => void) {
   const card = (cls: string, label: string, color: string, ...body: any[]) => {
     const c = el('section', { class: 'kk-card ' + cls }, el('div', { class: 'kk-card-head' }, el('span', { class: 'kk-card-label' }, el('i'), label)), ...body);
     c.style.setProperty('--edge', color);
@@ -376,40 +357,15 @@ export function startKiosk() {
   const loads = el('div', { class: 'kk-loads' });
   const dayCard = card('kk-day', 'Last 24 hours', KK_HOME, chart);
   dayCard.firstChild.appendChild(legend);
-  const view = el('div', { id: 'kiosk', class: 'kk' }, head, flow,
+  const view = el('div', { class: 'kk-overview' }, flow,
     el('div', { class: 'kk-bottom' },
       card('kk-netcard', 'Net self-produced today', 'var(--good)', netPct, netStats),
       dayCard,
       card('kk-loadcard', 'Loads now', '#b06fd0', loads)));
-  document.body.innerHTML = '';
-  document.body.appendChild(view);
+  into.appendChild(view);
 
   const stat = (label: string, value: string, cls = '') =>
     el('div', { class: 'kk-stat' }, el('div', { class: 'kk-stat-label', text: label }), el('div', { class: 'kk-stat-value ' + cls, text: value }));
-
-  const tick = () => {
-    const d = new Date();
-    clock.textContent = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-    date.textContent = d.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
-  };
-  tick();
-  setInterval(tick, 5000);
-
-  // Keeps a static screen from burning in.
-  let shift = 0;
-  setInterval(() => { shift = (shift + 1) % 4; view.style.transform = `translate(${[0, 2, 2, 0][shift]}px, ${[0, 0, 2, 2][shift]}px)`; }, 10 * 60_000);
-
-  onRealtimeState(s => { live.className = 'kk-dot ' + (s === 'live' ? 'good' : s === 'down' ? 'bad' : 'warn'); });
-
-  let bootVersion: string | null = null;
-  const status = (body: any) => {
-    if (!body) return;
-    mqtt.className = 'kk-pill ' + (body.mqttConnected ? 'good' : 'bad');
-    if (body.version) {
-      if (bootVersion && body.version !== bootVersion) location.reload();
-      bootVersion = bootVersion || body.version;
-    }
-  };
 
   let day: any = null;
   let solarPeak: number | null = null;
@@ -534,13 +490,129 @@ export function startKiosk() {
         } catch { /* absent readings stay dashes */ }
       }
       drawNow(p.body, e.body, lv);
-      view.classList.remove('kk-stale');
-    } catch { view.classList.add('kk-stale'); }
+      stale(false);
+    } catch { stale(true); }
   };
 
   const loadDay = async () => {
     try { day = (await api('/api/flow/series?minutes=1440&step=900&metric=realpower')).body; } catch { day = null; }
     drawDay();
+  };
+
+  let pending: any = null;
+  const soon = () => { if (!pending) pending = setTimeout(() => { pending = null; loadNow(); }, 2000); };
+  subscribeLive('flow:realpower', soon);
+  setInterval(() => { if (!realtimeLive()) loadNow(); }, 15_000);
+  setInterval(loadDay, 5 * 60_000);
+  window.addEventListener('resize', () => loadNow());
+  loadDay().then(loadNow);
+}
+
+/// The view an address names; null is the first one.
+export function kkViewId(path: string): string | null {
+  const id = (path || '').split('/').filter(Boolean)[1];
+  return id ? decodeURIComponent(id) : null;
+}
+
+/// What Flow is told to draw for a view.
+export const kkFlowSettings = (v: any) => ({
+  mode: v.Type, metric: v.Metric || 'realpower', node: v.Node || null, animate: v.Animate !== false, routing: v.Routing || 'curved',
+  hideEmpty: v.HideEmpty !== false, hideNoData: !!v.HideNoData, hideSmall: v.HideAdaptive ? -1 : Number(v.HideSmall) || 0, unmeasured: v.Unmeasured !== false, expand: v.Expand || [],
+  expandAll: !!v.ExpandAll, direction: v.Direction || 'auto',
+  halves: v.Sources === false && v.Destinations !== false ? 'out' : v.Destinations === false && v.Sources !== false ? 'in' : 'both',
+});
+
+/// What the floor plan page is told to draw for a view.
+export const kkFloorSettings = (v: any): Record<string, string> => ({
+  floor: v.Floor || '', layer: 'plan', period: v.Period || 'now', wiring: v.Wiring ? '1' : '0', sizes: v.Sizes ? '1' : '0', load: '1', cons: '0', below: '0', 'view-hint': '1',
+  outdoor: v.Outdoor === false ? '0' : '1', hide: (v.HideItems || []).join(), text: String((Number(v.TextSize) || 100) / 100),
+});
+
+/// Draws a page as large as it can be with nothing cut off.
+function fitted(into: any) {
+  const box = into.firstElementChild;
+  let asked = false;
+  const fits = (z: number) => {
+    box.style.zoom = String(z);
+    const r = box.getBoundingClientRect();
+    return r.height <= into.clientHeight && box.scrollWidth <= box.clientWidth + 1;
+  };
+  const fit = () => {
+    asked = false;
+    let lo = 0.4, hi = 4;
+    for (let i = 0; i < 8; i++) { const mid = (lo + hi) / 2; if (fits(mid)) lo = mid; else hi = mid; }
+    fits(lo);
+  };
+  const soon = () => { if (!asked) { asked = true; requestAnimationFrame(fit); } };
+  new MutationObserver(soon).observe(box, { childList: true, subtree: true });
+  window.addEventListener('resize', soon);
+  soon();
+}
+
+async function show(v: any, into: any, host: any, stale: (on: boolean) => void) {
+  if (v.Type === 'overview') { overview(into, stale); return; }
+  into.classList.add('kk-' + v.Type);
+  if (v.Type === 'solar') {
+    await host.pluginView(into, 'tigo', 'solar-array', { show: v.Reading || 'power' });
+    fitted(into);
+    return;
+  }
+  if (v.Type === 'floor-plan') { await host.pluginView(into, 'locations', 'floor-plans', kkFloorSettings(v)); return; }
+  into.style.zoom = String((Number(v.TextSize) || 100) / 100);
+  const page = host.flowView(into, kkFlowSettings(v));
+  await page.show();
+  setInterval(() => { if (!realtimeLive()) page.show(); }, 15_000);
+  window.addEventListener('resize', () => page.redraw());
+}
+
+export default function mount(root: any, host: any) {
+  ({ api, el, svgEl, formatNum, formatMeasure, state, subscribeLive, realtimeLive, onRealtimeState, SOURCE_COLOR } = host);
+  ({ homeEnergy, selfSufficiencyPct, netSelfProducedPct, shareBand, sumKnown } = host.energy);
+  const asked = kioskTheme(location.search);
+  const theme = (t: string | null) => {
+    const html = document.documentElement;
+    if (t) html.setAttribute('data-theme', t); else html.removeAttribute('data-theme');
+  };
+  theme(asked);
+
+  const live = el('span', { class: 'kk-dot' });
+  const mqtt = el('span', { class: 'kk-pill' }, el('span', { class: 'kk-dot' }), 'MQTT');
+  const alerts = el('div', { class: 'kk-alerts' });
+  const health = el('span', { class: 'kk-health' });
+  const clock = el('div', { class: 'kk-clock' });
+  const date = el('div', { class: 'kk-date' });
+  const title = el('span', { text: 'rPDU2MQTT' });
+  const head = el('header', { class: 'kk-head' },
+    el('div', { class: 'kk-brand' }, el('span', { text: '⚡' }), title, live),
+    alerts, health, mqtt,
+    el('div', { class: 'kk-time' }, clock, date));
+  const body = el('main', { class: 'kk-body' });
+  const page = el('div', { class: 'kk' }, head, body);
+  root.appendChild(page);
+  const stale = (on: boolean) => page.classList.toggle('kk-stale', on);
+
+  const tick = () => {
+    const d = new Date();
+    clock.textContent = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    date.textContent = d.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
+  };
+  tick();
+  setInterval(tick, 5000);
+
+  // Keeps a static screen from burning in.
+  let shift = 0;
+  setInterval(() => { shift = (shift + 1) % 4; page.style.transform = `translate(${[0, 2, 2, 0][shift]}px, ${[0, 0, 2, 2][shift]}px)`; }, 10 * 60_000);
+
+  onRealtimeState((s: string) => { live.className = 'kk-dot ' + (s === 'live' ? 'good' : s === 'down' ? 'bad' : 'warn'); });
+
+  let bootVersion: string | null = null;
+  const status = (b: any) => {
+    if (!b) return;
+    mqtt.className = 'kk-pill ' + (b.mqttConnected ? 'good' : 'bad');
+    if (b.version) {
+      if (bootVersion && b.version !== bootVersion) location.reload();
+      bootVersion = bootVersion || b.version;
+    }
   };
 
   const loadBoard = async () => {
@@ -557,17 +629,32 @@ export function startKiosk() {
     if (wrong.length > 3) alerts.appendChild(el('span', { class: 'kk-alert-more', text: `+${wrong.length - 3}` }));
   };
 
-  let pending: any = null;
-  const soon = () => { if (!pending) pending = setTimeout(() => { pending = null; loadNow(); }, 2000); };
-  subscribeLive('flow:realpower', soon);
+  const id = kkViewId(location.pathname);
+  let drawn: string | null = null;
+  const load = async () => {
+    let r: any;
+    try { r = (await api('/api/integrations/kiosk/view' + (id ? '?id=' + encodeURIComponent(id) : ''))).body?.result; } catch { r = null; }
+    if (!r) { if (drawn == null) body.textContent = 'Waiting for rPDU2MQTT.'; return; }
+    const now = JSON.stringify([r.view, r.data]);
+    if (drawn != null) { if (now !== drawn) location.reload(); return; }
+    body.textContent = '';
+    if (!r.ok) { body.textContent = r.message; return; }
+    drawn = now;
+    const v = r.view;
+    state.data = r.data || {};
+    theme(asked || v.Theme || null);
+    document.title = v.Name || v.Id;
+    if (v.Type !== 'overview') title.textContent = v.Name || v.Id;
+    page.classList.toggle('kk-bare', v.Header === false);
+    try { await show(v, body, host, stale); }
+    catch (e: any) { body.textContent = `${v.Name || v.Id} could not be loaded: ${e?.message || e}`; }
+  };
+
   subscribeLive('status', status);
-  setInterval(() => { if (!realtimeLive()) loadNow(); }, 15_000);
-  setInterval(loadDay, 5 * 60_000);
   setInterval(loadBoard, 30_000);
   setInterval(async () => { try { status((await api('/api/status')).body); } catch { /* retried */ } }, 60_000);
-  window.addEventListener('resize', () => loadNow());
-
+  setInterval(load, 30_000);
   api('/api/status').then((r: any) => status(r.body)).catch(() => { });
-  loadDay().then(loadNow);
   loadBoard();
+  load();
 }

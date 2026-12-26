@@ -42,6 +42,10 @@ public sealed class NotEditableInGuiAttribute(string reason) : Attribute
     public string Reason { get; } = reason;
 }
 
+/// <summary>Kept in the schema and the CRD, but not drawn in the GUI's settings forms.</summary>
+[AttributeUsage(AttributeTargets.Property)]
+public sealed class HiddenInGuiAttribute : Attribute;
+
 
 /// <summary>
 /// Deriving energy (kWh) from power readings.

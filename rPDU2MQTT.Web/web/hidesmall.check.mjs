@@ -80,4 +80,14 @@ if (!/2 small hidden/.test(counts)) fail(`how many were hidden is not said: ${co
 // And it is remembered for this viewer.
 if (sandbox.localStorage.getItem('rpdu-flow-hide-small') !== '1') fail('the choice is not remembered');
 
+// Adaptive hides nothing while all of it fits, and small loads once it does not.
+sel().value = '-1';
+sel().onchange({});
+await new Promise(r => setTimeout(r, 50));
+if (!drawn().includes('Phone charger')) fail('adaptive hid a load from a diagram that fits');
+for (let i = 0; i < 80; i++) { graph.nodes.push({ id: `led${i}`, label: `LED ${i}`, value: 1 }); graph.links.push({ source: 'panel', target: `led${i}`, value: 1 }); }
+query(getEl('nav'), 'a', true).find(a => a.dataset.label === 'Flow').click();
+await new Promise(r => setTimeout(r, 200));
+if (drawn().includes('LED 1') || !drawn().includes('Fridge')) fail('adaptive did not hide the small loads of a full diagram');
+
 console.log('hide-small: off by default; under 1% hides the loads using next to nothing, keeps a small node feeding a large one and a node with no data, and says how many went');

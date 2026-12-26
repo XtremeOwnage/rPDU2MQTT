@@ -224,14 +224,14 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
             app.UseForwardedHeaders(fwd);
 
             app.UseAuthentication();
-            app.Use(KioskMiddleware);
+            app.Use(FullPageMiddleware);
             if (trustedNetworks.Count > 0)
                 app.Use(ViewerMiddleware);
             app.UseAuthorization();
         }
         else if (!AuthDisabled)
         {
-            app.Use(KioskMiddleware);
+            app.Use(FullPageMiddleware);
             if (trustedNetworks.Count > 0)
                 app.Use(ViewerMiddleware);
             app.Use(AuthMiddleware);
@@ -777,12 +777,17 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
 
     private bool SignedIn(HttpContext ctx) => UseOidc ? ctx.User.Identity?.IsAuthenticated == true : IsAuthorized(ctx.Request);
 
-    /// <summary>With Gui.KioskAuth off, the kiosk's own requests are read-only without sign-in.</summary>
-    private Task KioskMiddleware(HttpContext ctx, Func<Task> next)
+    private IEnumerable<Core.Integrations.IFullPageProvider> FullPages =>
+        (integrations?.All ?? []).OfType<Core.Integrations.IFullPageProvider>().Where(p => ((Core.Integrations.IIntegration)p).Enabled(config));
+
+    /// <summary>A plugin's full-screen page may be open, read-only, without sign-in.</summary>
+    private Task FullPageMiddleware(HttpContext ctx, Func<Task> next)
     {
-        if (!config.Gui.KioskAuth && !SignedIn(ctx)
-            && TrustedNetworks.KioskMayRequest(ctx.Request.Method, ctx.Request.Path.Value, ctx.Request.Query["topics"].ToString()))
-            ctx.Items[ViewerKey] = true;
+        if (!SignedIn(ctx))
+        {
+            var request = new Core.Integrations.PageRequest(ctx.Request.Method, ctx.Request.Path.Value ?? "", q => ctx.Request.Query[q].FirstOrDefault());
+            if (FullPages.Any(p => p.OpenWithoutSignIn(config, request))) ctx.Items[ViewerKey] = true;
+        }
         return next();
     }
 
@@ -857,7 +862,14 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
     private void MapEndpoints(WebApplication app)
     {
         app.MapGet("/", () => Results.Content(LoadIndexHtml(), "text/html"));
-        app.MapGet("/kiosk", () => Results.Content(LoadIndexHtml(), "text/html"));
+        foreach (var provider in (integrations?.All ?? []).OfType<Core.Integrations.IFullPageProvider>())
+        {
+            var page = provider.FullPage;
+            var html = LoadIndexHtml().Replace("<head>", $"<head>\n<meta name=\"full-page\" content=\"{((Core.Integrations.IIntegration)provider).Id}/{page.Id}\" />");
+            IResult Open() => FullPages.Contains(provider) ? Results.Content(html, "text/html") : Results.NotFound();
+            app.MapGet(page.Path, () => Open());
+            app.MapGet(page.Path + "/{view}", (string view) => Open());
+        }
         app.MapGet("/styles.css", () => Results.Content(LoadAsset("styles.css") ?? "", "text/css"));
         app.MapGet("/app.js", () => Results.Content(LoadAsset("app.js") ?? "", "text/javascript"));
 
@@ -2109,7 +2121,8 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
             // Never kept by the browser, so an update to a plugin shows on the next load.
             ctx.Response.Headers.CacheControl = "no-cache";
             if (integrations?.ById(id) is not Core.Integrations.IGuiPageProvider provider
-                || !provider.Pages.Any(g => file == g.Id + ".js" || file == g.Id + ".css"))
+                || !provider.Pages.Select(g => g.Id).Concat(provider is Core.Integrations.IFullPageProvider full ? [full.FullPage.Id] : [])
+                    .Any(page => file == page + ".js" || file == page + ".css"))
                 return Results.NotFound();
             var text = provider.PageAsset(file);
             if (text is null) return file.EndsWith(".css", StringComparison.Ordinal) ? Results.Content("", "text/css") : Results.NotFound();
@@ -2943,7 +2956,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
 
         try
         {
-            var result = await found.Handler(new Core.Integrations.IntegrationActionContext(config, args, body), ctx.RequestAborted);
+            var result = await found.Handler(new Core.Integrations.IntegrationActionContext(config, args, body) { Plugins = pluginSections }, ctx.RequestAborted);
             return Results.Json(new { ok = true, result }, ConfigSchema.Json);
         }
         catch (Exception ex)

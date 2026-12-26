@@ -20,6 +20,7 @@ COPY ["plugins/rPDU2MQTT.Plugin.EmonCms/rPDU2MQTT.Plugin.EmonCms.csproj", "plugi
 COPY ["plugins/rPDU2MQTT.Plugin.Eg4/rPDU2MQTT.Plugin.Eg4.csproj", "plugins/rPDU2MQTT.Plugin.Eg4/"]
 COPY ["plugins/rPDU2MQTT.Plugin.IotaWatt/rPDU2MQTT.Plugin.IotaWatt.csproj", "plugins/rPDU2MQTT.Plugin.IotaWatt/"]
 COPY ["plugins/rPDU2MQTT.Plugin.Kasa/rPDU2MQTT.Plugin.Kasa.csproj", "plugins/rPDU2MQTT.Plugin.Kasa/"]
+COPY ["plugins/rPDU2MQTT.Plugin.Kiosk/rPDU2MQTT.Plugin.Kiosk.csproj", "plugins/rPDU2MQTT.Plugin.Kiosk/"]
 COPY ["plugins/rPDU2MQTT.Plugin.Locations/rPDU2MQTT.Plugin.Locations.csproj", "plugins/rPDU2MQTT.Plugin.Locations/"]
 COPY ["plugins/rPDU2MQTT.Plugin.Tigo/rPDU2MQTT.Plugin.Tigo.csproj", "plugins/rPDU2MQTT.Plugin.Tigo/"]
 COPY ["plugins/rPDU2MQTT.Plugin.Vertiv/rPDU2MQTT.Plugin.Vertiv.csproj", "plugins/rPDU2MQTT.Plugin.Vertiv/"]

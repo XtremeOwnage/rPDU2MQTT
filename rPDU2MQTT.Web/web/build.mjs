@@ -83,9 +83,9 @@ const MODULES = [
   'sections/features.ts',
   'sections/pdu-tags.ts',
   'plugin-pages.ts',
+  'full-page.ts',
   'config-form.ts',
   'actions.ts',
-  'kiosk.ts',
   'main.ts',
 ];
 

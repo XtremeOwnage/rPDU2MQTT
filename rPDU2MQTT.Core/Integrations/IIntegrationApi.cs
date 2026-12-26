@@ -2,24 +2,7 @@ using rPDU2MQTT.Classes;
 
 namespace rPDU2MQTT.Core.Integrations;
 
-/// <summary>
-/// What an integration can be asked to <i>do</i>, beyond exporting: provision EmonCMS feeds, scan a Modbus
-/// register block, list broker topics, sweep Home Assistant's orphaned discovery documents.
-///
-/// <para>
-/// Roughly half the GUI's endpoints are these — <c>/api/emoncms/provision-feeds</c>,
-/// <c>/api/modbus/scan</c>, <c>/api/mqtt/topics</c>, <c>/api/ha/orphans/clear</c> — and each one is
-/// hand-written into <c>GuiService</c> and hand-wired to a button in <c>actions.ts</c>. Declaring them here
-/// means the host can expose every integration's actions on one route shape, and the GUI can render buttons
-/// for them without knowing what any particular integration offers.
-/// </para>
-/// <para>
-/// Deliberately transport-free: no <c>HttpContext</c>, no ASP.NET types, no route strings. Core carries no
-/// web framework and must not start, and the same declaration can then be surfaced as a REST route, a GUI
-/// button and an MQTT command topic without the integration knowing which of those called it. This is the
-/// same rule that keeps the pipeline contracts in <c>Abstractions</c> framework-free.
-/// </para>
-/// </summary>
+/// <summary>Actions an integration offers beyond exporting, free of any web types.</summary>
 public interface IIntegrationApi
 {
     /// <summary>The actions this integration offers, in the order the GUI should present them.</summary>
@@ -72,6 +55,9 @@ public sealed record IntegrationAction(
 /// <param name="Body">Raw JSON request body, if any.</param>
 public sealed record IntegrationActionContext(Config Config, IReadOnlyDictionary<string, string?> Args, string? Body = null)
 {
+    /// <summary>The settings classes loaded plugins declare, when the caller knows them.</summary>
+    public Services.Gui.PluginSchemaSections? Plugins { get; init; }
+
     /// <summary>An argument, or null when the caller did not supply it.</summary>
     public string? Arg(string name) => Args.TryGetValue(name, out var v) ? v : null;
 

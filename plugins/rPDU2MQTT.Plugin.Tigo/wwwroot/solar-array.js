@@ -241,7 +241,7 @@ function mount(sec     , host     ) {
   const head = el('div', { class: 'sa-head' }, el('h2', { text: 'Solar Array' }), total);
   const showSel = el('div', { class: 'sa-show', role: 'group' });
   let show = 'power';
-  try { show = localStorage.getItem('rpdu-solar-show') || 'power'; } catch { /* default */ }
+  try { show = (host.fixed ? host.fixed.show : localStorage.getItem('rpdu-solar-show')) || 'power'; } catch { /* default */ }
   const editBtn = btn('Edit', 'edit-only');
   const save = btn('Save', 'primary edit-only');
   const grouping = el('input', { type: 'checkbox' })                    ;
@@ -722,7 +722,7 @@ function mount(sec     , host     ) {
 
   const load = async () => {
     let r     ;
-    try { r = await api('/api/integrations/tigo/optimizers', { method: 'POST' }); }
+    try { r = await api('/api/integrations/tigo/optimizers', host.fixed ? undefined : { method: 'POST' }); }
     catch (e     ) { r = { body: { ok: false, message: String(e?.message || e) } }; }
     const body = r?.body;
     if (body?.ok && body.result?.ok) { snap = body.result; failed = null; }
