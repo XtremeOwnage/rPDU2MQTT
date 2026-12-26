@@ -1,10 +1,61 @@
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
+using rPDU2MQTT.Core.Flow;
 
 namespace rPDU2MQTT.Core.History;
 
 /// <summary>One resolution of one series: how often it is stored, how it is chunked, and how long it is kept.</summary>
-public sealed record SeriesTier(string Name, int IntervalSeconds, ChunkSpan Chunk, int KeepDays);
+public sealed record SeriesTier(string Name, int IntervalSeconds, ChunkSpan Chunk, int KeepDays)
+{
+    /// <summary>The directory this resolution's chunks live in.</summary>
+    public string Folder { get; init; } = Name;
+
+    /// <summary>The calendar the buckets are cut on, or null for fixed intervals.</summary>
+    public LocalDays? Days { get; init; }
+
+    /// <summary>The time used to find a moment's chunk and slot.</summary>
+    internal DateTime Stamp(DateTime at) => Days?.Stamp(at) ?? at;
+
+    /// <summary>The moment a chunk's slot begins.</summary>
+    internal DateTime At(DateTime stamp) => Days?.Start(stamp) ?? stamp;
+
+    internal DateTime BucketStart(DateTime at)
+        => Days is { } days ? days.Start(days.Stamp(at)) : new DateTime(at.Ticks - at.Ticks % TimeSpan.FromSeconds(IntervalSeconds).Ticks, DateTimeKind.Utc);
+
+    internal DateTime BucketEnd(DateTime at)
+        => Days is { } days ? days.Start(days.Stamp(at).AddDays(1)) : BucketStart(at).AddSeconds(IntervalSeconds);
+}
+
+/// <summary>Days of a time zone that begin at a set hour. A day is stored under its date at UTC midnight.</summary>
+public sealed record LocalDays(TimeZoneInfo Zone, int StartHour)
+{
+    private const int MostKept = 200_000;
+    // Time zone conversions, by quarter hour and by day: a year of steps asks for each many times over.
+    private readonly ConcurrentDictionary<long, DateTime> stamps = new();
+    private readonly ConcurrentDictionary<DateTime, DateTime> starts = new();
+
+    public DateTime Stamp(DateTime utc)
+    {
+        var quarter = utc.Ticks / (15 * TimeSpan.TicksPerMinute);
+        if (stamps.TryGetValue(quarter, out var known)) return known;
+        if (stamps.Count > MostKept) stamps.Clear();
+        return stamps[quarter] = DateTime.SpecifyKind(EnergyPeriod.Local(utc, Zone).AddHours(-StartHour).Date, DateTimeKind.Utc);
+    }
+
+    public DateTime Start(DateTime stamp)
+    {
+        if (starts.TryGetValue(stamp, out var known)) return known;
+        if (starts.Count > MostKept) starts.Clear();
+        return starts[stamp] = EnergyPeriod.Instant(stamp.AddHours(StartHour), Zone);
+    }
+
+    /// <summary>Is every day boundary on a whole UTC hour?</summary>
+    public bool OnTheHour(DateTime utc) => Zone.GetUtcOffset(utc).Minutes == 0;
+
+    public string Folder => Zone.BaseUtcOffset == TimeSpan.Zero && !Zone.SupportsDaylightSavingTime && StartHour == 0
+        ? "day" : $"day.{string.Concat(Zone.Id.Select(c => char.IsLetterOrDigit(c) || c is '-' or '+' ? c : '_'))}.{StartHour:00}";
+}
 
 /// <summary>How much time one file holds.</summary>
 public enum ChunkSpan { Day, Month, Year }
@@ -12,31 +63,40 @@ public enum ChunkSpan { Day, Month, Year }
 /// <summary>The bridge's own history: a directory of fixed-interval files, one per series per tier per chunk (#502).</summary>
 public sealed class LocalSeriesStore
 {
-    private static readonly StringComparer Ids = StringComparer.OrdinalIgnoreCase;
+    /// <summary>How close to a day's end its last reading must be to stand for the day.</summary>
+    private static readonly TimeSpan DayEnd = TimeSpan.FromHours(3);
 
     public string Root { get; }
     public IReadOnlyList<SeriesTier> Tiers { get; }
+    public EnergySummaryStore Summaries { get; }
+
+    // Days cut at UTC midnight by earlier versions: read last, never written.
+    private readonly SeriesTier? utcDays;
 
     /// <summary>How far back a read looks for the reading that was standing at a moment.</summary>
     private readonly int toleranceSeconds;
 
     public LocalSeriesStore(string root, int rawIntervalSeconds = 10, int toleranceSeconds = 30,
                             int rawKeepDays = 7, int minuteKeepDays = 90, int hourKeepDays = 730,
-                            int dayKeepDays = 36500)
+                            int dayKeepDays = 36500, TimeZoneInfo? zone = null, int dayStartHour = 0)
     {
         Root = root;
+        Summaries = new EnergySummaryStore(root);
+        var days = new LocalDays(zone ?? TimeZoneInfo.Utc, dayStartHour is >= 0 and <= 23 ? dayStartHour : 0);
         this.toleranceSeconds = Math.Max(1, toleranceSeconds);
-        // Each resolution is kept for as long as it is worth keeping, and each is a choice of its own.
         Tiers =
         [
             new SeriesTier("raw", Math.Max(1, rawIntervalSeconds), ChunkSpan.Day, Math.Max(1, rawKeepDays)),
             new SeriesTier("minute", 60, ChunkSpan.Month, Math.Max(1, minuteKeepDays)),
             new SeriesTier("hour", 3600, ChunkSpan.Year, Math.Max(1, hourKeepDays)),
-            new SeriesTier("day", 86400, ChunkSpan.Year, Math.Max(1, dayKeepDays)),
+            new SeriesTier("day", 86400, ChunkSpan.Year, Math.Max(1, dayKeepDays)) { Days = days, Folder = days.Folder },
         ];
+        if (days.Folder != "day")
+            utcDays = Tiers[^1] with { Days = new LocalDays(TimeZoneInfo.Utc, 0), Folder = "day" };
     }
 
     private SeriesTier Raw => Tiers[0];
+    private SeriesTier Day => Tiers[^1];
 
     // Writes, roll-ups, imports and trimming each take this, so two of them never grow the same file at once.
     private readonly object gate = new();
@@ -55,8 +115,8 @@ public sealed class LocalSeriesStore
         return $"{name}.{hash}";
     }
 
-    private string PathFor(string node, string metric, SeriesTier tier, DateTime whenUtc)
-        => Path.Combine(Root, FolderFor(node, metric), tier.Name, $"{ChunkName(tier.Chunk, whenUtc)}.rts");
+    private string PathFor(string node, string metric, SeriesTier tier, DateTime stamp)
+        => Path.Combine(Root, FolderFor(node, metric), tier.Folder, $"{ChunkName(tier.Chunk, stamp)}.rts");
 
     private static string ChunkName(ChunkSpan span, DateTime whenUtc) => span switch
     {
@@ -77,11 +137,11 @@ public sealed class LocalSeriesStore
         };
     }
 
-    private SeriesFile Chunk(string node, string metric, SeriesTier tier, DateTime whenUtc)
-        => SeriesFile.Create(PathFor(node, metric, tier, whenUtc), tier.IntervalSeconds, ChunkStart(tier.Chunk, whenUtc));
+    private SeriesFile Chunk(string node, string metric, SeriesTier tier, DateTime stamp)
+        => SeriesFile.Create(PathFor(node, metric, tier, stamp), tier.IntervalSeconds, ChunkStart(tier.Chunk, stamp));
 
-    private SeriesFile? ExistingChunk(string node, string metric, SeriesTier tier, DateTime whenUtc)
-        => SeriesFile.Open(PathFor(node, metric, tier, whenUtc));
+    private SeriesFile? ExistingChunk(string node, string metric, SeriesTier tier, DateTime stamp)
+        => SeriesFile.Open(PathFor(node, metric, tier, stamp));
 
     // --- Writing -------------------------------------------------------------------------------------
 
@@ -117,14 +177,19 @@ public sealed class LocalSeriesStore
                              .Select(r => (At: DateTime.SpecifyKind(r.At, DateTimeKind.Utc), r.Value))
                              .OrderBy(r => r.At).ToList();
         var written = 0;
+        var dailyTotal = metric == EnergyPeriod.Metric;
         lock (gate)
+        {
+            if (dailyTotal || metric == "energy") Summaries.Invalidate();
+            var firstDays = ChunksIn(node, metric, Day).Count == 0;
             foreach (var tier in Tiers)
             {
                 var kept = nowUtc.AddDays(-tier.KeepDays);
                 // The last reading of each bucket, as a roll-up would have stored it.
                 var buckets = new Dictionary<DateTime, double>();
                 foreach (var (at, value) in points)
-                    if (at >= kept) buckets[Floor(at, tier.IntervalSeconds)] = value;
+                    if (at >= kept && !(dailyTotal && tier == Day && tier.BucketEnd(at) - at > DayEnd))
+                        buckets[tier.Stamp(tier.BucketStart(at))] = value;
                 foreach (var group in buckets.GroupBy(b => ChunkStart(tier.Chunk, b.Key)))
                 {
                     var chunk = Chunk(node, metric, tier, group.Key);
@@ -133,6 +198,8 @@ public sealed class LocalSeriesStore
                     else written += chunk.WriteGaps(slots);
                 }
             }
+            if (firstDays) RollupDays(node, metric, nowUtc, int.MaxValue);
+        }
         return written;
     }
 
@@ -149,7 +216,7 @@ public sealed class LocalSeriesStore
     /// <summary>How far back a read looks for the reading standing at a moment, in that tier's slots.</summary>
     private int LookBack(SeriesTier tier) => tier == Raw
         ? Math.Max(1, (int)Math.Ceiling(Math.Max(toleranceSeconds, 5.0 * tier.IntervalSeconds) / tier.IntervalSeconds))
-        : 2;
+        : tier == Day ? 0 : 2;
 
     /// <summary>What a series read at one moment, or NaN when nothing was stored around it.</summary>
     public double ValueAt(string node, string metric, DateTime atUtc, DateTime? nowUtc = null)
@@ -166,28 +233,30 @@ public sealed class LocalSeriesStore
             value = tier.IntervalSeconds > first.IntervalSeconds ? EndOfBucket(node, metric, tier, atUtc) : FromTier(node, metric, tier, atUtc);
             if (!double.IsNaN(value)) return value;
         }
-        return double.NaN;
+        return utcDays is not null && metric != EnergyPeriod.Metric ? FromTier(node, metric, utcDays, atUtc) : double.NaN;
     }
 
     // A coarser bucket holds its last reading, so it only answers for the moment it ended.
     private double EndOfBucket(string node, string metric, SeriesTier tier, DateTime atUtc)
     {
-        var end = Floor(atUtc, tier.IntervalSeconds);
+        var end = tier.BucketStart(atUtc);
         var minute = tier.IntervalSeconds <= 60;
         if (!minute && (atUtc - end).TotalSeconds > toleranceSeconds) return double.NaN;
-        var before = end.AddTicks(-1);
+        var before = tier.Stamp(end.AddTicks(-1));
         var chunk = ExistingChunk(node, metric, tier, before);
         return chunk is null ? double.NaN : chunk.At(chunk.SlotOf(before), minute ? 2 : 0);
     }
 
     private double FromTier(string node, string metric, SeriesTier tier, DateTime atUtc)
     {
-        var chunk = ExistingChunk(node, metric, tier, atUtc);
+        var stamp = tier.Stamp(atUtc);
+        var chunk = ExistingChunk(node, metric, tier, stamp);
         if (chunk is not null)
         {
-            var found = chunk.At(chunk.SlotOf(atUtc), LookBack(tier));
+            var found = chunk.At(chunk.SlotOf(stamp), LookBack(tier));
             if (!double.IsNaN(found)) return found;
         }
+        if (tier.Days is not null) return double.NaN;
 
         // The moment may be the first of a chunk.
         var previous = ExistingChunk(node, metric, tier, ChunkStart(tier.Chunk, atUtc).AddSeconds(-1));
@@ -205,32 +274,33 @@ public sealed class LocalSeriesStore
         if (steps.Count == 0) return values;
 
         var now = nowUtc ?? DateTime.UtcNow;
-        var stepSeconds = steps.Count > 1
-            ? Math.Max(1, (int)Math.Round((steps[^1] - steps[0]).TotalSeconds / (steps.Count - 1)))
-            : 1;
+        // The widest gap: the period in progress and a daylight-saving day are shorter than the rest.
+        var stepSeconds = 1;
+        for (var i = 1; i < steps.Count; i++) stepSeconds = Math.Max(stepSeconds, (int)Math.Round((steps[i] - steps[i - 1]).TotalSeconds));
         var tier = TierFor(steps[0], stepSeconds, now);
         // A step may stand on the latest reading within it.
-        var reach = Math.Max(LookBack(tier), stepSeconds / tier.IntervalSeconds);
+        var reach = tier == Day ? Math.Max(0, stepSeconds / tier.IntervalSeconds - 1) : Math.Max(LookBack(tier), stepSeconds / tier.IntervalSeconds);
 
         // Walked chunk by chunk: the steps of one file are read in one pass rather than a seek per step.
         var present = ChunksIn(node, metric, tier);
         var at = 0;
         while (at < steps.Count)
         {
-            var chunkStart = ChunkStart(tier.Chunk, steps[at]);
-            var chunk = present.Contains(ChunkName(tier.Chunk, steps[at])) ? ExistingChunk(node, metric, tier, steps[at]) : null;
+            var stamp = tier.Stamp(steps[at]);
+            var chunkStart = ChunkStart(tier.Chunk, stamp);
+            var chunk = present.Contains(ChunkName(tier.Chunk, stamp)) ? ExistingChunk(node, metric, tier, stamp) : null;
             var last = at;
-            while (last + 1 < steps.Count && ChunkStart(tier.Chunk, steps[last + 1]) == chunkStart) last++;
+            while (last + 1 < steps.Count && ChunkStart(tier.Chunk, tier.Stamp(steps[last + 1])) == chunkStart) last++;
 
             if (chunk is not null)
             {
-                var first = Math.Max(0, chunk.SlotOf(steps[at]) - reach - 1);
-                var end = chunk.SlotOf(steps[last]);
+                var first = Math.Max(0, chunk.SlotOf(stamp) - reach - 1);
+                var end = chunk.SlotOf(tier.Stamp(steps[last]));
                 var window = chunk.Read(first, (int)(end - first + 1));
                 for (var i = at; i <= last; i++)
                 {
-                    if (Standing(tier, steps[i]) is not { } standing || chunk.SlotOf(standing) < first) continue;
-                    var slot = chunk.SlotOf(standing) - first;
+                    if (Standing(tier, steps[i]) is not { } standing || chunk.SlotOf(tier.Stamp(standing)) < first) continue;
+                    var slot = chunk.SlotOf(tier.Stamp(standing)) - first;
                     for (var back = Math.Min(slot, window.Length - 1); back >= 0 && slot - back <= reach; back--)
                         if (!double.IsNaN(window[back])) { values[i] = window[back]; break; }
                 }
@@ -247,6 +317,7 @@ public sealed class LocalSeriesStore
         }
         // Nothing finer kept: the bucket the step falls in.
         if (tier.IntervalSeconds > 60 && values.Any(double.IsNaN)) FillFrom(node, metric, tier, steps, values, endOfBucket: false);
+        if (utcDays is not null && metric != EnergyPeriod.Metric && values.Any(double.IsNaN)) FillFrom(node, metric, utcDays, steps, values, endOfBucket: false);
         return values;
     }
 
@@ -254,15 +325,15 @@ public sealed class LocalSeriesStore
     private DateTime? Standing(SeriesTier tier, DateTime step)
     {
         if (tier.IntervalSeconds <= 60) return step;
-        var start = Floor(step, tier.IntervalSeconds);
-        if ((start.AddSeconds(tier.IntervalSeconds) - step).TotalSeconds <= toleranceSeconds) return step;
+        var start = tier.BucketStart(step);
+        if ((tier.BucketEnd(step) - step).TotalSeconds <= toleranceSeconds) return step;
         return (step - start).TotalSeconds <= toleranceSeconds ? start.AddTicks(-1) : null;
     }
 
     // One directory listing instead of a failed open per missing chunk.
     private HashSet<string> ChunksIn(string node, string metric, SeriesTier tier)
     {
-        var dir = Path.Combine(Root, FolderFor(node, metric), tier.Name);
+        var dir = Path.Combine(Root, FolderFor(node, metric), tier.Folder);
         try { return Directory.EnumerateFiles(dir, "*.rts").Select(Path.GetFileNameWithoutExtension).ToHashSet()!; }
         catch (IOException) { return []; }
         catch (UnauthorizedAccessException) { return []; }
@@ -271,15 +342,15 @@ public sealed class LocalSeriesStore
     private void FillFrom(string node, string metric, SeriesTier tier, IReadOnlyList<DateTime> steps, double[] values, bool endOfBucket)
     {
         var minute = tier.IntervalSeconds <= 60;
-        var back = endOfBucket ? (minute ? 2 : 0) : LookBack(tier);
+        var back = endOfBucket ? (minute ? 2 : 0) : tier.Days is null ? LookBack(tier) : 0;
         var wanted = new List<(int Step, DateTime At)>();
         for (var i = 0; i < steps.Count; i++)
         {
             if (!double.IsNaN(values[i])) continue;
-            if (!endOfBucket) { wanted.Add((i, steps[i])); continue; }
-            var end = Floor(steps[i], tier.IntervalSeconds);
+            if (!endOfBucket) { wanted.Add((i, tier.Stamp(steps[i]))); continue; }
+            var end = tier.BucketStart(steps[i]);
             if (!minute && (steps[i] - end).TotalSeconds > toleranceSeconds) continue;
-            wanted.Add((i, end.AddTicks(-1)));
+            wanted.Add((i, tier.Stamp(end.AddTicks(-1))));
         }
         if (wanted.Count == 0) return;
         var present = ChunksIn(node, metric, tier);
@@ -306,21 +377,23 @@ public sealed class LocalSeriesStore
     {
         var found = Read(Tiers.FirstOrDefault(t => t.IntervalSeconds == intervalSeconds) ?? Raw);
         // A coarser tier is filled by roll-ups; until one has run, the readings are only in the finest.
+        if (found.Count == 0 && utcDays is not null && metric != EnergyPeriod.Metric && intervalSeconds == utcDays.IntervalSeconds) found = Read(utcDays);
         return found.Count > 0 || Tiers.All(t => t.IntervalSeconds != intervalSeconds) ? found : Read(Raw);
 
         List<(DateTime, double)> Read(SeriesTier tier)
         {
             var points = new List<(DateTime, double)>();
-            for (var chunkAt = ChunkStart(tier.Chunk, fromUtc); chunkAt < toUtc; chunkAt = Next(tier.Chunk, chunkAt))
+            var (from, to) = (tier.Stamp(fromUtc), tier.Stamp(toUtc.AddTicks(-1)));
+            for (var chunkAt = ChunkStart(tier.Chunk, from); chunkAt <= to; chunkAt = Next(tier.Chunk, chunkAt))
             {
                 var chunk = ExistingChunk(node, metric, tier, chunkAt);
                 if (chunk is null) continue;
-                var first = Math.Max(0, chunk.SlotOf(fromUtc));
-                var last = Math.Min(chunk.Slots() - 1, chunk.SlotOf(toUtc.AddTicks(-1)));
+                var first = Math.Max(0, chunk.SlotOf(from));
+                var last = Math.Min(chunk.Slots() - 1, chunk.SlotOf(to));
                 if (last < first) continue;
                 var window = chunk.Read(first, (int)(last - first + 1));
                 for (var i = 0; i < window.Length; i++)
-                    if (!double.IsNaN(window[i])) points.Add((chunk.TimeOf(first + i), window[i]));
+                    if (!double.IsNaN(window[i])) points.Add((tier.At(chunk.TimeOf(first + i)), window[i]));
             }
             return points;
         }
@@ -335,6 +408,8 @@ public sealed class LocalSeriesStore
         var shortest = tier == Raw ? Math.Max(1, minimumRawGap) : 1;
         var joinGap = TimeSpan.FromSeconds((double)tier.IntervalSeconds * Math.Max(0, mergeWithin));
         var runs = new List<(DateTime From, DateTime To)>();
+        var (asked, until) = (fromUtc, toUtc);
+        if (tier.Days is not null) (fromUtc, toUtc) = (tier.Stamp(fromUtc), tier.Stamp(toUtc.AddTicks(-1)).AddDays(1));
         void Add(DateTime from, DateTime to)
         {
             if (to <= from) return;
@@ -362,6 +437,9 @@ public sealed class LocalSeriesStore
                 Add(gapFrom < start ? start : gapFrom, gapTo > end ? end : gapTo);
             }
         }
+        if (tier.Days is not null)
+            runs = [.. runs.Select(run => (From: tier.At(run.From), To: tier.At(run.To)))
+                           .Select(run => (run.From < asked ? asked : run.From, run.To > until ? until : run.To))];
         return runs;
     }
 
@@ -374,6 +452,7 @@ public sealed class LocalSeriesStore
         var metricList = metrics.Distinct().ToList();
         lock (gate)
         {
+            Summaries.Invalidate();
             // Staged first, so a swap of two ids does not merge one into the other.
             var staged = new List<(string Dir, string To)>();
             foreach (var (from, to) in nodes)
@@ -402,7 +481,9 @@ public sealed class LocalSeriesStore
         if (!Directory.Exists(dst)) { Directory.Move(src, dst); return; }
         foreach (var file in Directory.GetFiles(src, "*.rts", SearchOption.AllDirectories))
         {
-            var target = Path.Combine(dst, Path.GetRelativePath(src, file));
+            var relative = Path.GetRelativePath(src, file);
+            if (EnergySummaryStore.Holds(relative)) continue;
+            var target = Path.Combine(dst, relative);
             if (!File.Exists(target))
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
@@ -436,7 +517,7 @@ public sealed class LocalSeriesStore
     public DateTime? Oldest()
     {
         DateTime? oldest = null;
-        foreach (var tier in Tiers)
+        foreach (var tier in Stored)
         {
             var inTier = OldestIn(tier);
             // A coarser bucket starts before the reading it holds.
@@ -445,11 +526,13 @@ public sealed class LocalSeriesStore
         return oldest;
     }
 
+    private IEnumerable<SeriesTier> Stored => utcDays is null ? Tiers : Tiers.Append(utcDays);
+
     private DateTime? OldestIn(SeriesTier tier)
     {
         DateTime? oldest = null;
         // The earliest chunk of each series, by name, then its first reading.
-        var chunks = Folders().Select(f => Path.Combine(Root, f, tier.Name))
+        var chunks = Folders().Select(f => Path.Combine(Root, f, tier.Folder))
             .Where(Directory.Exists)
             .Select(d => Directory.GetFiles(d, "*.rts").Order(StringComparer.Ordinal).FirstOrDefault())
             .OfType<string>();
@@ -461,7 +544,7 @@ public sealed class LocalSeriesStore
             var first = Array.FindIndex(values, v => !double.IsNaN(v));
             if (first >= 0 && (oldest is null || chunk.TimeOf(first) < oldest)) oldest = chunk.TimeOf(first);
         }
-        return oldest;
+        return oldest is { } at ? tier.At(at) : null;
     }
 
     /// <summary>Fill the coarser tiers from the finer ones, for the recent buckets only.</summary>
@@ -471,10 +554,11 @@ public sealed class LocalSeriesStore
         for (var i = 1; i < Tiers.Count; i++)
         {
             var coarse = Tiers[i];
+            if (coarse == Day) { RollupDays(node, metric, nowUtc, buckets); continue; }
             var fine = Tiers[i - 1];
             var writes = new List<(DateTime At, double Value)>();
             // Only the recent buckets, and fewer of them the coarser the tier.
-            var recent = buckets ?? (coarse.IntervalSeconds <= 60 ? 180 : coarse.IntervalSeconds <= 3600 ? 48 : 3);
+            var recent = buckets ?? (coarse.IntervalSeconds <= 60 ? 180 : 48);
             for (var back = recent; back >= 1; back--)
             {
                 // Only buckets that have finished: one still filling would be stored as whatever it held.
@@ -490,6 +574,41 @@ public sealed class LocalSeriesStore
             }
         }
     }
+
+    /// <summary>Fill the day tier: the last few days, or every day the finer tier holds when `days` covers them or the series has none yet.</summary>
+    public void RollupDays(string node, string metric, DateTime nowUtc, int? days = null)
+    {
+        lock (gate)
+        {
+            var fine = Day.Days!.OnTheHour(nowUtc) ? Tiers[2] : Tiers[1];
+            var back = days ?? (ChunksIn(node, metric, Day).Count > 0 ? 3 : int.MaxValue);
+            var from = back < fine.KeepDays ? Day.BucketStart(nowUtc.AddDays(-back)) : nowUtc.AddDays(-fine.KeepDays);
+            var found = new SortedDictionary<DateTime, double>();
+            foreach (var chunkName in ChunksIn(node, metric, fine).Order(StringComparer.Ordinal))
+            {
+                var chunk = SeriesFile.Open(Path.Combine(Root, FolderFor(node, metric), fine.Folder, $"{chunkName}.rts"));
+                if (chunk is null || Next(fine.Chunk, chunk.Start) <= from) continue;
+                var first = Math.Max(0, chunk.SlotOf(from));
+                var values = chunk.Read(first, (int)Math.Max(0, chunk.Slots() - first));
+                for (var i = 0; i < values.Length; i++)
+                {
+                    if (double.IsNaN(values[i])) continue;
+                    var at = chunk.TimeOf(first + i);
+                    var end = Day.BucketEnd(at);
+                    if (end <= nowUtc && end - at <= DayEnd) found[Day.Stamp(at)] = values[i];
+                }
+            }
+            foreach (var group in found.GroupBy(f => ChunkStart(Day.Chunk, f.Key)))
+            {
+                var chunk = Chunk(node, metric, Day, group.Key);
+                chunk.WriteMany(group.Select(f => (chunk.SlotOf(f.Key), f.Value)));
+            }
+        }
+    }
+
+    /// <summary>The first year the day tier holds a file for, or null.</summary>
+    public int? FirstDayYear(string node, string metric)
+        => ChunksIn(node, metric, Day).Select(n => int.TryParse(n, out var y) ? y : (int?)null).Min();
 
     /// <summary>The last reading a tier holds in [from, to), or NaN when it holds none.</summary>
     private double LastIn(string node, string metric, SeriesTier tier, DateTime from, DateTime to)
@@ -527,9 +646,9 @@ public sealed class LocalSeriesStore
     {
         var gone = 0;
         foreach (var folder in Folders())
-            foreach (var tier in Tiers)
+            foreach (var tier in Stored)
             {
-                var dir = Path.Combine(Root, folder, tier.Name);
+                var dir = Path.Combine(Root, folder, tier.Folder);
                 if (!Directory.Exists(dir)) continue;
                 foreach (var file in Directory.GetFiles(dir, "*.rts"))
                 {

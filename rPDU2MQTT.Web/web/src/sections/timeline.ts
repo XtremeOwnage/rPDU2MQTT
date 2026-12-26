@@ -23,7 +23,8 @@ const SLOP_PX = 3;
 /// Room each axis label needs, in pixels.
 const LABEL_PX = 80;
 /// Axis steps, finest first; the finest that leaves each label its room is used.
-const TICK_STEPS = [15 * 60_000, 30 * 60_000, HOUR, 3 * HOUR, 6 * HOUR, 12 * HOUR, DAY, 2 * DAY, 7 * DAY];
+const TICK_STEPS = [15 * 60_000, 30 * 60_000, HOUR, 3 * HOUR, 6 * HOUR, 12 * HOUR, DAY, 2 * DAY, 7 * DAY,
+  14 * DAY, 30 * DAY, 61 * DAY, 91 * DAY, 182 * DAY, 365 * DAY];
 /// Window lengths offered as one click.
 const SIZES: [number, string][] = [[HOUR, '1 h'], [6 * HOUR, '6 h'], [DAY, '1 day'], [7 * DAY, '7 days']];
 
@@ -262,7 +263,8 @@ export function timelineStrip(onPick: (span: Span | null) => void, widen?: Widen
   const drawAxis = () => {
     axis.innerHTML = '';
     const range = t1() - t0();
-    const step = TICK_STEPS.find(s => range / s <= width() / LABEL_PX) ?? TICK_STEPS[TICK_STEPS.length - 1];
+    const long = range > 366 * DAY;
+    const step = TICK_STEPS.find(s => range / s <= width() / (long ? LABEL_PX * 1.5 : LABEL_PX)) ?? TICK_STEPS[TICK_STEPS.length - 1];
     let t = step >= DAY ? snapped(t0(), DAY) : snapped(t0(), HOUR);
     while (t < t0()) t += Math.min(step, DAY);
     // A step of days counts from a midnight; a step of hours from the start of an hour.
@@ -275,7 +277,7 @@ export function timelineStrip(onPick: (span: Span | null) => void, widen?: Widen
       const label = el('button', {
         class: 'trend-timeline-tick' + (midnight ? ' major' : ''),
         text: midnight || step >= DAY
-          ? d.toLocaleDateString([], { month: 'short', day: 'numeric' })
+          ? d.toLocaleDateString([], { month: 'short', day: 'numeric', ...(long ? { year: 'numeric' } : {}) })
           : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       });
       label.style.left = `${pct}%`;

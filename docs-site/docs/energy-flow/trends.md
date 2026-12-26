@@ -15,8 +15,8 @@ History is read from the backend set in [History](../system/history.md).
 | Control | Options |
 | --- | --- |
 | Period | Today, Yesterday, This week, This month, This year, Last hour, Last 6 hours, Last 24 hours |
-| Show | Today so far through last 90 days |
-| Every | auto, 1 min to 12 hours, per day, per week (Sunday to Saturday) |
+| Show | Today so far through last 5 years |
+| Every | auto, 1 min to 12 hours, per day, per week (Sunday to Saturday), per month, per year. Auto uses weeks past 120 days and months past two years |
 | Of | power (W), energy (kWh), cost ($) |
 | As | bars, lines, areas |
 | Log scale | Logarithmic value axis. Series are not stacked. The percentage chart stays linear. |

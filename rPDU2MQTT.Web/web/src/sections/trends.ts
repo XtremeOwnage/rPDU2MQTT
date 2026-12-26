@@ -187,7 +187,7 @@ export function addTrendsSection(nav: any, sections: any) {
           Load: 'Measured load, else the balance of the measured sources.',
           'Net grid': 'Grid used − grid exported.',
         };
-        table.appendChild(el('thead', {}, el('tr', {}, el('th', { text: !p.perDay() ? 'At' : p.period() === 'week' ? 'Week of' : 'Day' }),
+        table.appendChild(el('thead', {}, el('tr', {}, el('th', { text: !p.perDay() ? 'At' : { day: 'Day', week: 'Week of', month: 'Month', year: 'Year' }[p.period()] }),
           ...shown.map(([label]) => el('th', { text: `${label} (${units})`, title: why[label] || '' })))));
         const rows = el('tbody');
         days.map((day, d) => ({ day, d })).reverse().forEach(({ day, d }) => {
@@ -214,7 +214,7 @@ export function addTrendsSection(nav: any, sections: any) {
           }));
         });
         table.appendChild(el('tfoot', {}, foot));
-        tableBox.appendChild(el('h3', { text: !p.perDay() ? 'Reading by reading' : p.period() === 'week' ? 'Week by week' : 'Day by day' }));
+        tableBox.appendChild(el('h3', { text: !p.perDay() ? 'Reading by reading' : { day: 'Day by day', week: 'Week by week', month: 'Month by month', year: 'Year by year' }[p.period()] }));
         tableBox.appendChild(table);
       }
 

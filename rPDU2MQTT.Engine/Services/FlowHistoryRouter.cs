@@ -31,18 +31,17 @@ public sealed class FlowHistoryRouter(HttpClient http, Config cfg, Core.History.
         }
     }
 
-    // Chosen by id from live config, so adding a backend is one more line here and nothing else — the
-    // property that made IMeasurementHistory the template the rest of the contracts were copied from.
     private IMeasurementHistory Current => cfg.History.Provider?.ToLowerInvariant() switch
     {
         "homeassistant" => homeAssistant,
-        // Its own store, when one was built: without a directory to keep it in there is nothing to read.
         "local" when local is not null => local,
         { } id when plugged.TryGetValue(id, out var plugin) => plugin,
         _ => prometheus,
     };
 
     public string Id => Current.Id;
+
+    public IEnergySummaries? Summaries(string basis) => cfg.History.Enabled ? Current.Summaries(basis) : null;
 
     public Task<IReadOnlyDictionary<string, double>> ValuesAtAsync(
         IReadOnlyCollection<string> nodeIds, string metric, DateTime atUtc, CancellationToken ct)

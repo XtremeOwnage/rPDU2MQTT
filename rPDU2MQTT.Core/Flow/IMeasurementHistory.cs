@@ -41,6 +41,9 @@ public interface IMeasurementHistory
     Task<IReadOnlyDictionary<string, double>> ValuesAtAsync(
         IReadOnlyCollection<string> nodeIds, string metric, DateTime atUtc, CancellationToken ct);
 
+    /// <summary>Stored week, month and year energy totals worked out from <paramref name="basis"/>, or null when there are none.</summary>
+    IEnergySummaries? Summaries(string basis) => null;
+
     /// <summary>Is the backend answering? Reported on the Status board.</summary>
     Task<(bool Ok, string Detail)> ProbeAsync(CancellationToken ct);
 }

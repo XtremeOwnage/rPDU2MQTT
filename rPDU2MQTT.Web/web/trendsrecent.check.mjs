@@ -124,7 +124,7 @@ for (const link of pages) {
     fail(`${name}: − did not zoom the range out about its middle: ${asked.at(-1)}`);
   if ((rangeSel.children || []).filter(o => spanIn(o.value)).length !== 1) fail(`${name}: zoomed-to ranges pile up in the dropdown`);
   // Past the longest range there is nothing to load.
-  rangeSel.value = 'days=90';
+  rangeSel.value = 'days=1826';
   rangeSel.onchange({});
   await wait(100);
   if (!minus().disabled) fail(`${name}: − is offered at the longest range, where there is nothing longer to load`);

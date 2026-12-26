@@ -2195,7 +2195,7 @@ function barChart(opts
         const r = svgTag('rect', partial ? { ...attrs, opacity: 0.55 } : attrs);
         if (partial) {
           const t = document.createElementNS(SVG, 'title');
-          t.textContent = `${day} — still in progress, not a full day`;
+          t.textContent = `${day} — still in progress`;
           r.appendChild(t);
         }
         svg.appendChild(r);
@@ -2300,7 +2300,7 @@ function barChart(opts
       c.innerHTML = '';
       c.appendChild(el('div', { class: 'nh-title', text: day + (day === opts.partial ? ' · so far' : '') }));
       if (day === opts.partial)
-        c.appendChild(el('div', { class: 'desc', style: { margin: '0 0 2px' }, text: 'still in progress — not a full day' }));
+        c.appendChild(el('div', { class: 'desc', style: { margin: '0 0 2px' }, text: 'still in progress' }));
       if (!has(d)) {
         c.appendChild(el('div', { class: 'nh-warn', text: 'no reading from the history backend' }));
       } else {
@@ -13000,7 +13000,8 @@ const SLOP_PX = 3;
 /// Room each axis label needs, in pixels.
 const LABEL_PX = 80;
 /// Axis steps, finest first; the finest that leaves each label its room is used.
-const TICK_STEPS = [15 * 60_000, 30 * 60_000, HOUR, 3 * HOUR, 6 * HOUR, 12 * HOUR, DAY, 2 * DAY, 7 * DAY];
+const TICK_STEPS = [15 * 60_000, 30 * 60_000, HOUR, 3 * HOUR, 6 * HOUR, 12 * HOUR, DAY, 2 * DAY, 7 * DAY,
+  14 * DAY, 30 * DAY, 61 * DAY, 91 * DAY, 182 * DAY, 365 * DAY];
 /// Window lengths offered as one click.
 const SIZES                     = [[HOUR, '1 h'], [6 * HOUR, '6 h'], [DAY, '1 day'], [7 * DAY, '7 days']];
 
@@ -13238,7 +13239,8 @@ function timelineStrip(onPick                             , widen        , opts 
   const drawAxis = () => {
     axis.innerHTML = '';
     const range = t1() - t0();
-    const step = TICK_STEPS.find(s => range / s <= width() / LABEL_PX) ?? TICK_STEPS[TICK_STEPS.length - 1];
+    const long = range > 366 * DAY;
+    const step = TICK_STEPS.find(s => range / s <= width() / (long ? LABEL_PX * 1.5 : LABEL_PX)) ?? TICK_STEPS[TICK_STEPS.length - 1];
     let t = step >= DAY ? snapped(t0(), DAY) : snapped(t0(), HOUR);
     while (t < t0()) t += Math.min(step, DAY);
     // A step of days counts from a midnight; a step of hours from the start of an hour.
@@ -13251,7 +13253,7 @@ function timelineStrip(onPick                             , widen        , opts 
       const label = el('button', {
         class: 'trend-timeline-tick' + (midnight ? ' major' : ''),
         text: midnight || step >= DAY
-          ? d.toLocaleDateString([], { month: 'short', day: 'numeric' })
+          ? d.toLocaleDateString([], { month: 'short', day: 'numeric', ...(long ? { year: 'numeric' } : {}) })
           : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       });
       label.style.left = `${pct}%`;
@@ -13399,6 +13401,9 @@ function timelineStrip(onPick                             , widen        , opts 
 // ── sections/trends-shared.ts ───────────────────────────────────
 // Shared by the two Trends pages: the window, interval and metric controls, the fetch, and how the answer is read.
 
+/// day -> Daily.
+const PERIOD_WORD                         = { day: 'Daily', week: 'Weekly', month: 'Monthly', year: 'Yearly' };
+
 /// A window that can be charted: its query, its name, the metric it implies, and roughly how long it is.
 
 const RANGES          = [
@@ -13413,15 +13418,18 @@ const RANGES          = [
   { value: 'days=14', text: 'last 14 days', wants: 'energy', seconds: 14 * 86_400 },
   { value: 'days=30', text: 'last 30 days', wants: 'energy', seconds: 30 * 86_400 },
   { value: 'days=90', text: 'last 90 days', wants: 'energy', seconds: 90 * 86_400 },
+  { value: 'days=365', text: 'last 12 months', wants: 'energy', seconds: 365 * 86_400 },
+  { value: 'days=1826', text: 'last 5 years', wants: 'energy', seconds: 1826 * 86_400 },
 ];
 
 /// The recent windows offered as one click beside the calendar periods.
 const RECENT                     = [['minutes=60', 'Last hour'], ['minutes=360', 'Last 6 hours'], ['minutes=1440', 'Last 24 hours']];
 
-/// Auto fits the samples to the chart; per day is one total for each day.
+/// Auto fits the samples to the chart, and days, weeks or months to a longer window.
 const INTERVALS                     = [
   ['auto', 'auto'], ['60', '1 min'], ['300', '5 min'], ['900', '15 min'], ['1800', '30 min'],
   ['3600', '1 hour'], ['10800', '3 hours'], ['21600', '6 hours'], ['43200', '12 hours'], ['day', 'per day'], ['week', 'per week'],
+  ['month', 'per month'], ['year', 'per year'],
 ];
 
 /// The steps a fitted interval snaps to.
@@ -13449,28 +13457,6 @@ function durationText(seconds        ) {
   return seconds >= 3600 ? `${Math.round(seconds / 3600)} hours` : `${Math.round(seconds / 60)} min`;
 }
 
-/// The Sunday a day's week starts on.
-function weekOf(day        )         {
-  const d = new Date(`${day}T12:00:00`);
-  d.setDate(d.getDate() - d.getDay());
-  return d.toLocaleDateString('en-CA');
-}
-
-/// Daily totals added up by week, Sunday to Saturday.
-function byWeek(b     )      {
-  const weeks           = [...new Set((b.days            ).map(weekOf))];
-  const at = b.days.map((day        ) => weeks.indexOf(weekOf(day)));
-  return {
-    ...b,
-    days: weeks,
-    at: b.at && weeks.map((_, w) => b.at[at.lastIndexOf(w)]),
-    partial: b.partial ? weekOf(b.partial) : b.partial,
-    series: (b.series || []).map((s     ) => ({
-      ...s, values: weeks.map((_, w) => sumKnown(s.values.filter((_v     , d        ) => at[d] === w))),
-    })),
-  };
-}
-
 /// The return lanes: battery charge and grid export.
 const isReturn = (s     ) => String(s.node || '').endsWith('#in');
 
@@ -13496,7 +13482,7 @@ function trendsPage(nav     , sections     , spec            ) {
   let whole      = null;
   let picked              = null;
   const strip = spec.timeline
-    ? timelineStrip(span => { picked = span; if (span) loadPicked(); else { body = grouped(whole); draw(); } }, {
+    ? timelineStrip(span => { picked = span; if (span) loadPicked(); else { body = whole; draw(); } }, {
       // Zooming out past the header's window would leave it.
       can: () => !fromHeader && (!!spanOfRange(rangeSel.value) || !!wider()),
       go: () => { const r = wider(); if (r) useRange(r); },
@@ -13555,9 +13541,15 @@ function trendsPage(nav     , sections     , spec            ) {
   const intervalSel = el('select', { title: 'Sample spacing. Auto fits the chart width.' })                     ;
   INTERVALS.forEach(([v, t]) => intervalSel.appendChild(el('option', { value: v, text: t })));
   intervalSel.value = 'auto';
-  const daily = (choice        ) => choice === 'day' || choice === 'week';
-  const grouped = (b     ) => intervalSel.value === 'week' && b?.ok && b.days ? byWeek(b) : b;
-  // Per day and per week only exist across days.
+  const daily = (choice        ) => ['day', 'week', 'month', 'year'].includes(choice);
+  /// The period the days are added up by, or '' for one total per day. Single days go back a year.
+  const per = () => {
+    const choice = intervalSel.value, days = rangeOf().seconds / 86_400;
+    if (daily(choice) && choice !== 'day') return choice;
+    if (choice === 'day') return days > 366 ? 'week' : '';
+    return days > 732 ? 'month' : days > 120 ? 'week' : '';
+  };
+  // Per day and longer only exist across days.
   const syncIntervals = () => {
     Array.from(intervalSel.children).filter((o     ) => daily(o.value)).forEach((o     ) => { o.disabled = !multiDay(); });
     if (!multiDay() && daily(intervalSel.value)) intervalSel.value = 'auto';
@@ -13711,7 +13703,7 @@ function trendsPage(nav     , sections     , spec            ) {
   };
 
   const perDay = () => !!body?.days;
-  const period = () => intervalSel.value === 'week' ? 'week'          : 'day'         ;
+  const period = ()         => body?.per || 'day';
   const summable = () => (perDay() || !!body?.deltas) && !rate();
   const running = () => !rangeSel.value.includes('back=') && !rangeSel.value.includes('at=');
   const leadHeight = () => Math.max(240, Math.min(Math.round((window.innerHeight || 900) * 0.34), 420));
@@ -13735,7 +13727,7 @@ function trendsPage(nav     , sections     , spec            ) {
   };
 
   const describe = () => {
-    if (perDay()) { desc.textContent = `${period() === 'week' ? 'Weekly' : 'Daily'} ${metricName()} totals.`; return; }
+    if (perDay()) { desc.textContent = `${PERIOD_WORD[period()]} ${metricName()} totals.`; return; }
     const every = body?.stepSeconds ? `every ${durationText(body.stepSeconds)}` : 'sampled';
     desc.textContent = `${metricName().charAt(0).toUpperCase()}${metricName().slice(1)}${body?.deltas ? ' change' : ''}, ${every}.`;
   };
@@ -13788,6 +13780,10 @@ function trendsPage(nav     , sections     , spec            ) {
   const placed = (b     )                                            => {
     const ends = ((b?.at || [])            ).map(iso => new Date(iso).getTime());
     if (!ends.length) return null;
+    if (b.from) {
+      const starts = (b.from            ).map(iso => new Date(iso).getTime());
+      return { points: ends.map((t, i) => (t + starts[i]) / 2), bounds: { from: starts[0], to: ends[ends.length - 1] } };
+    }
     if (b.days) return { points: ends.map(t => t - 43_200_000), bounds: { from: ends[0] - 86_400_000, to: ends[ends.length - 1] } };
     return ends.length > 1 ? { points: ends, bounds: { from: ends[0], to: ends[ends.length - 1] } } : null;
   };
@@ -13822,7 +13818,7 @@ function trendsPage(nav     , sections     , spec            ) {
     const epoch = epochOf(metricSel.value);
     if (b?.ok && (epoch === 'lifetime' || epoch === 'period')) toDeltas(b);
     priced(b);
-    body = b?.ok ? b : grouped(whole);
+    body = b?.ok ? b : whole;
     draw();
     if (!b?.ok) status.textContent = b?.message || 'Could not load that stretch of time.';
   };
@@ -13839,7 +13835,7 @@ function trendsPage(nav     , sections     , spec            ) {
     // Per day over a custom range: the days ending on its last one.
     const span = spanOfRange(rangeSel.value);
     const range = p.used == null && span ? `days=${customDays()}&at=${encodeURIComponent(new Date(span.to).toISOString())}` : rangeSel.value;
-    const query = range + (p.used != null ? `&step=${p.used}` : '') + '&metric=' + encodeURIComponent(asked(p.used == null));
+    const query = range + (p.used != null ? `&step=${p.used}` : per() ? `&per=${per()}` : '') + '&metric=' + encodeURIComponent(asked(p.used == null));
     let r     ;
     try { r = await api(withInstance('/api/flow/series?' + query, instSel)); }
     catch (e     ) { r = { body: { ok: false, message: 'Could not reach the bridge: ' + (e?.message || 'the request failed') } }; }
@@ -13856,7 +13852,6 @@ function trendsPage(nav     , sections     , spec            ) {
     whole = body;
     spec.loaded?.(page);
     if (picked) { await loadPicked(); return; }
-    body = grouped(whole);
     draw();
   };
 
@@ -14093,7 +14088,7 @@ function addTrendsSection(nav     , sections     ) {
           Load: 'Measured load, else the balance of the measured sources.',
           'Net grid': 'Grid used − grid exported.',
         };
-        table.appendChild(el('thead', {}, el('tr', {}, el('th', { text: !p.perDay() ? 'At' : p.period() === 'week' ? 'Week of' : 'Day' }),
+        table.appendChild(el('thead', {}, el('tr', {}, el('th', { text: !p.perDay() ? 'At' : { day: 'Day', week: 'Week of', month: 'Month', year: 'Year' }[p.period()] }),
           ...shown.map(([label]) => el('th', { text: `${label} (${units})`, title: why[label] || '' })))));
         const rows = el('tbody');
         days.map((day, d) => ({ day, d })).reverse().forEach(({ day, d }) => {
@@ -14120,7 +14115,7 @@ function addTrendsSection(nav     , sections     ) {
           }));
         });
         table.appendChild(el('tfoot', {}, foot));
-        tableBox.appendChild(el('h3', { text: !p.perDay() ? 'Reading by reading' : p.period() === 'week' ? 'Week by week' : 'Day by day' }));
+        tableBox.appendChild(el('h3', { text: !p.perDay() ? 'Reading by reading' : { day: 'Day by day', week: 'Week by week', month: 'Month by month', year: 'Year by year' }[p.period()] }));
         tableBox.appendChild(table);
       }
 
@@ -14356,7 +14351,7 @@ function addNodeTrendsSection(nav     , sections     ) {
   overlaySel.onchange = () => { overlayId = overlaySel.value; page.draw(); };
 
   const byNodeTitle = (p            ) => p.perDay()
-    ? `${p.period() === 'week' ? 'Weekly' : 'Daily'} ${p.metricName()} by node`
+    ? `${PERIOD_WORD[p.period()]} ${p.metricName()} by node`
     : `${p.metricName().charAt(0).toUpperCase()}${p.metricName().slice(1)} by node`;
 
   const drawTable = (p            , series       , days          , units        , partial               ) => {
@@ -14395,7 +14390,7 @@ function addNodeTrendsSection(nav     , sections     ) {
         text: r => r.mean == null ? '—' : formatAmount(r.mean), sort: r => r.mean ?? -Infinity,
         title: !perDay || !partial ? undefined
           : `Over the days that reported. ${partial} is one of them and is only part-way through, so the mean reads low until it ends.` },
-      { head: `${!perDay ? 'Samples' : p.period() === 'week' ? 'Weeks' : 'Days'} with data`, num: true,
+      { head: `${!perDay ? 'Samples' : { day: 'Days', week: 'Weeks', month: 'Months', year: 'Years' }[p.period()]} with data`, num: true,
         text: r => `${r.covered} of ${days.length}`, sort: r => r.covered,
         cls: rows.every((r     ) => r.covered === days.length) ? 'col-full' : '' },
       p.summable() ? { head: `Peak (${units})`, num: true,

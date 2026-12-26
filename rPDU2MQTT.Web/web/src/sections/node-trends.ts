@@ -3,7 +3,7 @@ import { btn, el, formatAmount } from '../helpers.js';
 import { kindMeta } from '../flow-vocabulary.js';
 import { barChart, rankChart, type Line } from '../charts.js';
 import { takeFocus } from '../state.js';
-import { trendsPage, signed, isReturn, type TrendsPage } from './trends-shared.js';
+import { trendsPage, PERIOD_WORD, signed, isReturn, type TrendsPage } from './trends-shared.js';
 import { sumKnown } from '../energy.js';
 
 /// Nodes drawn in their own colour
@@ -225,7 +225,7 @@ export function addNodeTrendsSection(nav: any, sections: any) {
   overlaySel.onchange = () => { overlayId = overlaySel.value; page.draw(); };
 
   const byNodeTitle = (p: TrendsPage) => p.perDay()
-    ? `${p.period() === 'week' ? 'Weekly' : 'Daily'} ${p.metricName()} by node`
+    ? `${PERIOD_WORD[p.period()]} ${p.metricName()} by node`
     : `${p.metricName().charAt(0).toUpperCase()}${p.metricName().slice(1)} by node`;
 
   const drawTable = (p: TrendsPage, series: any[], days: string[], units: string, partial: string | null) => {
@@ -264,7 +264,7 @@ export function addNodeTrendsSection(nav: any, sections: any) {
         text: r => r.mean == null ? '—' : formatAmount(r.mean), sort: r => r.mean ?? -Infinity,
         title: !perDay || !partial ? undefined
           : `Over the days that reported. ${partial} is one of them and is only part-way through, so the mean reads low until it ends.` },
-      { head: `${!perDay ? 'Samples' : p.period() === 'week' ? 'Weeks' : 'Days'} with data`, num: true,
+      { head: `${!perDay ? 'Samples' : { day: 'Days', week: 'Weeks', month: 'Months', year: 'Years' }[p.period()]} with data`, num: true,
         text: r => `${r.covered} of ${days.length}`, sort: r => r.covered,
         cls: rows.every((r: any) => r.covered === days.length) ? 'col-full' : '' },
       p.summable() ? { head: `Peak (${units})`, num: true,

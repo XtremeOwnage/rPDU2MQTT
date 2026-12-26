@@ -46,7 +46,9 @@ Provider `emoncms` uses the [EmonCMS](../destinations/emoncms.md) URL and key. P
 | Hourly retention (days) | `History.LocalHourKeepDays` | `730` | 1–36500 |
 | Daily retention (days) | `History.LocalDayKeepDays` | `36500` | 1–36500 |
 
-Minute, hour and day tiers store the last reading in each bucket.
+Minute, hour and day tiers store the last reading in each bucket. A day begins at `EnergyFlow.Aggregation.PeriodStartHour` in `EnergyFlow.Aggregation.PeriodTimeZone`.
+
+Week, month and year totals of the daily energy are stored for every node and kept for good. Weeks run Sunday to Saturday. They are worked out again after each day ends, and after history is copied or a node is renamed.
 
 About 1 GB a year for 200 series at a 10 second interval, with the defaults.
 

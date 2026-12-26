@@ -180,6 +180,21 @@ public sealed class SeriesFile
         return values;
     }
 
+    /// <summary>Every slot of the file at `path`, or none when it is missing or not one of ours.</summary>
+    public static double[] Load(string path)
+    {
+        try
+        {
+            var bytes = File.ReadAllBytes(path).AsSpan();
+            if (bytes.Length < HeaderBytes || !bytes[..8].SequenceEqual(Magic)) return [];
+            var values = new double[(bytes.Length - HeaderBytes) / SlotBytes];
+            for (var i = 0; i < values.Length; i++)
+                values[i] = BinaryPrimitives.ReadDoubleLittleEndian(bytes[(HeaderBytes + i * SlotBytes)..]);
+            return values;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return []; }
+    }
+
     /// <summary>The last reading at or before `slot`, looking back at most `lookBack` slots. NaN when there is none.</summary>
     public double At(long slot, int lookBack)
     {

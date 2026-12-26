@@ -215,7 +215,7 @@ export function barChart(opts: {
         const r = svgTag('rect', partial ? { ...attrs, opacity: 0.55 } : attrs);
         if (partial) {
           const t = document.createElementNS(SVG, 'title');
-          t.textContent = `${day} — still in progress, not a full day`;
+          t.textContent = `${day} — still in progress`;
           r.appendChild(t);
         }
         svg.appendChild(r);
@@ -320,7 +320,7 @@ export function barChart(opts: {
       c.innerHTML = '';
       c.appendChild(el('div', { class: 'nh-title', text: day + (day === opts.partial ? ' · so far' : '') }));
       if (day === opts.partial)
-        c.appendChild(el('div', { class: 'desc', style: { margin: '0 0 2px' }, text: 'still in progress — not a full day' }));
+        c.appendChild(el('div', { class: 'desc', style: { margin: '0 0 2px' }, text: 'still in progress' }));
       if (!has(d)) {
         c.appendChild(el('div', { class: 'nh-warn', text: 'no reading from the history backend' }));
       } else {

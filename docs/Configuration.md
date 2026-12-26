@@ -448,7 +448,9 @@ History:
 - A source can be bound to any of these except the day's energy, which is computed from a counter's rise.
 - An unwritten slot is stored as NaN ("no reading").
 - Resolutions: raw (`LocalRawKeepDays`), minute (`LocalMinuteKeepDays`), hour (`LocalHourKeepDays`), day
-  (`LocalDayKeepDays`). Coarser tiers hold the **last** reading of each bucket. No monthly tier.
+  (`LocalDayKeepDays`). Coarser tiers hold the **last** reading of each bucket. Days follow
+  `PeriodTimeZone` and `PeriodStartHour`.
+- Week, month and year energy totals are added up from the daily totals and kept for good.
 - Retention deletes whole files. A chunk is a day, a month or a year of one series.
 - Size: about 300 KB per series per century of daily readings; about 1 GB a year for 200 series read every
   10 s with the defaults.
