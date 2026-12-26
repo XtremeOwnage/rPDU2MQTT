@@ -101,6 +101,9 @@ public sealed class ApiService : IHostedService, IAsyncDisposable
                 kv.Value.ActionsEnabled)).ToList())
             .WithName("ListInstances").WithSummary("List the configured PDU instances.");
 
+        v1.MapGet("/devices", (string? instance) => DeviceDto.From(snapshots, instance))
+            .WithName("ListDevices").WithSummary("Polled devices with make, model, IP and MAC address; filter with ?instance=.");
+
         v1.MapGet("/health", () => new HealthDto(
                 health.StartedUtc,
                 (long)health.Uptime.TotalSeconds,
@@ -230,6 +233,15 @@ public sealed class ApiService : IHostedService, IAsyncDisposable
 
     // --- DTOs (named so they appear in the OpenAPI schema) ---
     public record InstanceDto(string Id, bool Primary, string? Host, int PollInterval, bool ActionsEnabled);
+    public record DeviceDto(string InstanceId, string Id, string? Name, string? Make, string? Model, string? IpAddress, string? MacAddress, string? Firmware, string? Hardware)
+    {
+        public static List<DeviceDto> From(ISnapshotCache snapshots, string? instance) => snapshots.All
+            .Where(s => string.IsNullOrEmpty(instance) || string.Equals(s.InstanceId, instance, StringComparison.OrdinalIgnoreCase))
+            .SelectMany(s => s.Data.Devices.Select(d => new DeviceDto(s.InstanceId, d.Key, d.Entity_DisplayName, d.Entity_Make, d.Entity_Model,
+                d.IpAddress, d.MacAddress, d.Firmware, d.Hardware)))
+            .OrderBy(d => d.InstanceId).ThenBy(d => d.Id)
+            .ToList();
+    }
     public record HealthDto(DateTime StartedUtc, long UptimeSeconds, bool MqttConnected, DateTime? LastPollUtc);
     public record SnapshotDto(string InstanceId, DateTime TimestampUtc, double AgeSeconds);
     public record IntegrationReadDto(string Integration, string Action, string Title, string Description);

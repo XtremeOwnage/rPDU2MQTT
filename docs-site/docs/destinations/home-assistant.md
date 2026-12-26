@@ -28,6 +28,8 @@ GUI: **Destinations › Home Assistant**.
 
 Devices created: the bridge, each PDU, every outlet, each OneView group, and every energy-flow tier when **Export tiers to MQTT** is on ([Flow settings](../energy-flow/flow.md#settings)). Topics: [MQTT topics](../reference/mqtt-topics.md).
 
+Each PDU and Kasa device carries its IP address, MAC address, firmware and hardware version.
+
 Availability follows the MQTT Last Will ([MQTT](../integrations/mqtt.md)).
 
 ### Buttons

@@ -19,6 +19,7 @@ Api:
 | Endpoint | Description |
 | --- | --- |
 | `GET /api/v1/instances` | Configured PDU instances (id, primary, host, poll interval, actions). |
+| `GET /api/v1/devices` | Polled devices (instance, id, name, make, model, IP address, MAC address, firmware, hardware); filter with `?instance=`. |
 | `GET /api/v1/health` | Uptime, MQTT connectivity, last poll. |
 | `GET /api/v1/snapshots` | Latest snapshot timestamp/age per instance. |
 | `GET /api/v1/readings` | Flattened measurements from the latest snapshot(s); filter with `?instance=`. |
@@ -55,7 +56,7 @@ Api:
 
 - Stays off, with a warning, until `Api.ApiKey` is set.
 - Auth: `Authorization: Bearer <key>`, `X-Api-Key: <key>`, or `?key=<key>` in the URL.
-- Tools: `list_instances`, `get_health`, `get_status`, `list_snapshots`, `get_readings`, `get_flow`,
+- Tools: `list_instances`, `list_devices`, `get_health`, `get_status`, `list_snapshots`, `get_readings`, `get_flow`,
   `get_history` (needs `History.Enabled`), `list_integration_reads`, `run_integration_read` (read-only
   integration actions, e.g. `eg4` / `fields`). None of them change state.
 - The key also unlocks the control endpoints. `/api/v1` reads stay unauthenticated, so when exposing

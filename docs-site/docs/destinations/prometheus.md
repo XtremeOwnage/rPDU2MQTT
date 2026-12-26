@@ -70,6 +70,10 @@ Changing the label set changes the identity of every existing series.
 
 HELP text is the measurement name and unit, e.g. `Real Power (W), measured by rPDU2MQTT.`
 
+## Device info
+
+`rpdu2mqtt_device_info` is `1` for each polled device, labelled `instance`, `device`, `device_name`, `make`, `model`, `ip`, `mac`.
+
 ## Energy-flow metrics
 
 `rpdu2mqtt_flow_realpower`, `rpdu2mqtt_flow_energy`, `rpdu2mqtt_flow_energy_d`, labelled `node`, `name`, `kind`, `tier`. See [Totals and counters](../energy-flow/totals.md#published-fields).
