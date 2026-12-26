@@ -42,7 +42,7 @@ internal sealed class LocationEndpoints(IPluginHost host, IPluginStore? store = 
             .Select(n => new[] { n.Id, n.Label == n.Id ? n.Id : $"{n.Label} ({n.Id})" }).ToArray();
     }
 
-    /// <summary>The location tree with each place's total, every circuit, and every placement — what the floor plan page draws.</summary>
+    /// <summary>The location tree with each place's total, every circuit, and every placement.</summary>
     public async Task<object> TotalsAsync(Config cfg, string metric, string? period, DateTime? at, CancellationToken ct)
     {
         var flow = cfg.EnergyFlow;
@@ -52,7 +52,7 @@ internal sealed class LocationEndpoints(IPluginHost host, IPluginStore? store = 
         var index = LocationIndex.For(settings, flow);
         var topology = FlowTopology.For(data, flow);
 
-        // A past moment: power and current as history held them then, and nothing from the present.
+        // A past moment: power and current from history.
         string? source = null;
         if (at is { } past && period is null)
         {
@@ -144,7 +144,7 @@ internal sealed class LocationEndpoints(IPluginHost host, IPluginStore? store = 
                 id = n.Id,
                 label = n.Label,
                 kind = n.Kind,
-                value = n.Value,
+                value = valueOf(n.Id),
                 location = index.LocationOf(n.Id, topology),
                 via = index.Reason(n.Id, topology).Via,
                 placed = placed.GetValueOrDefault(n.Id),
@@ -174,7 +174,7 @@ internal sealed class LocationEndpoints(IPluginHost host, IPluginStore? store = 
             placements = placements.Select(p => new
             {
                 id = p.Id,
-                value = string.IsNullOrWhiteSpace(p.Node) ? null : powerOf(NodeFor(p.Node)),
+                value = string.IsNullOrWhiteSpace(p.Node) ? null : valueOf(NodeFor(p.Node)),
                 circuitKnown = Circuits.Find(map, p.Circuit) is not null,
             }).ToArray(),
         };
