@@ -54,6 +54,11 @@ public sealed class McpTools(
             kv.Value.PollInterval,
             kv.Value.ActionsEnabled)).ToList();
 
+    [McpServerTool(Name = "list_devices", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [Description("List the polled devices: instance, id, name, make, model, IP address, MAC address, firmware and hardware version.")]
+    public List<DeviceDto> ListDevices(
+        [Description("PDU instance id to limit results to. Omit for all instances.")] string? instance = null) => DeviceDto.From(snapshots, instance);
+
     [McpServerTool(Name = "get_health", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("Bridge liveness: start time, uptime, MQTT connectivity and the last successful poll.")]
     public HealthDto GetHealth() =>

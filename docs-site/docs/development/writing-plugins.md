@@ -53,7 +53,7 @@ Implement any combination.
 | `IConfigurationPublisher` | Push *structure* to the far end — entities, feeds, dashboards — and sweep what you no longer own. |
 | `INodeProvider` | Offer nodes the operator could adopt (discovery only; never write config). |
 | `IValueSourcePlugin` | Supply live values for nodes bound to your source type. |
-| `IDeviceSourcePlugin` | Poll hardware into a snapshot. |
+| `IDeviceSourcePlugin` | Poll hardware into a snapshot. Set `Device.IpAddress`, `MacAddress`, `Firmware` and `Hardware` when known. |
 | `IDeviceControlPlugin` | Switch its outlets, when the hardware can. |
 | `IIntegrationApi` | Actions beyond the standard ones. |
 | `IStatusProvider` | Decide what your own health means. |

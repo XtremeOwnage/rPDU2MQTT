@@ -57,10 +57,7 @@ public class HomeAssistantDiscoveryService : baseDiscoveryService
 
     protected override async Task Execute(CancellationToken cancellationToken)
     {
-        // Read every pass, not once at startup: this is what lets the GUI toggle take effect without a
-        // restart. Turning it off stops publishing; it deliberately does not retract what is already
-        // retained, because "stop publishing" and "delete every device from Home Assistant" are different
-        // requests and the second one has its own button.
+        // Turning discovery off does not retract what is already retained.
         if (!cfg.HASS.DiscoveryEnabled)
         {
             Log.Debug("Home Assistant discovery is disabled; skipping this pass.");
@@ -82,8 +79,6 @@ public class HomeAssistantDiscoveryService : baseDiscoveryService
             var components = new List<baseEntity>();
             PduData? data = null;
 
-            // A PDU that cannot be read costs its own entities, not everyone's: a plugin device is fine and
-            // still deserves its sensors. Without this, one unreachable PDU means no discovery at all.
             try { data = pdu is null ? null : await pdu.ReadAsync(cancellationToken); }
             catch (Exception ex) { Log.Warning($"Discovery could not read the PDU ({ex.Message}); publishing what else it has."); }
 
@@ -121,10 +116,7 @@ public class HomeAssistantDiscoveryService : baseDiscoveryService
                     collectDiscovery(data.Groups, firstPDU, components);
             }
 
-            // Devices a plugin supplies. They reach Home Assistant by the same route a PDU's do — the same
-            // entity builders, the same identifiers — because nothing downstream should be able to tell
-            // which kind of hardware reported a reading. They have no rPDU document (that is the Vertiv
-            // model), so the parent device is built from the instance that reported them.
+            // Plugin devices have no rPDU document; their parent is built from the instance.
             foreach (var snapshot in pluginSnapshots)
             {
                 var switches = PluginSwitches(snapshot.InstanceId);
@@ -151,9 +143,7 @@ public class HomeAssistantDiscoveryService : baseDiscoveryService
     }
 
     /// <summary>
-    /// The Home Assistant device a plugin's devices hang under. Keyed by the instance id, which a plugin is
-    /// told to keep stable across restarts — an identifier that moves mints a second device in Home
-    /// Assistant and orphans every entity on the first.
+    /// The Home Assistant device a plugin's devices hang under, keyed by instance id.
     /// </summary>
     private DiscoveryDevice PluginDiscoveryDevice(Core.PduSnapshot snapshot)
     {
@@ -165,6 +155,13 @@ public class HomeAssistantDiscoveryService : baseDiscoveryService
             Manufacturer = first.Entity_Make ?? "rPDU2MQTT plugin",
             Model = first.Entity_Model ?? snapshot.InstanceId,
         };
+    }
+
+    internal static void ApplyDeviceDetails(DiscoveryDevice discovery, Device device)
+    {
+        discovery.Connections = device.Connections() ?? discovery.Connections;
+        if (!string.IsNullOrWhiteSpace(device.Firmware)) discovery.SoftwareVersion = device.Firmware;
+        if (!string.IsNullOrWhiteSpace(device.Hardware)) discovery.HardwareVersion = device.Hardware;
     }
 
     private bool PluginSwitches(string instanceId)
@@ -226,6 +223,7 @@ public class HomeAssistantDiscoveryService : baseDiscoveryService
             // inherits the MAC/IP connections from the PDU-level device.
             var newParent = parent.CreateChild(device, inheritConnections: true);
             ApplyMakeModelOverride(newParent, device);
+            ApplyDeviceDetails(newParent, device);
             newParent.SuggestedArea = deviceAreas.GetValueOrDefault(device.Entity_Identifier ?? "");
 
             // Device-level alarm.
@@ -235,17 +233,7 @@ public class HomeAssistantDiscoveryService : baseDiscoveryService
             collectDiscovery(device.Outlets, newParent, components);
 
             #region Hack - Discover Entities
-            // Discover Entity
-            // Hack- but, for my testing data, my PDU exposes four seperate entities.
-            // (outlets) -> (breaker0, breaker1) -> (phase0)
-            // And, total0
-            // I don't really see any value in getting the data for the breakers, as it doesn't really correspond to any useful data.
-            // As such- the phase0, and total0 entities are the only interesting ones...
-            // And, as it turns out- they both expose the same data, but, phase0 exposes more sensors (such as voltage, and other data that does not total very well)
-            // So- Only want to discover the ROOT value.
-            // To do this- we are just going to find the entity, at the top of the layout.
-
-            // In my testing, the root entity, contains a single name, "entity/phase0". So- this extracts "phase0".
+            // Only the root entity (layout[0], e.g. "entity/phase0") is discovered.
             string? rootEntityName = null;
             if (device.Layout is not null && device.Layout.TryGetValue(0, out var rootLayout) && rootLayout.Length > 0)
                 rootEntityName = rootLayout[0].Split("/", StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).LastOrDefault();
@@ -302,10 +290,7 @@ public class HomeAssistantDiscoveryService : baseDiscoveryService
             if (BuildMeasurement(measurement, parent) is { } sensor)
                 components.Add(sensor);
 
-            // Its threshold alarm, where the PDU has one (#99) — the high/low limits configured per circuit,
-            // phase, outlet or total. Named after the reading so it can be told apart from the outlet's own
-            // alarm on the same device, and only created where the hardware actually reports one, so a PDU
-            // with no alarms configured gains no entities.
+            // Threshold alarm, only where the hardware reports one (#99).
             if (Core.AlarmPayload.Reported(measurement.Alarm))
             {
                 components.Add(BuildAlarm(measurement, parent, $"{measurement.Entity_DisplayName} Alarm"));

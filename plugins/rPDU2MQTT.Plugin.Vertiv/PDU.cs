@@ -360,6 +360,15 @@ public partial class PDU : Core.Integrations.IPduInstance
         // Populate Name, DisplayName, and Enabled for devices.
         data.Devices.SetEntityNameAndEnabled(config.Overrides!, o => o.Name, o => o.Label);
 
+        var ethernet = data.Conf?.Network?.Ethernet;
+        foreach (var device in data.Devices)
+        {
+            device.IpAddress = ethernet?.Address?.The1?.Address;
+            device.MacAddress = ethernet?.MacAddr;
+            device.Firmware = data.Sys.AppVersion;
+            device.Hardware = data.Sys.Version;
+        }
+
         //Process devices
         await processListRecursive(data.Devices, data, cancellationToken);
     }
