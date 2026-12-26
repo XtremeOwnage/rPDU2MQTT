@@ -652,6 +652,7 @@ export function addFlowSection(nav: any, sections: any) {
     }
     let bottom = padTop;
     cols.forEach((cn, c) => { bottom = Math.max(bottom, placeColumn(cn, c)); });
+    const floor = Math.max(padTop + usableH, bottom - gap);
 
     const ribbonH = (l: any) => (l.known === false || l.value * pxPerUnit < 1.5) ? 1.5 : l.value * pxPerUnit;
 
@@ -693,8 +694,8 @@ export function addFlowSection(nav: any, sections: any) {
         y = pos[n.id].y + rowOf(n.id) + gap;
       });
       const foot = y - gap;
-      if (foot > padTop + usableH) {
-        let limit = foot - (foot - (padTop + usableH));
+      if (foot > floor) {
+        let limit = floor;
         for (let i = cn.length - 1; i >= 0; i--) {
           const id = cn[i].id;
           if (pos[id].y + rowOf(id) > limit) pos[id].y = limit - rowOf(id);
@@ -715,8 +716,8 @@ export function addFlowSection(nav: any, sections: any) {
       cn.forEach((n: any) => {
         const feeds = ((outgoing[n.id] || []) as any[]).length > 0;
         const ins = (incoming[n.id] || []) as any[];
-        const passThrough = ins.length === 1 && (outgoing[ins[0].source] || []).length === 1;
-        if (side === 'out' ? !feeds : feeds && !passThrough) return;
+        const soleFeeder = ins.length === 1;
+        if (side === 'out' ? !feeds : feeds && !soleFeeder) return;
         const links = ((side === 'out' ? outgoing[n.id] : incoming[n.id]) || [])
           .map((l: any) => at.get(l)).filter(Boolean);
         if (!links.length) return;
