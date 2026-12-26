@@ -192,6 +192,8 @@ rangeSel.value = 'minutes=360';
 rangeSel.onchange({});
 await new Promise(r => setTimeout(r, 300));
 const intraHeads = query(sec, 'h3', true).map(h => h.textContent);
+const powerPie = query(sec, '.trend-pie');
+if (!powerPie || !/Solar\s*99%\s*1 kWh/.test(powerPie.textContent)) fail(`power is not added up into the pie: ${powerPie?.textContent}`);
 if (!intraHeads.includes('Grid')) fail(`the grid is not charted within a day: ${intraHeads.join(', ')}`);
 if (intraHeads.some(h => /Solar share/.test(h)) || query(sec, '.trend-sum')?.children?.length) fail('a share of energy was drawn from instantaneous power');
 

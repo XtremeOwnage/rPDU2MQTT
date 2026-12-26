@@ -13779,8 +13779,11 @@ function addTrendsSection(nav     , sections     ) {
       let drawn = 0;
 
       // --- Shares of the window ----------------------------------------------------------------------
-      if (p.summable()) {
-        const total = (role        , back         ) => Math.abs(sumKnown(sumOf(ofKind(role, (s     ) => isReturn(s) === back))) || 0);
+      // Power samples are added up as energy.
+      const step = Number(body.stepSeconds) || 0;
+      const each = p.summable() ? 1 : units === 'W' && step > 0 ? step / 3_600_000 : 0;
+      if (each) {
+        const total = (role        , back         ) => each * Math.abs(sumKnown(sumOf(ofKind(role, (s     ) => isReturn(s) === back))) || 0);
         const pies = ([
           ['Sources', [['Solar', KIND_COLOR.solar, total('solar', false)], ['Battery out', KIND_COLOR.battery, total('battery', false)],
             ['Grid import', KIND_COLOR.grid, total('grid', false)]]],
@@ -13790,7 +13793,7 @@ function addTrendsSection(nav     , sections     ) {
           .map(([title, slices]) => ({ title, slices: slices.filter(([, , v]) => v > 0).map(([label, color, value]) => ({ label, color, value })) }))
           .filter(x => x.slices.length > 1);
         if (pies.length) p.charts.appendChild(el('div', { class: 'trend-pies' }, ...pies.map(x =>
-          el('div', { class: 'trend-pie' }, el('h3', { text: x.title }), pieChart({ slices: x.slices, units })))));
+          el('div', { class: 'trend-pie' }, el('h3', { text: x.title }), pieChart({ slices: x.slices, units: p.summable() ? units : 'kWh' })))));
       }
 
       // --- Grid ------------------------------------------------------------------------------------
