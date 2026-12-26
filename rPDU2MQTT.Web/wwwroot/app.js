@@ -463,6 +463,15 @@ function tempIsF()          {
 }
 const tempUnit = () => (tempIsF() ? '°F' : '°C');
 const toTemp = (c        ) => (tempIsF() ? c * 9 / 5 + 32 : c);
+/// Puts a temperature answer's values into the picked unit.
+function tempSeries(b     ) {
+  if (!b?.ok || b.units !== '°C') return;
+  (b.series || []).forEach((s     ) => {
+    s.values = (s.values || []).map((v     ) => (typeof v === 'number' ? toTemp(v) : v));
+    if (s.range) ['min', 'max', 'avg', 'last', 'p90'].forEach(k => { if (s.range[k] != null) s.range[k] = toTemp(s.range[k]); });
+  });
+  b.units = tempUnit();
+}
 const fromTemp = (v        ) => (tempIsF() ? (v - 32) * 5 / 9 : v);
 const fmtTemp = (c        , digits = 0) => `${(Number(toTemp(c).toFixed(digits)) || 0).toFixed(digits)} ${tempUnit()}`;
 
@@ -2195,7 +2204,7 @@ function barChart(opts
         const r = svgTag('rect', partial ? { ...attrs, opacity: 0.55 } : attrs);
         if (partial) {
           const t = document.createElementNS(SVG, 'title');
-          t.textContent = `${day} — still in progress, not a full day`;
+          t.textContent = `${day} — still in progress`;
           r.appendChild(t);
         }
         svg.appendChild(r);
@@ -2300,7 +2309,7 @@ function barChart(opts
       c.innerHTML = '';
       c.appendChild(el('div', { class: 'nh-title', text: day + (day === opts.partial ? ' · so far' : '') }));
       if (day === opts.partial)
-        c.appendChild(el('div', { class: 'desc', style: { margin: '0 0 2px' }, text: 'still in progress — not a full day' }));
+        c.appendChild(el('div', { class: 'desc', style: { margin: '0 0 2px' }, text: 'still in progress' }));
       if (!has(d)) {
         c.appendChild(el('div', { class: 'nh-warn', text: 'no reading from the history backend' }));
       } else {
@@ -2698,6 +2707,34 @@ function makeMenu(host     , cls = 'ctx-menu', onClose             ) {
   return { el: menu, open, close, isOpen: () => !menu.hidden };
 }
 
+// ── aggregation.ts ──────────────────────────────────────────────
+
+/// How a stretch of readings becomes one value.
+
+const STATS                   = [['last', 'latest'], ['avg', 'average'], ['min', 'min'], ['max', 'max'], ['p90', 'p90']];
+
+/// Those of several nodes cannot be added up: they happen at different times.
+const isExtreme = (stat        ) => stat === 'min' || stat === 'max' || stat === 'p90';
+
+const statName = (stat        ) => STATS.find(([v]) => v === stat)?.[1] || stat;
+
+function statSelect(changed            ) {
+  const sel = el('select', { class: 'stat-select', title: 'Which reading of each interval to chart.' })                     ;
+  STATS.forEach(([v, t]) => sel.appendChild(el('option', { value: v, text: t })));
+  sel.value = 'last';
+  sel.onchange = changed;
+  return {
+    sel,
+    /// Offers min, max and p90, or puts the choice back to latest. True when the choice changed.
+    allowExtremes: (on         ) => {
+      Array.from(sel.children).forEach((o     ) => { o.disabled = !on && isExtreme(o.value); });
+      if (on || !isExtreme(sel.value)) return false;
+      sel.value = 'last';
+      return true;
+    },
+  };
+}
+
 // ── history-sheet.ts ────────────────────────────────────────────
 
 const HISTORY_WINDOWS                     = [
@@ -2756,6 +2793,11 @@ function openHistorySheet(o                ) {
   const logBox = el('input', { title: 'Use a logarithmic scale.' })                    ;
   logBox.type = 'checkbox';
   logBox.onchange = () => load();
+  const stat = statSelect(() => load());
+  // Several nodes are added up into one line.
+  stat.allowExtremes(nodes.length < 2);
+  const statLab = el('label', { class: 'ld-inst' }, 'use ', stat.sel);
+  let hasStats = true;
 
   const load = async () => {
     if (!nodes.length) {
@@ -2766,20 +2808,23 @@ function openHistorySheet(o                ) {
     plot.innerHTML = '';
     note.textContent = 'Reading…';
     let r     ;
-    try { r = await api(`/api/flow/series?${window}&metric=${metricNow}${legs.length ? '&legs=1' : ''}`); }
+    const reading = !metricNow.startsWith('energy');
+    statLab.hidden = !reading || !hasStats;
+    const use = reading && hasStats ? stat.sel.value : 'last';
+    const wanted = `&nodes=${encodeURIComponent([...nodes, ...parts].join(','))}`;
+    try { r = await api(`/api/flow/series?${window}&metric=${metricNow}${wanted}${legs.length ? '&legs=1' : ''}${use === 'last' ? '' : `&stat=${use}`}${reading ? '&range=1' : ''}`); }
     catch (e     ) { r = { body: { ok: false, message: e?.message || 'the request failed' } }; }
     const body = r?.body;
     if (!body?.ok) { note.textContent = body?.message || 'Could not read the history.'; return; }
-    if (metricNow === 'temperature') {
-      (body.series || []).forEach((s     ) => { s.values = (s.values || []).map((v     ) => (typeof v === 'number' ? toTemp(v) : v)); });
-      body.units = tempUnit();
-    }
+    if (reading) { hasStats = body.stats !== false; statLab.hidden = !hasStats; }
+    if (metricNow === 'temperature') { body.units ||= '°C'; tempSeries(body); }
     const all = body.series || [];
     const own = all.filter((s     ) => nodes.includes(s.node));
     const ofLegs = legs.map(id => all.find((s     ) => s.node === id)).filter(Boolean);
     const split = legBox.checked && ofLegs.length > 0;
     const series = !own.length && legs.length && ofLegs.length === legs.length && ADDS_UP.has(metricNow) ? ofLegs : own;
     if (!series.length && !split) { note.textContent = `The history backend holds nothing for ${nodes.join(', ')} in this window.`; return; }
+    if (series.length > 1 && isExtreme(use)) { note.textContent = `No ${statName(use)} for a sum of its legs.`; return; }
     // A missing reading at any moment makes the total null.
     const at           = body.at || [];
     const values = at.map((_, i) => {
@@ -2802,17 +2847,20 @@ function openHistorySheet(o                ) {
       lines: split ? lines : undefined,
     }));
     const amount = (v        ) => formatMeasure(Number(v.toFixed(2)), units);
-    const summary = (vs                   , from        ) => {
+    const moment = (iso        ) => new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    const summary = (vs                   , from        , whole      ) => {
       const known = vs.filter((v)              => v != null);
       if (!known.length) return `No readings stored for ${from} in this window.`;
+      if (whole) return `${known.length} of ${vs.length} readings · peak ${amount(whole.max)} at ${moment(whole.maxAt)} · low ${amount(whole.min)} at ${moment(whole.minAt)}`
+        + ` · average ${amount(whole.avg)}${whole.p90 == null ? '' : ` · p90 ${amount(whole.p90)}`} · latest ${amount(whole.last)} · from ${from}`;
       const peak = known.reduce((a, v) => Math.max(a, v), -Infinity);
       const peakAt = when(vs.findIndex(v => v === peak));
       return `${known.length} of ${vs.length} readings · peak ${amount(peak)}${peakAt ? ` at ${peakAt}` : ''}`
         + ` · average ${amount(known.reduce((a, v) => a + v, 0) / known.length)} · latest ${amount(known[known.length - 1])} · from ${from}`;
     };
     note.textContent = '';
-    if (split) ofLegs.forEach((s     , i        ) => note.appendChild(el('div', { text: `${lines[i].label}: ${summary(lines[i].values, s.node)}` })));
-    else note.textContent = summary(values, nodes.join(nodes.length > 1 && values.every(v => v == null) ? ', ' : ' + '));
+    if (split) ofLegs.forEach((s     , i        ) => note.appendChild(el('div', { text: `${lines[i].label}: ${summary(lines[i].values, s.node, s.range)}` })));
+    else note.textContent = summary(values, nodes.join(nodes.length > 1 && values.every(v => v == null) ? ', ' : ' + '), series.length === 1 ? series[0].range : undefined);
 
     breakdown.innerHTML = '';
     if (legs.length) strips(legs, 'Its legs', all, units);
@@ -2865,6 +2913,7 @@ function openHistorySheet(o                ) {
   metricSel.value = metricNow;
   metricSel.onchange = () => { metricNow = metricSel.value; load(); };
   picker.appendChild(el('label', { class: 'ld-inst' }, 'Show ', metricSel));
+  picker.appendChild(statLab);
   picker.appendChild(el('label', { class: 'ld-inst' }, logBox, ' log scale'));
   if (legs.length > 1) picker.appendChild(el('label', { class: 'ld-inst' }, legBox, ' split by leg'));
 
@@ -13000,7 +13049,8 @@ const SLOP_PX = 3;
 /// Room each axis label needs, in pixels.
 const LABEL_PX = 80;
 /// Axis steps, finest first; the finest that leaves each label its room is used.
-const TICK_STEPS = [15 * 60_000, 30 * 60_000, HOUR, 3 * HOUR, 6 * HOUR, 12 * HOUR, DAY, 2 * DAY, 7 * DAY];
+const TICK_STEPS = [15 * 60_000, 30 * 60_000, HOUR, 3 * HOUR, 6 * HOUR, 12 * HOUR, DAY, 2 * DAY, 7 * DAY,
+  14 * DAY, 30 * DAY, 61 * DAY, 91 * DAY, 182 * DAY, 365 * DAY];
 /// Window lengths offered as one click.
 const SIZES                     = [[HOUR, '1 h'], [6 * HOUR, '6 h'], [DAY, '1 day'], [7 * DAY, '7 days']];
 
@@ -13238,7 +13288,8 @@ function timelineStrip(onPick                             , widen        , opts 
   const drawAxis = () => {
     axis.innerHTML = '';
     const range = t1() - t0();
-    const step = TICK_STEPS.find(s => range / s <= width() / LABEL_PX) ?? TICK_STEPS[TICK_STEPS.length - 1];
+    const long = range > 366 * DAY;
+    const step = TICK_STEPS.find(s => range / s <= width() / (long ? LABEL_PX * 1.5 : LABEL_PX)) ?? TICK_STEPS[TICK_STEPS.length - 1];
     let t = step >= DAY ? snapped(t0(), DAY) : snapped(t0(), HOUR);
     while (t < t0()) t += Math.min(step, DAY);
     // A step of days counts from a midnight; a step of hours from the start of an hour.
@@ -13251,7 +13302,7 @@ function timelineStrip(onPick                             , widen        , opts 
       const label = el('button', {
         class: 'trend-timeline-tick' + (midnight ? ' major' : ''),
         text: midnight || step >= DAY
-          ? d.toLocaleDateString([], { month: 'short', day: 'numeric' })
+          ? d.toLocaleDateString([], { month: 'short', day: 'numeric', ...(long ? { year: 'numeric' } : {}) })
           : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       });
       label.style.left = `${pct}%`;
@@ -13399,6 +13450,9 @@ function timelineStrip(onPick                             , widen        , opts 
 // ── sections/trends-shared.ts ───────────────────────────────────
 // Shared by the two Trends pages: the window, interval and metric controls, the fetch, and how the answer is read.
 
+/// day -> Daily.
+const PERIOD_WORD                         = { day: 'Daily', week: 'Weekly', month: 'Monthly', year: 'Yearly' };
+
 /// A window that can be charted: its query, its name, the metric it implies, and roughly how long it is.
 
 const RANGES          = [
@@ -13413,15 +13467,18 @@ const RANGES          = [
   { value: 'days=14', text: 'last 14 days', wants: 'energy', seconds: 14 * 86_400 },
   { value: 'days=30', text: 'last 30 days', wants: 'energy', seconds: 30 * 86_400 },
   { value: 'days=90', text: 'last 90 days', wants: 'energy', seconds: 90 * 86_400 },
+  { value: 'days=365', text: 'last 12 months', wants: 'energy', seconds: 365 * 86_400 },
+  { value: 'days=1826', text: 'last 5 years', wants: 'energy', seconds: 1826 * 86_400 },
 ];
 
 /// The recent windows offered as one click beside the calendar periods.
 const RECENT                     = [['minutes=60', 'Last hour'], ['minutes=360', 'Last 6 hours'], ['minutes=1440', 'Last 24 hours']];
 
-/// Auto fits the samples to the chart; per day is one total for each day.
+/// Auto fits the samples to the chart, and days, weeks or months to a longer window.
 const INTERVALS                     = [
   ['auto', 'auto'], ['60', '1 min'], ['300', '5 min'], ['900', '15 min'], ['1800', '30 min'],
   ['3600', '1 hour'], ['10800', '3 hours'], ['21600', '6 hours'], ['43200', '12 hours'], ['day', 'per day'], ['week', 'per week'],
+  ['month', 'per month'], ['year', 'per year'],
 ];
 
 /// The steps a fitted interval snaps to.
@@ -13432,9 +13489,12 @@ const MIN_BAR_PX = 6;
 
 const LABELS                         = {
   realpower: 'power', apparentpower: 'apparent power', current: 'current', voltage: 'voltage',
-  frequency: 'frequency', energy: 'energy', cost: 'cost',
+  frequency: 'frequency', energy: 'energy', cost: 'cost', powerfactor: 'power factor', soc: 'state of charge',
+  percent: 'percent', temperature: 'temperature', current_l1: 'current, leg 1', current_l2: 'current, leg 2',
 };
 const RATES = ['W', 'VA', 'A', 'V', 'Hz'];
+/// A reading of the moment, not a running total.
+const isRate = (m        ) => (m.epoch ? m.epoch === 'instant' : RATES.includes(m.units));
 
 /// The smallest offered step that fits `seconds` into `points` samples.
 function stepToFit(seconds        , points        ) {
@@ -13447,28 +13507,6 @@ function durationText(seconds        ) {
   const named = INTERVALS.find(([v]) => Number(v) === seconds);
   if (named) return named[1];
   return seconds >= 3600 ? `${Math.round(seconds / 3600)} hours` : `${Math.round(seconds / 60)} min`;
-}
-
-/// The Sunday a day's week starts on.
-function weekOf(day        )         {
-  const d = new Date(`${day}T12:00:00`);
-  d.setDate(d.getDate() - d.getDay());
-  return d.toLocaleDateString('en-CA');
-}
-
-/// Daily totals added up by week, Sunday to Saturday.
-function byWeek(b     )      {
-  const weeks           = [...new Set((b.days            ).map(weekOf))];
-  const at = b.days.map((day        ) => weeks.indexOf(weekOf(day)));
-  return {
-    ...b,
-    days: weeks,
-    at: b.at && weeks.map((_, w) => b.at[at.lastIndexOf(w)]),
-    partial: b.partial ? weekOf(b.partial) : b.partial,
-    series: (b.series || []).map((s     ) => ({
-      ...s, values: weeks.map((_, w) => sumKnown(s.values.filter((_v     , d        ) => at[d] === w))),
-    })),
-  };
 }
 
 /// The return lanes: battery charge and grid export.
@@ -13496,7 +13534,7 @@ function trendsPage(nav     , sections     , spec            ) {
   let whole      = null;
   let picked              = null;
   const strip = spec.timeline
-    ? timelineStrip(span => { picked = span; if (span) loadPicked(); else { body = grouped(whole); draw(); } }, {
+    ? timelineStrip(span => { picked = span; if (span) loadPicked(); else { body = whole; draw(); } }, {
       // Zooming out past the header's window would leave it.
       can: () => !fromHeader && (!!spanOfRange(rangeSel.value) || !!wider()),
       go: () => { const r = wider(); if (r) useRange(r); },
@@ -13555,9 +13593,15 @@ function trendsPage(nav     , sections     , spec            ) {
   const intervalSel = el('select', { title: 'Sample spacing. Auto fits the chart width.' })                     ;
   INTERVALS.forEach(([v, t]) => intervalSel.appendChild(el('option', { value: v, text: t })));
   intervalSel.value = 'auto';
-  const daily = (choice        ) => choice === 'day' || choice === 'week';
-  const grouped = (b     ) => intervalSel.value === 'week' && b?.ok && b.days ? byWeek(b) : b;
-  // Per day and per week only exist across days.
+  const daily = (choice        ) => ['day', 'week', 'month', 'year'].includes(choice);
+  /// The period the days are added up by, or '' for one total per day. Single days go back a year.
+  const per = () => {
+    const choice = intervalSel.value, days = rangeOf().seconds / 86_400;
+    if (daily(choice) && choice !== 'day') return choice;
+    if (choice === 'day') return days > 366 ? 'week' : '';
+    return days > 732 ? 'month' : days > 120 ? 'week' : '';
+  };
+  // Per day and longer only exist across days.
   const syncIntervals = () => {
     Array.from(intervalSel.children).filter((o     ) => daily(o.value)).forEach((o     ) => { o.disabled = !multiDay(); });
     if (!multiDay() && daily(intervalSel.value)) intervalSel.value = 'auto';
@@ -13584,12 +13628,44 @@ function trendsPage(nav     , sections     , spec            ) {
   let metricChosen = false;
   const unitsOf = (m        ) => (chartable().find(x => x.metric === m) || { units: '' }).units;
   const epochOf = (m        ) => (chartable().find(x => x.metric === m) || {}).epoch || '';
-  const rate = () => RATES.includes(unitsOf(metricSel.value));
-  const metricName = () => LABELS[metricSel.value] || metricSel.value;
+  const rate = () => { const m = chartable().find(x => x.metric === metricSel.value); return !!m && isRate(m); };
+  /// Values of several nodes can be added together.
+  const adds = () => !extreme() && chartable().find(m => m.metric === metricSel.value)?.additive !== false;
+  const powerMetric = () => measured().find(m => m.units === 'W') || measured().find(isRate);
+  const stat = statSelect(() => {
+    // Energy is a total: any other choice charts the power behind it.
+    const power = powerMetric();
+    if (!rate() && stat.sel.value !== 'total' && power) { metricSel.value = power.metric; metricChosen = true; }
+    syncStack(); load();
+  });
+  const totalOpt = el('option', { value: 'total', text: 'total' });
+  stat.sel.insertBefore(totalOpt, stat.sel.firstChild);
+  const statLab = el('label', { class: 'ld-inst' }, 'use ', stat.sel);
+  let hasStats = true;
+  /// Energy and cost are always totals.
+  const statNow = () => (rate() && hasStats && stat.sel.value !== 'total' ? stat.sel.value : 'last');
+  const extreme = () => isExtreme(statNow());
+  const syncStat = () => {
+    const power = powerMetric();
+    statLab.hidden = !hasStats || !power;
+    totalOpt.hidden = totalOpt.disabled = rate();
+    const of = rate() || !power ? '' : ` ${LABELS[power.metric] || power.metric}`;
+    Array.from(stat.sel.children).forEach((o     ) => { if (o !== totalOpt) o.textContent = statName(o.value) + of; });
+    if (!rate()) stat.sel.value = 'total';
+    else if (stat.sel.value === 'total') stat.sel.value = 'last';
+  };
+  const statQuery = () => (statNow() === 'last' ? '' : `&stat=${statNow()}`) + (spec.range && rate() ? '&range=1' : '');
+  /// Notes what the answer supports. True when it has to be asked for again.
+  const readStats = (b     ) => {
+    if (rate() && b?.stats === false && !b.ok) { hasStats = false; syncStat(); return true; }
+    if (b?.ok && rate()) { hasStats = b.stats !== false; syncStat(); }
+    return false;
+  };
+  const metricName = () => (statNow() === 'last' ? '' : `${statName(statNow())} `) + (LABELS[metricSel.value] || metricSel.value);
   const cost = () => metricSel.value === 'cost';
   // Only power and the energy counter are offered; per day is read from its daily totals.
   const measured = () => METRICS.filter(m => m.metric !== 'cost' && (m.epoch || '') !== 'period');
-  const energyFor = (_range        ) => measured().find(m => !RATES.includes(m.units));
+  const energyFor = (_range        ) => measured().find(m => !isRate(m));
   // Cost is the energy counter priced, offered once a price is set.
   const chartable = ()           => {
     const energy = energyFor(''), price = energyPrice();
@@ -13600,14 +13676,16 @@ function trendsPage(nav     , sections     , spec            ) {
     const metric = cost() ? (energyFor('')?.metric || 'energy') : metricSel.value;
     return perDay && epochOf(metric) === 'lifetime' ? `${metric}_d` : metric;
   };
-  const priced = (b     ) => { const price = energyPrice(); if (cost() && b?.ok && price) toCost(b, price); };
+  const priced = (b     ) => {
+    tempSeries(b);
+    const price = energyPrice(); if (cost() && b?.ok && price) toCost(b, price); };
   const impliedMetric = () => {
-    const found = rangeOf().wants === 'power' ? chartable().find(m => RATES.includes(m.units)) : energyFor(rangeSel.value);
+    const found = rangeOf().wants === 'power' ? chartable().find(isRate) : energyFor(rangeSel.value);
     return (found || chartable()[0]).metric;
   };
   const fillMetrics = () => {
     metricSel.innerHTML = '';
-    chartable().forEach(m => metricSel.appendChild(el('option', { value: m.metric, text: `${LABELS[m.metric] || m.metric} (${m.units})` })));
+    chartable().forEach(m => metricSel.appendChild(el('option', { value: m.metric, text: (LABELS[m.metric] || m.metric) + (m.units ? ` (${m.units === '°C' ? tempUnit() : m.units})` : '') })));
     if (!metricChosen) metricSel.value = impliedMetric();
   };
   metricSel.onchange = () => { metricChosen = true; load(); };
@@ -13624,7 +13702,7 @@ function trendsPage(nav     , sections     , spec            ) {
   logBox.type = 'checkbox';
   logBox.title = 'Use a logarithmic scale.';
   // Lines and log scales are never stacked.
-  const syncStack = () => { stackBox.disabled = chartSel.value === 'line' || logBox.checked; };
+  const syncStack = () => { stackBox.disabled = chartSel.value === 'line' || logBox.checked || !adds(); };
   logBox.onchange = () => { syncStack(); draw(); };
   chartSel.onchange = () => { syncStack(); draw(); };
   stackBox.onchange = () => draw();
@@ -13711,7 +13789,7 @@ function trendsPage(nav     , sections     , spec            ) {
   };
 
   const perDay = () => !!body?.days;
-  const period = () => intervalSel.value === 'week' ? 'week'          : 'day'         ;
+  const period = ()         => body?.per || 'day';
   const summable = () => (perDay() || !!body?.deltas) && !rate();
   const running = () => !rangeSel.value.includes('back=') && !rangeSel.value.includes('at=');
   const leadHeight = () => Math.max(240, Math.min(Math.round((window.innerHeight || 900) * 0.34), 420));
@@ -13735,7 +13813,7 @@ function trendsPage(nav     , sections     , spec            ) {
   };
 
   const describe = () => {
-    if (perDay()) { desc.textContent = `${period() === 'week' ? 'Weekly' : 'Daily'} ${metricName()} totals.`; return; }
+    if (perDay()) { desc.textContent = `${PERIOD_WORD[period()]} ${rate() ? (statNow() === 'last' ? 'latest ' : '') + metricName() : `${metricName()} totals`}.`; return; }
     const every = body?.stepSeconds ? `every ${durationText(body.stepSeconds)}` : 'sampled';
     desc.textContent = `${metricName().charAt(0).toUpperCase()}${metricName().slice(1)}${body?.deltas ? ' change' : ''}, ${every}.`;
   };
@@ -13788,6 +13866,10 @@ function trendsPage(nav     , sections     , spec            ) {
   const placed = (b     )                                            => {
     const ends = ((b?.at || [])            ).map(iso => new Date(iso).getTime());
     if (!ends.length) return null;
+    if (b.from) {
+      const starts = (b.from            ).map(iso => new Date(iso).getTime());
+      return { points: ends.map((t, i) => (t + starts[i]) / 2), bounds: { from: starts[0], to: ends[ends.length - 1] } };
+    }
     if (b.days) return { points: ends.map(t => t - 43_200_000), bounds: { from: ends[0] - 86_400_000, to: ends[ends.length - 1] } };
     return ends.length > 1 ? { points: ends, bounds: { from: ends[0], to: ends[ends.length - 1] } } : null;
   };
@@ -13812,17 +13894,18 @@ function trendsPage(nav     , sections     , spec            ) {
     const step = choice === 'auto' || daily(choice) ? fit : Math.max(Number(choice), fit);
     const query = `from=${encodeURIComponent(new Date(span.from).toISOString())}`
       + `&to=${encodeURIComponent(new Date(span.to).toISOString())}`
-      + `&step=${step}&metric=${encodeURIComponent(asked())}`;
+      + `&step=${step}&metric=${encodeURIComponent(asked())}` + statQuery();
     let r     ;
     try { r = await api(withInstance('/api/flow/series?' + query, instSel)); }
     catch (e     ) { r = { body: { ok: false, message: 'Could not reach the bridge: ' + (e?.message || 'the request failed') } }; }
     // Superseded by a newer pick.
     if (picked !== span) return;
     const b = r.body;
+    if (readStats(b)) { loadPicked(); return; }
     const epoch = epochOf(metricSel.value);
     if (b?.ok && (epoch === 'lifetime' || epoch === 'period')) toDeltas(b);
     priced(b);
-    body = b?.ok ? b : grouped(whole);
+    body = b?.ok ? b : whole;
     draw();
     if (!b?.ok) status.textContent = b?.message || 'Could not load that stretch of time.';
   };
@@ -13832,17 +13915,19 @@ function trendsPage(nav     , sections     , spec            ) {
     opts.textContent = `${pick(rangeSel)} · ${pick(metricSel)} ${bar.classList.contains('opts-open') ? '▴' : '▾'}`;
     opts.title = 'Chart options';
   }
-  const load = async () => {
+  const load = async ()                => {
+    syncStat(); syncStack();
     status.textContent = 'loading…';
     const p = plan();
     const counterEpoch = epochOf(metricSel.value);
     // Per day over a custom range: the days ending on its last one.
     const span = spanOfRange(rangeSel.value);
     const range = p.used == null && span ? `days=${customDays()}&at=${encodeURIComponent(new Date(span.to).toISOString())}` : rangeSel.value;
-    const query = range + (p.used != null ? `&step=${p.used}` : '') + '&metric=' + encodeURIComponent(asked(p.used == null));
+    const query = range + (p.used != null ? `&step=${p.used}` : per() ? `&per=${per()}` : '') + '&metric=' + encodeURIComponent(asked(p.used == null)) + statQuery();
     let r     ;
     try { r = await api(withInstance('/api/flow/series?' + query, instSel)); }
     catch (e     ) { r = { body: { ok: false, message: 'Could not reach the bridge: ' + (e?.message || 'the request failed') } }; }
+    if (readStats(r.body)) return load();
     body = r.body;
     if (body?.ok && !body.days && (counterEpoch === 'lifetime' || counterEpoch === 'period')) toDeltas(body);
     priced(body);
@@ -13856,13 +13941,13 @@ function trendsPage(nav     , sections     , spec            ) {
     whole = body;
     spec.loaded?.(page);
     if (picked) { await loadPicked(); return; }
-    body = grouped(whole);
     draw();
   };
 
   const page             = {
-    sec, charts, status, body: () => body, load, draw, days, perDay, period, summable, rate, metricName, cost,
-    stacked: () => stackBox.checked && chartSel.value !== 'line' && !logBox.checked,
+    sec, charts, status, body: () => body, load, draw, days, perDay, period, summable, rate, metricName, cost, extreme, adds,
+    addsAsEnergy: () => rate() && !perDay() && !extreme() && body?.units === 'W' && Number(body?.stepSeconds) > 0,
+    stacked: () => stackBox.checked && chartSel.value !== 'line' && !logBox.checked && adds(),
     log: () => logBox.checked,
     kind: () => chartSel.value                           , fitTo, leadHeight, section, statusLine, showRange,
   };
@@ -13876,6 +13961,7 @@ function trendsPage(nav     , sections     , spec            ) {
     rangeLab,
     el('label', { class: 'ld-inst' }, 'every ', intervalSel),
     el('label', { class: 'ld-inst' }, 'of ', metricSel),
+    statLab,
     el('label', { class: 'ld-inst' }, 'as ', chartSel),
     ...(spec.stackable ? [el('label', { class: 'ld-inst' }, stackBox, ' stacked')] : []),
     el('label', { class: 'ld-inst' }, logBox, ' log scale'),
@@ -13909,6 +13995,24 @@ function trendsPage(nav     , sections     , spec            ) {
 
 // ── sections/trends.ts ──────────────────────────────────────────
 
+/// Amps at different voltages do not add up either.
+const apart = (p            ) => !p.adds() || p.body()?.units === 'A';
+const ROLE_COLOR                         = { grid: KIND_COLOR.grid, solar: KIND_COLOR.solar, battery: KIND_COLOR.battery, home: KIND_COLOR.load };
+
+const SPARE = ['var(--series-1)', 'var(--series-3)', 'var(--series-5)', 'var(--series-6)', 'var(--series-7)', 'var(--series-2)'];
+
+/// A line per grid, solar, battery and home node.
+function byNode(all       )         {
+  const used = new Set        ();
+  let spare = 0;
+  return all.filter((s     ) => ROLE_COLOR[s.balance]).map((s     ) => {
+    let color = ROLE_COLOR[s.balance];
+    if (used.has(color)) color = SPARE[spare++ % SPARE.length];
+    used.add(color);
+    return { label: s.label || s.node, color, values: signed(s) };
+  });
+}
+
 function addTrendsSection(nav     , sections     ) {
   const tableBox = el('div', { class: 'trend-table-wrap' });
   const summaryBox = el('div', { class: 'trend-sum' });
@@ -13918,7 +14022,8 @@ function addTrendsSection(nav     , sections     ) {
     stackable: false,
     above: () => [summaryBox],
     below: () => [tableBox],
-    timeline: (_p, whole) => {
+    timeline: (p, whole) => {
+      if (apart(p)) return byNode(whole?.series || []);
       const all        = whole?.series || [];
       const n = all[0]?.values?.length || 0;
       const lines         = [];
@@ -13934,7 +14039,7 @@ function addTrendsSection(nav     , sections     ) {
       if (!body?.ok) return;
 
       const days = p.days();
-      const units = body.units || 'kWh';
+      const units = body.units ?? 'kWh';
       const partial                = body.partial || null;
       const all        = body.series || [];
       const sumOf = (list       ) => days.map((_, d) => sumKnown(list.map((s     ) => signed(s)[d])));
@@ -13946,10 +14051,21 @@ function addTrendsSection(nav     , sections     ) {
       };
       let drawn = 0;
 
+      // What cannot be added up is drawn node by node.
+      if (apart(p)) {
+        tableBox.innerHTML = '';
+        const lines = byNode(all);
+        if (lines.length) p.section(`${p.metricName().charAt(0).toUpperCase()}${p.metricName().slice(1)} by source`, '',
+          barChart({ days, lines, units, stacked: false, kind: p.kind(), log: p.log(), partial, fitTo: p.fitTo(), height: p.leadHeight() }), lines);
+        else p.charts.appendChild(el('div', { class: 'desc', text: 'No grid, solar, battery or home data in this window.' }));
+        p.status.textContent = p.statusLine(days.filter((_, d) => !lines.some(l => l.values[d] != null)).length);
+        return;
+      }
+
       // --- Shares of the window ----------------------------------------------------------------------
       // Power samples are added up as energy.
       const step = Number(body.stepSeconds) || 0;
-      const each = p.summable() ? 1 : units === 'W' && step > 0 ? step / 3_600_000 : 0;
+      const each = p.summable() ? 1 : p.addsAsEnergy() ? step / 3_600_000 : 0;
       if (each) {
         const total = (role        , back         ) => each * Math.abs(sumKnown(sumOf(ofKind(role, (s     ) => isReturn(s) === back))) || 0);
         const pies = ([
@@ -14093,7 +14209,7 @@ function addTrendsSection(nav     , sections     ) {
           Load: 'Measured load, else the balance of the measured sources.',
           'Net grid': 'Grid used − grid exported.',
         };
-        table.appendChild(el('thead', {}, el('tr', {}, el('th', { text: !p.perDay() ? 'At' : p.period() === 'week' ? 'Week of' : 'Day' }),
+        table.appendChild(el('thead', {}, el('tr', {}, el('th', { text: !p.perDay() ? 'At' : { day: 'Day', week: 'Week of', month: 'Month', year: 'Year' }[p.period()] }),
           ...shown.map(([label]) => el('th', { text: `${label} (${units})`, title: why[label] || '' })))));
         const rows = el('tbody');
         days.map((day, d) => ({ day, d })).reverse().forEach(({ day, d }) => {
@@ -14120,7 +14236,7 @@ function addTrendsSection(nav     , sections     ) {
           }));
         });
         table.appendChild(el('tfoot', {}, foot));
-        tableBox.appendChild(el('h3', { text: !p.perDay() ? 'Reading by reading' : p.period() === 'week' ? 'Week by week' : 'Day by day' }));
+        tableBox.appendChild(el('h3', { text: !p.perDay() ? 'Reading by reading' : { day: 'Day by day', week: 'Week by week', month: 'Month by month', year: 'Year by year' }[p.period()] }));
         tableBox.appendChild(table);
       }
 
@@ -14356,55 +14472,66 @@ function addNodeTrendsSection(nav     , sections     ) {
   overlaySel.onchange = () => { overlayId = overlaySel.value; page.draw(); };
 
   const byNodeTitle = (p            ) => p.perDay()
-    ? `${p.period() === 'week' ? 'Weekly' : 'Daily'} ${p.metricName()} by node`
+    ? `${PERIOD_WORD[p.period()]} ${p.metricName()} by node`
     : `${p.metricName().charAt(0).toUpperCase()}${p.metricName().slice(1)} by node`;
+
+  const moment = (iso        ) => new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
   const drawTable = (p            , series       , days          , units        , partial               ) => {
     const step = Number(p.body().stepSeconds) || 0;
+    const inUnits = units ? ` (${units})` : '';
     const rows = series.map((s     ) => {
       const vals = s.values
         .map((v     , d        ) => [v, days[d]]                           )
         .filter(([v]     ) => v != null);
       const sum = vals.reduce((a        , [v]     ) => a + v, 0);
       const best = vals.reduce((a     , b     ) => (b[0] > (a?.[0] ?? -Infinity) ? b : a), null       );
-      const kwh = p.rate() && units === 'W' && step > 0 ? (sum * step) / 3_600_000 : null;
+      const r = p.rate() ? s.range : null;
+      const kwh = units !== 'W' ? null : r ? (r.avg * r.coveredSeconds) / 3_600_000 : p.addsAsEnergy() ? (sum * step) / 3_600_000 : null;
       return {
         label: s.label || s.node,
-        headline: p.summable() ? sum : (best ? best[0] : null),
+        headline: p.summable() ? sum : r ? r.max : (best ? best[0] : null),
         kwh,
-        mean: vals.length ? sum / vals.length : null,
+        mean: r ? r.avg : vals.length ? sum / vals.length : null,
         covered: vals.length,
-        peakAt: best ? best[1] : '',
+        peakAt: r ? moment(r.maxAt) : best ? best[1] : '',
         peakValue: best ? best[0] : null,
+        low: r?.min ?? null, lowAt: r ? moment(r.minAt) : '', p90: r?.p90 ?? null, latest: r?.last ?? null,
       };
     });
 
     const perDay = p.perDay();
-    const cols                                                                                                                                            = [
+    const whole = rows.some((r     ) => r.latest != null);
+    const figure = (head        , of                           , sub                     ) => ({ head: `${head}${inUnits}`, num: true,
+      text: (r     ) => of(r) == null ? '—' : formatAmount(of(r) ), sub, sort: (r     ) => of(r) ?? -Infinity });
+
+    const cols           = [
       { head: 'Node', num: false, text: r => r.label, sort: r => r.label.toLowerCase() },
-      { head: p.summable() ? `Total (${units})` : `Peak (${units})`, num: true,
+      { head: p.summable() ? `Total${inUnits}` : `Peak${inUnits}`, num: true,
         text: r => r.headline == null ? '—' : formatAmount(r.headline),
         sort: r => r.headline ?? -Infinity,
+        sub: whole ? r => r.peakAt : undefined,
         title: !p.summable() ? 'The highest reading in the window. These are not added up: a sum of them would be a quantity of nothing.'
           : 'Summed over the days that reported' + (partial ? `, including ${partial} as far as it has got.` : '.') },
-      ...(p.rate() && units === 'W' ? [{ head: 'Energy (kWh, est.)', num: true,
+      ...(whole ? [figure('Low', r => r.low, r => r.lowAt), figure('Average', r => r.mean), figure('p90', r => r.p90), figure('Latest', r => r.latest)] : []),
+      ...(units === 'W' && rows.some((r     ) => r.kwh != null) ? [{ head: 'Energy (kWh, est.)', num: true,
         text: (r     ) => r.kwh == null ? '—' : formatAmount(r.kwh, 3),
         sort: (r     ) => r.kwh ?? -Infinity,
-        title: `Each sample held for its ${step}s step and added up. An estimate covering only the samples that exist.` }] : []),
-      { head: `Mean per ${perDay ? p.period() : 'sample'} (${units})`, num: true,
-        text: r => r.mean == null ? '—' : formatAmount(r.mean), sort: r => r.mean ?? -Infinity,
+        title: whole ? 'The average over the time that has readings.' : `Each sample held for its ${step}s step and added up. An estimate covering only the samples that exist.` }] : []),
+      ...(whole ? [] : [{ head: `Mean per ${perDay ? p.period() : 'sample'}${inUnits}`, num: true,
+        text: (r     ) => r.mean == null ? '—' : formatAmount(r.mean), sort: (r     ) => r.mean ?? -Infinity,
         title: !perDay || !partial ? undefined
-          : `Over the days that reported. ${partial} is one of them and is only part-way through, so the mean reads low until it ends.` },
-      { head: `${!perDay ? 'Samples' : p.period() === 'week' ? 'Weeks' : 'Days'} with data`, num: true,
+          : `Over the days that reported. ${partial} is one of them and is only part-way through, so the mean reads low until it ends.` }]),
+      { head: `${!perDay ? 'Samples' : { day: 'Days', week: 'Weeks', month: 'Months', year: 'Years' }[p.period()]} with data`, num: true,
         text: r => `${r.covered} of ${days.length}`, sort: r => r.covered,
         cls: rows.every((r     ) => r.covered === days.length) ? 'col-full' : '' },
-      p.summable() ? { head: `Peak (${units})`, num: true,
+      p.summable() ? { head: `Peak${inUnits}`, num: true,
         text: r => r.peakValue == null ? '—' : formatAmount(r.peakValue),
         sub: r => r.peakAt ? r.peakAt + (r.peakAt === partial ? ' · so far' : '') : '',
         sort: r => r.peakValue ?? -Infinity,
         title: perDay ? `The highest ${p.period()} in the window, and which it was.` : 'The highest reading in the window, and when it was.' }
         : { head: 'Peak at', num: false, text: r => r.peakAt || '—', sort: r => r.peakAt },
-    ];
+    ].filter(c => !whole || c.head !== 'Peak at')            ;
 
     if (sort.col >= cols.length) sort.col = 0;
     const key = cols[sort.col].sort;
@@ -14446,7 +14573,7 @@ function addNodeTrendsSection(nav     , sections     ) {
     const readings = (s     ) => (s.values                     )
       .map((v, d) => [v, d]                           ).filter(([v]) => v != null)                      ;
     const own = topTier(series).filter((s     ) => !isReturn(s));
-    const estimated = !p.summable() && p.rate() && units === 'W' && step > 0;
+    const estimated = p.addsAsEnergy();
     const amount = (s     ) => {
       const sum = readings(s).reduce((a, [v]) => a + v, 0);
       return p.summable() ? sum : estimated ? (sum * step) / 3_600_000 : null;
@@ -14462,7 +14589,7 @@ function addNodeTrendsSection(nav     , sections     ) {
     }
 
     const at           = body.at || [];
-    if (!p.perDay() && at.length && new Set(at.map(iso => new Date(iso).getHours())).size >= 2) {
+    if (!p.perDay() && !p.extreme() && at.length && new Set(at.map(iso => new Date(iso).getHours())).size >= 2) {
       const hourOf = at.map(iso => new Date(iso).getHours());
       const perHour = body.deltas && step > 0 ? 3600 / step : 1;
       const lines         = (ranked.length ? ranked.map(x => x.s) : own).slice(0, 5).map((s     ) => ({
@@ -14481,7 +14608,7 @@ function addNodeTrendsSection(nav     , sections     ) {
       }
     }
 
-    if (p.rate() && units === 'W') {
+    if (p.addsAsEnergy()) {
       const floor = series.filter((s     ) => !isReturn(s)).map((s     ) => {
         const v = readings(s).map(([x]) => x).sort((a, b) => a - b);
         if (v.length < 12) return null;
@@ -14500,13 +14627,14 @@ function addNodeTrendsSection(nav     , sections     ) {
     label: 'Node Trends',
     icon: '▥',
     stackable: true,
+    range: true,
     controls: () => [el('label', { class: 'ld-inst' }, 'overlay ', overlaySel)],
-    timeline: (_p, whole) => {
+    timeline: (p, whole) => {
       const selected = topTier((whole?.series || []).filter((s     ) => !off.has(s.node)));
       const lines         = selected.filter((s     ) => colours.has(s.node))
         .map((s     ) => ({ label: s.label || s.node, color: colours.get(s.node) , values: signed(s) }));
       const rest = selected.filter((s     ) => !colours.has(s.node));
-      if (rest.length) {
+      if (rest.length && p.adds()) {
         const n = rest[0].values.length;
         lines.push({ label: 'Other', color: OTHER_COLOUR, values: Array.from({ length: n }, (_, d) => sumKnown(rest.map((s     ) => signed(s)[d]))) });
       }
@@ -14540,7 +14668,7 @@ function addNodeTrendsSection(nav     , sections     ) {
 
       const days = p.days();
       const series = shown();
-      const units = body.units || 'kWh';
+      const units = body.units ?? 'kWh';
       const partial                = body.partial || null;
       const over = overlayId ? all().find((s     ) => s.node === overlayId) : null;
       const overlay                   = over
@@ -14556,12 +14684,12 @@ function addNodeTrendsSection(nav     , sections     ) {
       }
 
       const lines         = fold.own.map((s     ) => ({ label: s.label || s.node, color: colours.get(s.node) , values: signed(s) }));
-      if (fold.rest.length)
+      if (fold.rest.length && p.adds())
         lines.push({ label: `Other (${fold.rest.length} nodes)`, color: OTHER_COLOUR,
           values: days.map((_, d) => sumKnown(fold.rest.map((s     ) => signed(s)[d]))) });
       const legend = overlay ? [...lines, { ...overlay, label: `${overlay.label} (overlay)` }] : lines;
       const gaps = p.section(byNodeTitle(p),
-        'The nodes selected above.' + (!partial ? ''
+        (fold.rest.length && !p.adds() ? `The ${fold.own.length} largest of the nodes selected above.` : 'The nodes selected above.') + (!partial ? ''
           : p.kind() === 'bar' ? ' The faded bar is today, still in progress — it counts in the totals below, so far.'
           : ' The last day is today, still in progress — it counts in the totals below, so far.'),
         barChart({ days, lines, units, stacked: p.stacked(), kind: p.kind(), log: p.log(), partial, fitTo: p.fitTo(), height: p.leadHeight(), overlay }), legend);
@@ -16991,6 +17119,7 @@ function wireHistoryProvider(sec     ) {
       fact('Size', size));
   }).catch(() => { where.hidden = true; });
 
+  historyBox(sec, 'Summaries').appendChild(historySummariesPanel());
   historyBox(sec, 'Copy history').appendChild(historyCopyPanel());
 }
 
@@ -17010,6 +17139,56 @@ function every(seconds        ) {
 function duration(ms        ) {
   const m = Math.round(ms / 60000);
   return m < 1 ? 'under a minute' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
+}
+
+const STORED_NAMES                         = {
+  raw: 'Raw', minute: 'Minute', hour: 'Hour', day: 'Day', daystats: 'Day min / max / avg / p90', week: 'Week', month: 'Month', year: 'Year',
+};
+
+const byteText = (n        ) => n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`;
+
+/// What the store holds per resolution and summary, how far the summaries are, and a rebuild.
+function historySummariesPanel() {
+  const wrap = el('div', { class: 'history-stored' });
+  const facts = el('div', { class: 'history-facts' });
+  const table = el('div', { style: { overflowX: 'auto' } }, el('div', { class: 'desc', text: 'Reading the store…' }));
+  const go = btn('Rebuild summaries');
+  go.title = 'Works out the summaries again from the readings still kept.';
+  wrap.append(facts, table, el('div', { class: 'ld-toolbar' }, go));
+  const fill = (box     , ...content       ) => { box.innerHTML = ''; box.append(...content); };
+  let timer      = null;
+  const refresh = async () => {
+    clearTimeout(timer);
+    let b     ;
+    try { b = (await api('/api/history/stats'))?.body; } catch { b = null; }
+    if (!b?.ok || !b.tiers) { fill(table, el('div', { class: 'desc', text: b?.message || 'Could not read the store.' })); return; }
+    const energyDone = b.energyThrough && b.energyThrough >= b.yesterday;
+    const pending = b.recording && (b.rebuildAsked || b.upToDate < b.series || !energyDone);
+    fill(facts,
+      fact('Status', !b.recording ? 'Not recording' : b.rebuildAsked ? 'Rebuild starting' : pending ? 'Backfilling' : 'Up to date'),
+      fact('Readings', `${b.upToDate.toLocaleString()} of ${b.series.toLocaleString()} series`, 'filled up to yesterday'),
+      fact('Energy totals', b.energyThrough ? `through ${b.energyThrough}` : 'not worked out yet'));
+    const head = el('tr', {}, ...['Resolution', 'Series', 'Files', 'Records', 'Size', 'Oldest', 'Kept for'].map((h, i) =>
+      el('th', { class: i > 0 && i < 5 ? 'num' : '', text: h, title: h === 'Records' ? 'Raw to Day count every slot, gaps included.' : '' })));
+    const rows = b.tiers.map((t     ) => el('tr', {},
+      el('td', { text: STORED_NAMES[t.name] || t.name }),
+      el('td', { class: 'num', text: t.series.toLocaleString() }),
+      el('td', { class: 'num', text: t.files ? t.files.toLocaleString() : t.records ? 'shared' : '0' }),
+      el('td', { class: 'num', text: t.records.toLocaleString() }),
+      el('td', { class: 'num', text: byteText(t.bytes) }),
+      el('td', { text: t.oldest ? (['week', 'month', 'year'].includes(t.name) ? String(t.oldest).slice(0, 10) : when(t.oldest)) : '—' }),
+      el('td', { text: t.keepDays ? `${t.keepDays.toLocaleString()} days` : 'off' })));
+    fill(table, el('table', { class: 'ld' }, el('thead', {}, head), el('tbody', {}, ...rows)));
+    go.disabled = !b.recording || b.rebuildAsked;
+    if (pending && wrap.isConnected) timer = setTimeout(refresh, 30_000);
+  };
+  go.onclick = async () => {
+    const r      = await api('/api/history/rebuild', { method: 'POST' });
+    toast(r?.body?.message || 'Could not start the rebuild.', !!r?.body?.ok);
+    refresh();
+  };
+  refresh();
+  return wrap;
 }
 
 // Copy every node's history from one backend into another; only what the destination lacks is written.

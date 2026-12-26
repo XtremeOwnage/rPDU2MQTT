@@ -95,6 +95,45 @@ public class HistoryConfig
     [SettingGroup("Retention")]
     public int LocalDayKeepDays { get; set; } = 36500;
 
+    [DefaultValue(36500)]
+    [Range(1, 36500)]
+    [Description("How many days weekly summaries are kept.")]
+    [Display(Name = "Weekly retention (days)")]
+    [SettingGroup("Retention")]
+    public int LocalWeekKeepDays { get; set; } = 36500;
+
+    [DefaultValue(36500)]
+    [Range(1, 36500)]
+    [Description("How many days monthly summaries are kept.")]
+    [Display(Name = "Monthly retention (days)")]
+    [SettingGroup("Retention")]
+    public int LocalMonthKeepDays { get; set; } = 36500;
+
+    [DefaultValue(36500)]
+    [Range(1, 36500)]
+    [Description("How many days yearly summaries are kept.")]
+    [Display(Name = "Yearly retention (days)")]
+    [SettingGroup("Retention")]
+    public int LocalYearKeepDays { get; set; } = 36500;
+
+    [DefaultValue(true)]
+    [Description("Store weekly summaries. Off deletes them; pages work them out from days instead.")]
+    [Display(Name = "Weekly summaries")]
+    [SettingGroup("Summaries")]
+    public bool LocalWeekSummaries { get; set; } = true;
+
+    [DefaultValue(true)]
+    [Description("Store monthly summaries. Off deletes them; pages work them out from days instead.")]
+    [Display(Name = "Monthly summaries")]
+    [SettingGroup("Summaries")]
+    public bool LocalMonthSummaries { get; set; } = true;
+
+    [DefaultValue(true)]
+    [Description("Store yearly summaries. Off deletes them; pages work them out from shorter summaries instead.")]
+    [Display(Name = "Yearly summaries")]
+    [SettingGroup("Summaries")]
+    public bool LocalYearSummaries { get; set; } = true;
+
     [DefaultValue(30)]
     [Range(1, 600)]
     [Description("How far either side of the requested moment to look for a sample, in seconds. A scrape or feed interval longer than this returns nothing rather than a value from a different time.")]

@@ -427,6 +427,12 @@ History:
   LocalMinuteKeepDays: 90    # a minute at a time
   LocalHourKeepDays: 730     # an hour at a time
   LocalDayKeepDays: 36500    # a day at a time
+  LocalWeekKeepDays: 36500   # weekly summaries
+  LocalMonthKeepDays: 36500  # monthly summaries
+  LocalYearKeepDays: 36500   # yearly summaries
+  LocalWeekSummaries: true   # false: store none, and delete those stored
+  LocalMonthSummaries: true
+  LocalYearSummaries: true
   ToleranceSeconds: 30
 ```
 
@@ -448,7 +454,9 @@ History:
 - A source can be bound to any of these except the day's energy, which is computed from a counter's rise.
 - An unwritten slot is stored as NaN ("no reading").
 - Resolutions: raw (`LocalRawKeepDays`), minute (`LocalMinuteKeepDays`), hour (`LocalHourKeepDays`), day
-  (`LocalDayKeepDays`). Coarser tiers hold the **last** reading of each bucket. No monthly tier.
+  (`LocalDayKeepDays`). Coarser tiers hold the **last** reading of each bucket. Days follow
+  `PeriodTimeZone` and `PeriodStartHour`.
+- Week, month and year energy totals are added up from the daily totals. `Local*Summaries` turns each off.
 - Retention deletes whole files. A chunk is a day, a month or a year of one series.
 - Size: about 300 KB per series per century of daily readings; about 1 GB a year for 200 series read every
   10 s with the defaults.
@@ -964,7 +972,8 @@ newest is drawn when focus leaves. After a minute it is drawn anyway.
 
 - Windows: 1 hour, 6 hours, 24 hours, 7 days, 30 days.
 - Measurements: watts, amps, VA, today's energy.
-- Shows coverage of the window, peak and its time, average, latest reading.
+- **use**: latest (default), average, min, max or p90 of each interval. Not for energy.
+- Shows coverage of the window, peak and low with their times, average, p90, latest reading.
 - Missing readings are gaps.
 - Below: what the tier feeds, busiest first, each on its own strip.
 - Breaker Panels: a double-pole breaker's chart breaks out its two legs.

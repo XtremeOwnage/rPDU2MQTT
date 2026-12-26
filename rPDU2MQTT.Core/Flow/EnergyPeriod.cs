@@ -20,6 +20,14 @@ public static class EnergyPeriod
         return TimeZoneInfo.ConvertTimeFromUtc(instant, zone);
     }
 
+    /// <summary>The instant of a local time. One skipped by daylight saving is read as the first that follows.</summary>
+    public static DateTime Instant(DateTime local, TimeZoneInfo zone)
+    {
+        var at = DateTime.SpecifyKind(local, DateTimeKind.Unspecified);
+        while (zone.IsInvalidTime(at)) at = at.AddMinutes(15);
+        return TimeZoneInfo.ConvertTimeToUtc(at, zone);
+    }
+
     /// <summary>
     /// The key for the period <paramref name="utc"/> falls in.
     /// </summary>
@@ -34,7 +42,7 @@ public static class EnergyPeriod
         // The next boundary is the start hour on the next day whose shifted date differs from this one's.
         var next = local.Date.AddHours(hour);
         if (next <= local) next = next.AddDays(1);
-        return TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(next, DateTimeKind.Unspecified), zone);
+        return Instant(next, zone);
     }
 
     /// <summary>
@@ -46,7 +54,7 @@ public static class EnergyPeriod
         var local = Local(utc, zone);
         var start = local.Date.AddHours(hour);
         if (start > local) start = start.AddDays(-1);
-        return TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(start, DateTimeKind.Unspecified), zone);
+        return Instant(start, zone);
     }
 
     /// <summary>
@@ -85,7 +93,7 @@ public static class EnergyPeriod
         for (var i = count - 1; i >= 1; i--)
         {
             var boundary = end.AddDays(-i);
-            var at = TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(boundary, DateTimeKind.Unspecified), zone).AddSeconds(-1);
+            var at = Instant(boundary, zone).AddSeconds(-1);
             out_.Add((at, KeyFor(at, zone, hour), true));
         }
         out_.Add((nowUtc, KeyFor(nowUtc, zone, hour), false));

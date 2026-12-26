@@ -552,6 +552,30 @@ spec:
                     description: How many days are kept a day at a time — the resolution a month or a year of history is drawn from. A century of them for two hundred series is about 60 MB, so there is little reason to drop any.
                     minimum: 1
                     maximum: 36500
+                  LocalWeekKeepDays:
+                    type: integer
+                    description: How many days weekly summaries are kept.
+                    minimum: 1
+                    maximum: 36500
+                  LocalMonthKeepDays:
+                    type: integer
+                    description: How many days monthly summaries are kept.
+                    minimum: 1
+                    maximum: 36500
+                  LocalYearKeepDays:
+                    type: integer
+                    description: How many days yearly summaries are kept.
+                    minimum: 1
+                    maximum: 36500
+                  LocalWeekSummaries:
+                    type: boolean
+                    description: Store weekly summaries. Off deletes them; pages work them out from days instead.
+                  LocalMonthSummaries:
+                    type: boolean
+                    description: Store monthly summaries. Off deletes them; pages work them out from days instead.
+                  LocalYearSummaries:
+                    type: boolean
+                    description: Store yearly summaries. Off deletes them; pages work them out from shorter summaries instead.
                   ToleranceSeconds:
                     type: integer
                     description: How far either side of the requested moment to look for a sample, in seconds. A scrape or feed interval longer than this returns nothing rather than a value from a different time.

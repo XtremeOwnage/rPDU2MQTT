@@ -4,22 +4,19 @@ using rPDU2MQTT.Core.History;
 
 namespace rPDU2MQTT.Integrations.Local;
 
-/// <summary>
-/// History the bridge keeps itself, in a directory of fixed-interval files (#502).
-///
-/// <para>
-/// The other backends are network services: a read is HTTP, authentication, and — on EmonCMS — a request
-/// per node, because it has no endpoint that takes a set. This one is a seek into a local file, so a window
-/// over every node costs what reading a few kilobytes costs, and it needs nothing installed beside the
-/// bridge. What it stores is written by <c>LocalHistoryWriterService</c> on the same sweep that already
-/// reads every node.
-/// </para>
-/// </summary>
+/// <summary>History the bridge keeps itself, in a directory of fixed-interval files (#502).</summary>
 public sealed class LocalFlowHistory(Config cfg, LocalSeriesStore store) : IMeasurementHistory
 {
     public string Id => "local";
 
     public LocalSeriesStore Store { get; } = store;
+
+    public IEnergySummaries? Summaries(string basis) => Store.Summaries.For(basis);
+
+    public bool HasStats(string metric) => ReadingStatsStore.Holds(metric);
+
+    public IReadOnlyList<ReadingStats?> Stats(string node, string metric, IReadOnlyList<(DateTime From, DateTime To)> ranges, bool p90)
+        => Store.Stats.Read(node, metric, ranges, p90, DateTime.UtcNow);
 
     public Task<IReadOnlyDictionary<string, double>> ValuesAtAsync(
         IReadOnlyCollection<string> nodeIds, string metric, DateTime atUtc, CancellationToken ct)
@@ -69,8 +66,6 @@ public sealed class LocalFlowHistory(Config cfg, LocalSeriesStore store) : IMeas
         try
         {
             Directory.CreateDirectory(root);
-            // Writable is the thing that actually fails in a container: a read-only mount looks fine until
-            // the first sweep, and then nothing is ever stored.
             var probe = Path.Combine(root, ".writable");
             File.WriteAllText(probe, "ok");
             File.Delete(probe);

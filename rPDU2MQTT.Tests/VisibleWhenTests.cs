@@ -72,10 +72,11 @@ public class VisibleWhenTests
 
         var history = ConfigSchema.Build().Single(n => n.Key == "History");
         Assert.Equal("Prometheus URL", history.Properties!.Single(p => p.Key == "PrometheusUrl").Label);
-        // The four retention settings are one group, named for what they are.
+        // The retention settings are one group, named for what they are.
         var retention = history.Properties!.Where(p => p.Group == "Retention").ToList();
-        Assert.Equal(4, retention.Count);
-        Assert.Equal(["Raw retention (days)", "Minutely retention (days)", "Hourly retention (days)", "Daily retention (days)"],
+        Assert.Equal(7, retention.Count);
+        Assert.Equal(["Raw retention (days)", "Minutely retention (days)", "Hourly retention (days)", "Daily retention (days)",
+                      "Weekly retention (days)", "Monthly retention (days)", "Yearly retention (days)"],
                      retention.Select(p => p.Label).ToArray());
     }
 

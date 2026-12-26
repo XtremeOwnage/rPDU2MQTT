@@ -350,7 +350,10 @@ public static class ServiceConfiguration
             rawKeepDays: cfg.History.LocalRawKeepDays,
             minuteKeepDays: cfg.History.LocalMinuteKeepDays,
             hourKeepDays: cfg.History.LocalHourKeepDays,
-            dayKeepDays: cfg.History.LocalDayKeepDays));
+            dayKeepDays: cfg.History.LocalDayKeepDays,
+            zone: Core.Flow.EnergyPeriod.Resolve(cfg.EnergyFlow.Aggregation.PeriodTimeZone),
+            dayStartHour: cfg.EnergyFlow.Aggregation.PeriodStartHour,
+            keep: Core.History.SummaryKeep.From(cfg.History)));
         // Short timeout so a dashboard read cannot hang on a slow backend.
         services.AddSingleton<Core.Flow.IMeasurementHistory>(sp =>
             new Services.FlowHistoryRouter(new HttpClient { Timeout = TimeSpan.FromSeconds(10) }, cfg,

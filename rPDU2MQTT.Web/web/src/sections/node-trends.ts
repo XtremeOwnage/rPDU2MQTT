@@ -3,7 +3,7 @@ import { btn, el, formatAmount } from '../helpers.js';
 import { kindMeta } from '../flow-vocabulary.js';
 import { barChart, rankChart, type Line } from '../charts.js';
 import { takeFocus } from '../state.js';
-import { trendsPage, signed, isReturn, type TrendsPage } from './trends-shared.js';
+import { trendsPage, PERIOD_WORD, signed, isReturn, type TrendsPage } from './trends-shared.js';
 import { sumKnown } from '../energy.js';
 
 /// Nodes drawn in their own colour
@@ -225,55 +225,66 @@ export function addNodeTrendsSection(nav: any, sections: any) {
   overlaySel.onchange = () => { overlayId = overlaySel.value; page.draw(); };
 
   const byNodeTitle = (p: TrendsPage) => p.perDay()
-    ? `${p.period() === 'week' ? 'Weekly' : 'Daily'} ${p.metricName()} by node`
+    ? `${PERIOD_WORD[p.period()]} ${p.metricName()} by node`
     : `${p.metricName().charAt(0).toUpperCase()}${p.metricName().slice(1)} by node`;
+
+  const moment = (iso: string) => new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
   const drawTable = (p: TrendsPage, series: any[], days: string[], units: string, partial: string | null) => {
     const step = Number(p.body().stepSeconds) || 0;
+    const inUnits = units ? ` (${units})` : '';
     const rows = series.map((s: any) => {
       const vals = s.values
         .map((v: any, d: number) => [v, days[d]] as [number | null, string])
         .filter(([v]: any) => v != null);
       const sum = vals.reduce((a: number, [v]: any) => a + v, 0);
       const best = vals.reduce((a: any, b: any) => (b[0] > (a?.[0] ?? -Infinity) ? b : a), null as any);
-      const kwh = p.rate() && units === 'W' && step > 0 ? (sum * step) / 3_600_000 : null;
+      const r = p.rate() ? s.range : null;
+      const kwh = units !== 'W' ? null : r ? (r.avg * r.coveredSeconds) / 3_600_000 : p.addsAsEnergy() ? (sum * step) / 3_600_000 : null;
       return {
         label: s.label || s.node,
-        headline: p.summable() ? sum : (best ? best[0] : null),
+        headline: p.summable() ? sum : r ? r.max : (best ? best[0] : null),
         kwh,
-        mean: vals.length ? sum / vals.length : null,
+        mean: r ? r.avg : vals.length ? sum / vals.length : null,
         covered: vals.length,
-        peakAt: best ? best[1] : '',
+        peakAt: r ? moment(r.maxAt) : best ? best[1] : '',
         peakValue: best ? best[0] : null,
+        low: r?.min ?? null, lowAt: r ? moment(r.minAt) : '', p90: r?.p90 ?? null, latest: r?.last ?? null,
       };
     });
 
     const perDay = p.perDay();
-    const cols: { head: string; num: boolean; text: (r: any) => string; sub?: (r: any) => string; sort: (r: any) => any; title?: string; cls?: string }[] = [
+    const whole = rows.some((r: any) => r.latest != null);
+    const figure = (head: string, of: (r: any) => number | null, sub?: (r: any) => string) => ({ head: `${head}${inUnits}`, num: true,
+      text: (r: any) => of(r) == null ? '—' : formatAmount(of(r)!), sub, sort: (r: any) => of(r) ?? -Infinity });
+    type Column = { head: string; num: boolean; text: (r: any) => string; sub?: (r: any) => string; sort: (r: any) => any; title?: string; cls?: string };
+    const cols: Column[] = [
       { head: 'Node', num: false, text: r => r.label, sort: r => r.label.toLowerCase() },
-      { head: p.summable() ? `Total (${units})` : `Peak (${units})`, num: true,
+      { head: p.summable() ? `Total${inUnits}` : `Peak${inUnits}`, num: true,
         text: r => r.headline == null ? '—' : formatAmount(r.headline),
         sort: r => r.headline ?? -Infinity,
+        sub: whole ? r => r.peakAt : undefined,
         title: !p.summable() ? 'The highest reading in the window. These are not added up: a sum of them would be a quantity of nothing.'
           : 'Summed over the days that reported' + (partial ? `, including ${partial} as far as it has got.` : '.') },
-      ...(p.rate() && units === 'W' ? [{ head: 'Energy (kWh, est.)', num: true,
+      ...(whole ? [figure('Low', r => r.low, r => r.lowAt), figure('Average', r => r.mean), figure('p90', r => r.p90), figure('Latest', r => r.latest)] : []),
+      ...(units === 'W' && rows.some((r: any) => r.kwh != null) ? [{ head: 'Energy (kWh, est.)', num: true,
         text: (r: any) => r.kwh == null ? '—' : formatAmount(r.kwh, 3),
         sort: (r: any) => r.kwh ?? -Infinity,
-        title: `Each sample held for its ${step}s step and added up. An estimate covering only the samples that exist.` }] : []),
-      { head: `Mean per ${perDay ? p.period() : 'sample'} (${units})`, num: true,
-        text: r => r.mean == null ? '—' : formatAmount(r.mean), sort: r => r.mean ?? -Infinity,
+        title: whole ? 'The average over the time that has readings.' : `Each sample held for its ${step}s step and added up. An estimate covering only the samples that exist.` }] : []),
+      ...(whole ? [] : [{ head: `Mean per ${perDay ? p.period() : 'sample'}${inUnits}`, num: true,
+        text: (r: any) => r.mean == null ? '—' : formatAmount(r.mean), sort: (r: any) => r.mean ?? -Infinity,
         title: !perDay || !partial ? undefined
-          : `Over the days that reported. ${partial} is one of them and is only part-way through, so the mean reads low until it ends.` },
-      { head: `${!perDay ? 'Samples' : p.period() === 'week' ? 'Weeks' : 'Days'} with data`, num: true,
+          : `Over the days that reported. ${partial} is one of them and is only part-way through, so the mean reads low until it ends.` }]),
+      { head: `${!perDay ? 'Samples' : { day: 'Days', week: 'Weeks', month: 'Months', year: 'Years' }[p.period()]} with data`, num: true,
         text: r => `${r.covered} of ${days.length}`, sort: r => r.covered,
         cls: rows.every((r: any) => r.covered === days.length) ? 'col-full' : '' },
-      p.summable() ? { head: `Peak (${units})`, num: true,
+      p.summable() ? { head: `Peak${inUnits}`, num: true,
         text: r => r.peakValue == null ? '—' : formatAmount(r.peakValue),
         sub: r => r.peakAt ? r.peakAt + (r.peakAt === partial ? ' · so far' : '') : '',
         sort: r => r.peakValue ?? -Infinity,
         title: perDay ? `The highest ${p.period()} in the window, and which it was.` : 'The highest reading in the window, and when it was.' }
         : { head: 'Peak at', num: false, text: r => r.peakAt || '—', sort: r => r.peakAt },
-    ];
+    ].filter(c => !whole || c.head !== 'Peak at') as Column[];
 
     if (sort.col >= cols.length) sort.col = 0;
     const key = cols[sort.col].sort;
@@ -315,7 +326,7 @@ export function addNodeTrendsSection(nav: any, sections: any) {
     const readings = (s: any) => (s.values as (number | null)[])
       .map((v, d) => [v, d] as [number | null, number]).filter(([v]) => v != null) as [number, number][];
     const own = topTier(series).filter((s: any) => !isReturn(s));
-    const estimated = !p.summable() && p.rate() && units === 'W' && step > 0;
+    const estimated = p.addsAsEnergy();
     const amount = (s: any) => {
       const sum = readings(s).reduce((a, [v]) => a + v, 0);
       return p.summable() ? sum : estimated ? (sum * step) / 3_600_000 : null;
@@ -331,7 +342,7 @@ export function addNodeTrendsSection(nav: any, sections: any) {
     }
 
     const at: string[] = body.at || [];
-    if (!p.perDay() && at.length && new Set(at.map(iso => new Date(iso).getHours())).size >= 2) {
+    if (!p.perDay() && !p.extreme() && at.length && new Set(at.map(iso => new Date(iso).getHours())).size >= 2) {
       const hourOf = at.map(iso => new Date(iso).getHours());
       const perHour = body.deltas && step > 0 ? 3600 / step : 1;
       const lines: Line[] = (ranked.length ? ranked.map(x => x.s) : own).slice(0, 5).map((s: any) => ({
@@ -350,7 +361,7 @@ export function addNodeTrendsSection(nav: any, sections: any) {
       }
     }
 
-    if (p.rate() && units === 'W') {
+    if (p.addsAsEnergy()) {
       const floor = series.filter((s: any) => !isReturn(s)).map((s: any) => {
         const v = readings(s).map(([x]) => x).sort((a, b) => a - b);
         if (v.length < 12) return null;
@@ -369,13 +380,14 @@ export function addNodeTrendsSection(nav: any, sections: any) {
     label: 'Node Trends',
     icon: '▥',
     stackable: true,
+    range: true,
     controls: () => [el('label', { class: 'ld-inst' }, 'overlay ', overlaySel)],
-    timeline: (_p, whole) => {
+    timeline: (p, whole) => {
       const selected = topTier((whole?.series || []).filter((s: any) => !off.has(s.node)));
       const lines: Line[] = selected.filter((s: any) => colours.has(s.node))
         .map((s: any) => ({ label: s.label || s.node, color: colours.get(s.node)!, values: signed(s) }));
       const rest = selected.filter((s: any) => !colours.has(s.node));
-      if (rest.length) {
+      if (rest.length && p.adds()) {
         const n = rest[0].values.length;
         lines.push({ label: 'Other', color: OTHER_COLOUR, values: Array.from({ length: n }, (_, d) => sumKnown(rest.map((s: any) => signed(s)[d]))) });
       }
@@ -409,7 +421,7 @@ export function addNodeTrendsSection(nav: any, sections: any) {
 
       const days = p.days();
       const series = shown();
-      const units = body.units || 'kWh';
+      const units = body.units ?? 'kWh';
       const partial: string | null = body.partial || null;
       const over = overlayId ? all().find((s: any) => s.node === overlayId) : null;
       const overlay: Line | undefined = over
@@ -425,12 +437,12 @@ export function addNodeTrendsSection(nav: any, sections: any) {
       }
 
       const lines: Line[] = fold.own.map((s: any) => ({ label: s.label || s.node, color: colours.get(s.node)!, values: signed(s) }));
-      if (fold.rest.length)
+      if (fold.rest.length && p.adds())
         lines.push({ label: `Other (${fold.rest.length} nodes)`, color: OTHER_COLOUR,
           values: days.map((_, d) => sumKnown(fold.rest.map((s: any) => signed(s)[d]))) });
       const legend = overlay ? [...lines, { ...overlay, label: `${overlay.label} (overlay)` }] : lines;
       const gaps = p.section(byNodeTitle(p),
-        'The nodes selected above.' + (!partial ? ''
+        (fold.rest.length && !p.adds() ? `The ${fold.own.length} largest of the nodes selected above.` : 'The nodes selected above.') + (!partial ? ''
           : p.kind() === 'bar' ? ' The faded bar is today, still in progress — it counts in the totals below, so far.'
           : ' The last day is today, still in progress — it counts in the totals below, so far.'),
         barChart({ days, lines, units, stacked: p.stacked(), kind: p.kind(), log: p.log(), partial, fitTo: p.fitTo(), height: p.leadHeight(), overlay }), legend);

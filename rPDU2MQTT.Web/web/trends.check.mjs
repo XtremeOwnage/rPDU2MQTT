@@ -35,11 +35,26 @@ const power = {
   ],
 };
 
+// Totals the server added up: two periods, the second still in progress.
+const added = (per) => ({
+  ok: true, metric: 'energy_d', units: 'kWh', source: 'local', per,
+  days: { week: ['2026-07-26', '2026-08-02'], month: ['2026-07', '2026-08'], year: ['2025', '2026'] }[per],
+  from: ['2026-07-26T05:00:00Z', '2026-08-02T05:00:00Z'], at: ['2026-08-02T04:59:59Z', '2026-08-08T18:00:00Z'],
+  partial: { week: '2026-08-02', month: '2026-08', year: '2026' }[per],
+  series: [
+    { node: 'solar', label: 'Solar', kind: 'solar', balance: 'solar', values: [30, 129] },
+    { node: 'grid', label: 'Grid', kind: 'grid', balance: 'grid', values: [5, 22] },
+    { node: 'grid#in', label: 'Grid (export)', kind: 'grid', balance: 'grid', values: [1, 6] },
+  ],
+});
+
 const asked = [];
 const { sandbox, getEl } = makeDom({
   bodies: (url) => {
     if (url.includes('/api/flow/series')) {
       asked.push(url);
+      const per = /[?&]per=(\w+)/.exec(url)?.[1];
+      if (per) return structuredClone(added(per));
       return (url.includes('minutes=') || url.includes('today=1') || url.includes('step=')) ? structuredClone(power) : structuredClone(series);
     }
     if (url.includes('/api/flow/metrics'))
@@ -176,11 +191,29 @@ await new Promise(r => setTimeout(r, 300));
 intervalSel.value = 'week';
 intervalSel.onchange({});
 await new Promise(r => setTimeout(r, 300));
-if (/step=/.test(asked.at(-1))) fail(`weeks were not read from daily totals: ${asked.at(-1)}`);
+if (/step=/.test(asked.at(-1)) || !/per=week/.test(asked.at(-1))) fail(`weeks were not read from daily totals: ${asked.at(-1)}`);
 const weekRows = query(query(sec, '.trend-table'), 'tr', true).filter(r => r.dataset.day);
 if (weekRows.map(r => r.dataset.day).join() !== '2026-08-02,2026-07-26') fail(`the weeks are wrong: ${weekRows.map(r => r.dataset.day).join()}`);
 if (query(weekRows[0], 'td', true)[1].textContent !== '129') fail(`the week's solar is wrong: ${weekRows[0].textContent}`);
 if (!query(sec, 'h3', true).some(h => h.textContent === 'Grid per week')) fail('the grid is not charted per week');
+for (const [per, title] of [['month', 'Month by month'], ['year', 'Year by year']]) {
+  intervalSel.value = per;
+  intervalSel.onchange({});
+  await new Promise(r => setTimeout(r, 300));
+  if (!asked.at(-1).includes(`per=${per}`)) fail(`${per}s were not asked for: ${asked.at(-1)}`);
+  if (!query(sec, 'h3', true).some(h => h.textContent === title)) fail(`the table is not per ${per}`);
+}
+// A longer window is added up without being asked.
+for (const [range, per] of [['days=90', ''], ['days=365', 'week'], ['days=1826', 'month']]) {
+  rangeSel.value = range;
+  intervalSel.value = 'auto';
+  rangeSel.onchange({});
+  await new Promise(r => setTimeout(r, 300));
+  if ((/per=(\w+)/.exec(asked.at(-1))?.[1] || '') !== per) fail(`${range} is added up by the wrong period: ${asked.at(-1)}`);
+}
+rangeSel.value = 'days=7';
+rangeSel.onchange({});
+await new Promise(r => setTimeout(r, 300));
 intervalSel.value = '3600';
 intervalSel.onchange({});
 await new Promise(r => setTimeout(r, 300));

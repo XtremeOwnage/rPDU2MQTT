@@ -1,7 +1,25 @@
 import { el, formatMeasure } from '../helpers.js';
 import { homeEnergy, selfSufficiencyPct, netSelfProducedPct, sumKnown } from '../energy.js';
 import { barChart, pieChart, KIND_COLOR, type Line } from '../charts.js';
-import { trendsPage, isReturn, signed } from './trends-shared.js';
+import { trendsPage, isReturn, signed, type TrendsPage } from './trends-shared.js';
+
+/// Amps at different voltages do not add up either.
+const apart = (p: TrendsPage) => !p.adds() || p.body()?.units === 'A';
+const ROLE_COLOR: Record<string, string> = { grid: KIND_COLOR.grid, solar: KIND_COLOR.solar, battery: KIND_COLOR.battery, home: KIND_COLOR.load };
+
+const SPARE = ['var(--series-1)', 'var(--series-3)', 'var(--series-5)', 'var(--series-6)', 'var(--series-7)', 'var(--series-2)'];
+
+/// A line per grid, solar, battery and home node.
+function byNode(all: any[]): Line[] {
+  const used = new Set<string>();
+  let spare = 0;
+  return all.filter((s: any) => ROLE_COLOR[s.balance]).map((s: any) => {
+    let color = ROLE_COLOR[s.balance];
+    if (used.has(color)) color = SPARE[spare++ % SPARE.length];
+    used.add(color);
+    return { label: s.label || s.node, color, values: signed(s) };
+  });
+}
 
 export function addTrendsSection(nav: any, sections: any) {
   const tableBox = el('div', { class: 'trend-table-wrap' });
@@ -12,7 +30,8 @@ export function addTrendsSection(nav: any, sections: any) {
     stackable: false,
     above: () => [summaryBox],
     below: () => [tableBox],
-    timeline: (_p, whole) => {
+    timeline: (p, whole) => {
+      if (apart(p)) return byNode(whole?.series || []);
       const all: any[] = whole?.series || [];
       const n = all[0]?.values?.length || 0;
       const lines: Line[] = [];
@@ -28,7 +47,7 @@ export function addTrendsSection(nav: any, sections: any) {
       if (!body?.ok) return;
 
       const days = p.days();
-      const units = body.units || 'kWh';
+      const units = body.units ?? 'kWh';
       const partial: string | null = body.partial || null;
       const all: any[] = body.series || [];
       const sumOf = (list: any[]) => days.map((_, d) => sumKnown(list.map((s: any) => signed(s)[d])));
@@ -40,10 +59,21 @@ export function addTrendsSection(nav: any, sections: any) {
       };
       let drawn = 0;
 
+      // What cannot be added up is drawn node by node.
+      if (apart(p)) {
+        tableBox.innerHTML = '';
+        const lines = byNode(all);
+        if (lines.length) p.section(`${p.metricName().charAt(0).toUpperCase()}${p.metricName().slice(1)} by source`, '',
+          barChart({ days, lines, units, stacked: false, kind: p.kind(), log: p.log(), partial, fitTo: p.fitTo(), height: p.leadHeight() }), lines);
+        else p.charts.appendChild(el('div', { class: 'desc', text: 'No grid, solar, battery or home data in this window.' }));
+        p.status.textContent = p.statusLine(days.filter((_, d) => !lines.some(l => l.values[d] != null)).length);
+        return;
+      }
+
       // --- Shares of the window ----------------------------------------------------------------------
       // Power samples are added up as energy.
       const step = Number(body.stepSeconds) || 0;
-      const each = p.summable() ? 1 : units === 'W' && step > 0 ? step / 3_600_000 : 0;
+      const each = p.summable() ? 1 : p.addsAsEnergy() ? step / 3_600_000 : 0;
       if (each) {
         const total = (role: string, back: boolean) => each * Math.abs(sumKnown(sumOf(ofKind(role, (s: any) => isReturn(s) === back))) || 0);
         const pies = ([
@@ -187,7 +217,7 @@ export function addTrendsSection(nav: any, sections: any) {
           Load: 'Measured load, else the balance of the measured sources.',
           'Net grid': 'Grid used − grid exported.',
         };
-        table.appendChild(el('thead', {}, el('tr', {}, el('th', { text: !p.perDay() ? 'At' : p.period() === 'week' ? 'Week of' : 'Day' }),
+        table.appendChild(el('thead', {}, el('tr', {}, el('th', { text: !p.perDay() ? 'At' : { day: 'Day', week: 'Week of', month: 'Month', year: 'Year' }[p.period()] }),
           ...shown.map(([label]) => el('th', { text: `${label} (${units})`, title: why[label] || '' })))));
         const rows = el('tbody');
         days.map((day, d) => ({ day, d })).reverse().forEach(({ day, d }) => {
@@ -214,7 +244,7 @@ export function addTrendsSection(nav: any, sections: any) {
           }));
         });
         table.appendChild(el('tfoot', {}, foot));
-        tableBox.appendChild(el('h3', { text: !p.perDay() ? 'Reading by reading' : p.period() === 'week' ? 'Week by week' : 'Day by day' }));
+        tableBox.appendChild(el('h3', { text: !p.perDay() ? 'Reading by reading' : { day: 'Day by day', week: 'Week by week', month: 'Month by month', year: 'Year by year' }[p.period()] }));
         tableBox.appendChild(table);
       }
 

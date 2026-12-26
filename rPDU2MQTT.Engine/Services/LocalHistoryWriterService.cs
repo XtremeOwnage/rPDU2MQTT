@@ -18,6 +18,11 @@ public sealed class LocalHistoryWriterService(Config cfg, IFlowValueSource live,
     /// <summary>How often the coarser tiers are filled and old chunks dropped.</summary>
     private static readonly TimeSpan Housekeeping = TimeSpan.FromMinutes(5);
 
+    /// <summary>The least time between two tries at the week, month and year totals.</summary>
+    private static readonly TimeSpan SummariesEvery = TimeSpan.FromHours(1);
+
+    private readonly EnergySummaryBuilder summaries = new(store, Totals(cfg, store));
+    private DateTime summarisedAt = DateTime.MinValue;
     private DateTime keptUpTo = DateTime.MinValue;
     private Task housekeeping = Task.CompletedTask;
     internal Func<System.Action, Task> RunHousekeeping { get; set; } = Task.Run;
@@ -85,7 +90,7 @@ public sealed class LocalHistoryWriterService(Config cfg, IFlowValueSource live,
         if (readings.Count > 0) store.WriteSweep(now, readings);
 
         // Rolling up and trimming are the same sweep's work, done rarely: both are idempotent.
-        if (now - keptUpTo >= Housekeeping && housekeeping.IsCompleted)
+        if ((now - keptUpTo >= Housekeeping || store.RebuildAsked) && housekeeping.IsCompleted)
         {
             keptUpTo = now;
             var series = readings.Select(r => (r.Node, r.Metric)).Distinct().ToList();
@@ -96,6 +101,13 @@ public sealed class LocalHistoryWriterService(Config cfg, IFlowValueSource live,
                     foreach (var (node, metric) in series)
                         store.Rollup(node, metric, now);
                     store.Trim(now);
+                    if (store.StartRebuild(now))
+                    {
+                        summarisedAt = DateTime.MinValue;
+                        Log.Information("Local history: rebuilding the summaries.");
+                    }
+                    Summarise(data, now);
+                    FillStats(series, now);
                 }
                 catch (Exception ex) { Log.Warning($"Local history: housekeeping failed ({ex.Message})."); }
             }
@@ -103,5 +115,37 @@ public sealed class LocalHistoryWriterService(Config cfg, IFlowValueSource live,
             else Keep();
         }
         return readings.Count;
+    }
+
+    private static EnergyTotals Totals(Config cfg, LocalSeriesStore store)
+    {
+        var history = new Integrations.Local.LocalFlowHistory(cfg, store);
+        return new(history, new DailyEnergy(history));
+    }
+
+    /// <summary>The longest one pass spends on min, max and average; a backfill carries on in the next.</summary>
+    private static readonly TimeSpan StatsBudget = TimeSpan.FromMinutes(1);
+
+    private void FillStats(IReadOnlyList<(string Node, string Metric)> series, DateTime now)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        foreach (var (node, metric) in series)
+        {
+            if (clock.Elapsed > StatsBudget) return;
+            store.Stats.Fill(node, metric, now);
+        }
+    }
+
+    private void Summarise(PduData data, DateTime now)
+    {
+        if (now - summarisedAt < SummariesEvery) return;
+        var graph = FlowGraphBuilder.Build(data, cfg.EnergyFlow, EnergyPeriod.Metric, live);
+        var shape = new EnergyShape(graph, cfg.EnergyFlow);
+        var nodes = EnergySummaryBuilder.Nodes(graph, cfg.EnergyFlow);
+        if (!summaries.Due(shape, nodes, now)) return;
+        summarisedAt = now;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        if (summaries.BuildAsync(shape, nodes, now, CancellationToken.None).GetAwaiter().GetResult())
+            Log.Information($"Local history: week, month and year energy totals worked out for {nodes.Count} nodes in {clock.Elapsed.TotalSeconds:0.0}s.");
     }
 }
