@@ -10,12 +10,12 @@ public sealed class KasaSettings
     [Description("Read TP-Link Kasa plugs and power strips.")]
     public bool Enabled { get; set; }
 
-    [Description("The plugs and strips to read.")]
+    [Description("One entry per plug or strip.")]
     public List<KasaDevice> Devices { get; set; } = [];
 
     [DefaultValue(10)]
     [Range(2, 3600)]
-    [Description("Seconds between polls.")]
+    [Description("Seconds between readings of each device. Lower follows changes sooner, with more traffic to the plugs.")]
     public int PollIntervalSeconds { get; set; } = 10;
 
     [Browsable(false)]
@@ -26,38 +26,38 @@ public sealed class KasaSettings
 
     [DefaultValue(5)]
     [Range(1, 60)]
-    [Description("Seconds to wait for a device to answer.")]
+    [Description("Seconds before an unanswered request counts as failed. Raise it for plugs on weak Wi-Fi.")]
     public int TimeoutSeconds { get; set; } = 5;
 }
 
 public sealed class KasaDevice
 {
-    [Description("Stable id for this device, e.g. 'rack-strip'.")]
+    [Description("A short id, such as 'rack-strip', used to name its outlets. Blank makes one from the address, so set it if the address can change. Changing it later makes the outlets new devices.")]
     public string Id { get; set; } = "";
 
     [DefaultValue(true)]
-    [Description("Read this device.")]
+    [Description("Turn off to stop reading this device and keep its settings.")]
     public bool Enabled { get; set; } = true;
 
-    [Description("IP address or host name.")]
+    [Description("IP address or host name. Reserve the address in your router so it does not change.")]
     public string Host { get; set; } = "";
 
     [DefaultValue("Auto")]
     [Required]
     [AllowedValues("Auto", "Legacy", "Klap")]
-    [Description("Auto: legacy port 9999, then KLAP on port 80. KLAP needs the TP-Link account on newer firmware.")]
+    [Description("Auto tries the older protocol (port 9999), then KLAP (port 80). Pick one to skip the other. KLAP is on newer firmware and usually needs your TP-Link account.")]
     public string Protocol { get; set; } = "Auto";
 
     [VisibleWhen(nameof(Protocol), "Auto", "Klap")]
-    [Description("TP-Link account email, for KLAP.")]
+    [Description("The email of the TP-Link account the device is registered to. Only KLAP uses it.")]
     public string? Username { get; set; }
 
     [VisibleWhen(nameof(Protocol), "Auto", "Klap")]
-    [Description("TP-Link account password, for KLAP.")]
+    [Description("That account's password. Only KLAP uses it.")]
     public string? Password { get; set; }
 
     [DefaultValue(false)]
-    [Description("Allow switching outlets on and off. Off is monitor only.")]
+    [Description("Lets this app and Home Assistant switch the outlets. Off only reads them.")]
     public bool ActionsEnabled { get; set; }
 
     [Browsable(false)]
