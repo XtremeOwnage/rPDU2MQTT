@@ -118,7 +118,7 @@ async function applyTopicHint(src: any, topic: string, fieldIn: any, rerender: (
 /// The topic browser
 function openTopicPicker(current: string, onPick: (topic: string) => void) {
   const { body, close } = overlay('Browse broker topics');
-  body.appendChild(el('div', { class: 'desc', text: 'Live topics seen on the broker while this window is open. Nothing is indexed in the background — the subscription starts when you browse and stops when you stop.' }));
+  body.appendChild(el('div', { class: 'desc', text: 'Topics received since you opened this window.' }));
 
   // Which broker filter to subscribe to.
   const filterBar = el('div', { class: 'ld-toolbar' });
@@ -190,7 +190,7 @@ function emonCmsFeeds(force = false): Promise<any[]> {
 /// Pick a feed off the server rather than typing a name from another browser tab.
 function openEmonCmsPicker(current: string, onPick: (feed: any) => void) {
   const { body, close } = overlay('Browse EmonCMS feeds');
-  body.appendChild(el('div', { class: 'desc', text: 'Feeds on the EmonCMS server this bridge is configured for, with their latest value. Picking one stores its name — or its id, when the name is not unique.' }));
+  body.appendChild(el('div', { class: 'desc', text: 'Feeds on your EmonCMS server, with their latest value.' }));
 
   const bar = el('div', { class: 'ld-toolbar' });
   const search = el('input', { type: 'search', value: current || '', placeholder: 'filter by name or tag…', style: { width: '320px' } }) as HTMLInputElement;
@@ -294,7 +294,7 @@ function openModbusExplorer(src: any, onPick: () => void) {
     return;
   }
 
-  body.appendChild(el('div', { class: 'desc', text: 'One read per click — a gateway usually accepts a single client, and the worker is already polling it. Each register is decoded every way that makes sense; click the value that matches what the device should be reporting.' }));
+  body.appendChild(el('div', { class: 'desc', text: 'Reads once per click. Click the value that matches what the device shows.' }));
 
   const bar = el('div', { class: 'ld-toolbar' });
   const startIn = el('input', { type: 'number', value: src.Register ?? 0, title: 'First register', style: { width: '90px' } }) as HTMLInputElement;
@@ -787,7 +787,7 @@ export function renderNodeEditor(node: any, links: any[], cand: Map<string, any>
     };
     const hasModbus = liveCells.some(lc => (lc.src.Type || 'mqtt') === 'modbus');
     const refreshBtn = btn(hasModbus ? 'Test device read' : 'Refresh values', 'small');
-    if (hasModbus) refreshBtn.title = 'Open a one-off connection to the device to test these bindings. The worker polls it anyway — avoid hammering a gateway that allows only one client.';
+    if (hasModbus) refreshBtn.title = 'Connect to the device now and test these bindings. Some gateways allow one client at a time, so this can interrupt normal polling.';
     refreshBtn.onclick = () => refresh(true);
     liveSlot.append(liveStatus, refreshBtn);
     refresh(false);

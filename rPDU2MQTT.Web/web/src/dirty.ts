@@ -2,9 +2,11 @@
 
 import { state } from './state.js';
 import { exportData } from './overrides.js';
+import { rangeErrors, type RangeError } from './ranges.js';
 
 let dirtyBaseline: any = {};
 let dirtyChanges: any[] = [];
+let outOfRange: RangeError[] = [];
 const dirtyWatchers = new Set<(changes: any[]) => void>();
 // path.join('.') -> the .field element, so an edited setting can be marked where it lives.
 const dirtyFields = new Map<string, any>();
@@ -42,6 +44,12 @@ export function registerField(path: string[], fieldEl: any, secret?: boolean) {
 export function clearFieldRegistry() { dirtyFields.clear(); dirtySecrets.clear(); }
 
 export function changes() { return dirtyChanges; }
+export const invalidSettings = () => outOfRange;
+/// "Yearly retention (days): must be at least 731", with how many more there are.
+export function invalidText() {
+  const [first, ...more] = outOfRange;
+  return first ? `${first.label}: ${first.message.toLowerCase()}${more.length ? ` (and ${more.length} more)` : ''}` : '';
+}
 export function isDirty() { return dirtyChanges.length > 0; }
 
 export function onDirty(fn: (changes: any[]) => void) {
@@ -52,16 +60,36 @@ export function onDirty(fn: (changes: any[]) => void) {
 
 // Recompute the diff and tell everyone. Called after any edit, and after load/save/discard.
 export function refreshDirty() {
-  dirtyChanges = diffConfig(dirtyBaseline, exportData());
+  const now = exportData();
+  dirtyChanges = diffConfig(dirtyBaseline, now);
+  outOfRange = rangeErrors(state.schema, now);
+  const wrong = new Map(outOfRange.map(e => [pathKey(e.path), e.message]));
 
   const changed = new Set(dirtyChanges.map(c => pathKey(c.path)));
   dirtyFields.forEach((fieldEl, key) => {
     // A container's field is marked when anything under it changed, so a nested edit isn't invisible.
     const hit = changed.has(key) || [...changed].some(c => c.startsWith(key + '.'));
     if (fieldEl.classList) fieldEl.classList[hit ? 'add' : 'remove']('dirty');
+    markInvalid(fieldEl, wrong.get(key) || '');
   });
 
   dirtyWatchers.forEach(fn => { try { fn(dirtyChanges); } catch { /* one bad watcher must not block the rest */ } });
+}
+
+// The message under a field that is out of range.
+function markInvalid(fieldEl: any, message: string) {
+  let note = fieldEl.rangeNote;
+  if (!note && !message) return;
+  if (!note) {
+    note = fieldEl.rangeNote = document.createElement('div');
+    note.className = 'field-error';
+    note.setAttribute('role', 'alert');
+    fieldEl.appendChild(note);
+  }
+  note.textContent = message;
+  note.hidden = !message;
+  fieldEl.classList[message ? 'add' : 'remove']('invalid');
+  fieldEl.querySelector('input')?.setAttribute('aria-invalid', String(!!message));
 }
 
 // Throw the edits away and go back to the last saved document. The caller rebuilds the form from it.

@@ -16,6 +16,7 @@ const MODULES = [
   'temp-units.ts',
   'theme.ts',
   'realtime.ts',
+  'ranges.ts',
   'dirty.ts',
   'tags.ts',
   'template-field.ts',

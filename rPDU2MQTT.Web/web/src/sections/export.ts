@@ -42,7 +42,7 @@ function buildImport() {
   wrap.appendChild(el('h3', { text: 'Import', style: { margin: '4px 0', fontSize: '15px' } }));
   wrap.appendChild(el('div', {
     class: 'desc',
-    text: 'Paste a config.yaml or an RpduConfig manifest — a whole one, or just the sections you want. Nothing is saved: the result is loaded into the form for you to review, and you press Save as usual.',
+    text: 'Paste a config.yaml or an RpduConfig manifest, whole or in part. It loads into the form for you to review and save.',
   }));
 
   const bar = el('div', { class: 'sec-actions' });
@@ -64,7 +64,7 @@ function buildImport() {
   const describe = () => {
     note.textContent = mode.value === 'replace'
       ? 'Replace: any section the paste doesn’t mention goes back to its default — including PDUs, overrides and nodes you have here but not there.'
-      : 'Merge: only the keys present in the paste are applied; everything else keeps its current value. A list (nodes, links, labels) is applied whole rather than half-merged.';
+      : 'Merge: only settings in the paste change. Lists (nodes, links, labels) are replaced whole.';
   };
   mode.onchange = describe;
   describe();

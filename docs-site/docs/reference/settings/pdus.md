@@ -6,16 +6,16 @@ title: Pdus
 
 Generated from `rPDU2MQTT --emit-schema`. Keys are case-insensitive. `[]` marks a list item and `<name>` a map key of your choosing. A blank default means none is declared.
 
-PDU instances to bridge, keyed by instance name.
+The PDUs to read, each under a name you choose.
 
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
-| `Pdus` | map |  | PDU instances to bridge, keyed by instance name. |
+| `Pdus` | map |  | The PDUs to read, each under a name you choose. |
 | `Pdus.<name>.Connection` | object |  | Connection details for PDU |
 | `Pdus.<name>.Connection.Host` | string |  | Hostname or IP to connect to. |
 | `Pdus.<name>.Connection.Port` | int |  | The port to connect to. Range 0–65535. |
-| `Pdus.<name>.Connection.Timeout` | int |  | Default connection timeout. Range 1–3600. |
-| `Pdus.<name>.Connection.Scheme` | one of `http`, `https` |  | Connection scheme used |
+| `Pdus.<name>.Connection.Timeout` | int |  | Seconds to wait for a connection. Range 1–3600. |
+| `Pdus.<name>.Connection.Scheme` | one of `http`, `https` |  | http or https. |
 | `Pdus.<name>.Connection.ValidateCertificate` | bool | `true` | Enables certificate validation |
 | `Pdus.<name>.Credentials` | object |  | PDU login used for write actions (outlet control). Can also be supplied via RPDU2MQTT_PDU_USERNAME / RPDU2MQTT_PDU_PASSWORD. |
 | `Pdus.<name>.Credentials.Username` | string |  | Username to log in as |

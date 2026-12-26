@@ -10,13 +10,13 @@ namespace rPDU2MQTT.Models.Config;
 [YamlSerializable]
 public class MQTTConfig
 {
-    [YamlMember(Alias = "Credentials", DefaultValuesHandling = DefaultValuesHandling.OmitNull, Description = "Optional credentials to connect to MQTT")]
+    [YamlMember(Alias = "Credentials", DefaultValuesHandling = DefaultValuesHandling.OmitNull, Description = "Leave blank if the broker allows anonymous access.")]
     public Schemas.Credentials? Credentials { get; set; } = null;
 
     /// <summary>
     /// Gets or sets the client-id for connecting to the MQTT broker.
     /// </summary>
-    [Display(Description = "The client-id used when connecting to MQTT.")]
+    [Display(Description = "Name this bridge connects to the broker with. Two clients with the same ID disconnect each other.")]
     public string ClientID { get; set; } = "rpdu2mqtt";
 
     /// <summary>
@@ -29,7 +29,7 @@ public class MQTTConfig
     public List<MqttImportProfile> ImportProfiles { get; set; } = new();
 
     [Required(ErrorMessage = "ParentTopic is required.")]
-    [Display(Description = "The parent topic for MQTT messages.")]
+    [Display(Description = "First part of the topics readings are published to.")]
     [DefaultValue("rPDU2MQTT")]
     public string ParentTopic { get; set; } = "rPDU2MQTT";
 
@@ -57,7 +57,7 @@ public class MQTTConfig
     /// </summary>
     [DefaultValue(15)]
     [Range(1, 600, ErrorMessage = "PublishTimeoutSeconds must be between 1 and 600.")]
-    [Description("Seconds to wait for the broker to acknowledge a publish before abandoning it and failing the pass loudly. Stops one unacknowledged message from silently wedging publishing altogether.")]
+    [Description("Seconds to wait for the broker to confirm a message. After that the publish fails with an error in the log.")]
     public int PublishTimeoutSeconds { get; set; } = 15;
 
     [Range(1, int.MaxValue, ErrorMessage = "KeepAlive must be greater than 0.")]
@@ -79,7 +79,7 @@ public class MQTTConfig
     /// </summary>
     [DefaultValue(MessageTimestampMode.None)]
     [YamlMember(Alias = "MessageTimestamp", DefaultValuesHandling = DefaultValuesHandling.OmitNull)]
-    [Display(Name = "Message Timestamp", Description = "Carry the time a measurement was read. 'None' (default) publishes exactly as before. 'UserProperty' adds an MQTT v5 'timestamp' property and leaves the payload alone — verify it against your broker first, since a broker or client that mishandles user properties on PUBLISH can drop the connection. 'Payload' publishes {\"value\": …, \"timestamp\": …} instead of a bare value (Home Assistant discovery adapts automatically).")]
+    [Display(Name = "Message Timestamp", Description = "Send the time each reading was taken. None sends the value only. UserProperty adds an MQTT v5 'timestamp' property; some brokers and clients disconnect when they see one, so test it first. Payload sends {\"value\": …, \"timestamp\": …} instead of the bare value; Home Assistant discovery is adjusted to match.")]
     [AllowedValues("None", "UserProperty", "Payload")]
     public MessageTimestampMode MessageTimestamp { get; set; } = MessageTimestampMode.None;
 }

@@ -96,15 +96,15 @@ public class BreakerConfig : IExtensible
     [Description("The label on the wire leaving this breaker, for example 'W11'. What the wire carries is mapped separately.")]
     public string Wire { get; set; } = "";
 
-    [Description("What this breaker feeds, in the words the directory uses. For example 'Lights, Garage, Kitchen'.")]
+    [Description("What this breaker feeds, e.g. 'Lights, Garage, Kitchen'.")]
     public string Description { get; set; } = "";
 
     /// <summary>The conductor size of the wire leaving this breaker, as it is written on the cable.</summary>
-    [Description("The wire's gauge, as written on the cable — for example '12 AWG THWN' or '6 AWG'. Free text: the rating that matters is the breaker's, and the gauge is what says whether the wire can carry it.")]
+    [Description("Wire size as printed on the cable, e.g. '12 AWG THWN'. For your records only.")]
     public string Gauge { get; set; } = "";
 
     [AllowedValues("copper", "aluminium")]
-    [Description("What the wire is made of. Aluminium carries less for the same gauge, so a run sized in copper is not the same run in aluminium.")]
+    [Description("Copper or aluminium. Aluminium carries less current at the same size.")]
     public string Conductor { get; set; } = "";
 
     /// <summary>Legacy; migrated by LegacyLocations.</summary>
@@ -122,7 +122,7 @@ public class BreakerConfig : IExtensible
     /// <summary>Identified, not yet identified, or an empty slot. New breakers start unknown: a blank row claims nothing.</summary>
     [AllowedValues(BreakerState.Identified, BreakerState.Unknown, BreakerState.Unused)]
     [DefaultValue(BreakerState.Unknown)]
-    [Description("Whether this breaker is identified, not yet identified (the '????' rows of a paper directory), or an unused slot. A new breaker starts unknown, so a blank row claims nothing.")]
+    [Description("Whether you know what this breaker feeds, do not know yet, or the slot is unused.")]
     public string State { get; set; } = BreakerState.Unknown;
 
     [ExtensionPoint(EntityKind.Breaker)]

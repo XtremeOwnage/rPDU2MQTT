@@ -24,8 +24,8 @@ public class Connection
     [YamlMember(Alias = "Timeout", DefaultValuesHandling = DefaultValuesHandling.OmitNull)]
     [JsonPropertyName("Timeout")]
     [Range(1, 3600, ErrorMessage = "Timeout must be between 0 and 3600.")]
-    [Display(Name = "Connection Timeout", Description = "Default connection timeout.")]
-    [Description("Default connection timeout.")]
+    [Display(Name = "Connection Timeout", Description = "Seconds to wait for a connection.")]
+    [Description("Seconds to wait for a connection.")]
     public int? TimeoutSecs { get; set; } = 15;
 
     /// <summary>
@@ -33,7 +33,7 @@ public class Connection
     /// (e.g. <see cref="MqttConnection"/>: mqtt/mqtts/ws/wss) can narrow the allowed values.
     /// </summary>
     [YamlMember(Alias = "Scheme", DefaultValuesHandling = DefaultValuesHandling.OmitNull)]
-    [Display(Name = "Connection Scheme", Description = "Connection scheme used")]
+    [Display(Name = "Connection Scheme", Description = "http or https.")]
     [Description("Default connection scheme.")]
     [AllowedValues("http", "https")]
     public virtual string? Scheme { get; set; }

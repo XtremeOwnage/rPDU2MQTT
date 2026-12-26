@@ -44,7 +44,7 @@ export function addDiagnosticsSection(nav: any, sections: any) {
   // here rather than on a page of their own.
   const debug = el('div', { class: 'diag-debug' });
   sec.appendChild(el('h3', { text: 'Debug', style: { margin: '18px 0 2px', fontSize: '15px' } }));
-  sec.appendChild(el('div', { class: 'desc', text: 'Settings for debugging and diagnostics.' }));
+  sec.appendChild(el('div', { class: 'desc', text: 'Options for troubleshooting.' }));
   sec.appendChild(debug);
   renderSettingsOf('Debug', debug);
 

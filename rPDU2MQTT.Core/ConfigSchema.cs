@@ -257,6 +257,8 @@ public static class ConfigSchema
         if (prop.GetCustomAttribute<VisibleWhenAttribute>() is { } vis)
             node.VisibleWhen = new VisibleWhenRule { Key = vis.Key, Values = vis.Values };
 
+        if (prop.GetCustomAttribute<SettingGroupAttribute>() is { } box) node.Group = box.Group;
+
         // Dynamic, so the CRD does not reject plugin source types.
         if (type == typeof(string) && prop.DeclaringType == typeof(EnergyFlowSource)
             && prop.Name == nameof(EnergyFlowSource.Type)
@@ -310,7 +312,6 @@ public static class ConfigSchema
         }
 
         if (prop.GetCustomAttribute<NavGroupAttribute>() is { } nav) node.Group = nav.Group;
-        if (prop.GetCustomAttribute<SettingGroupAttribute>() is { } box) node.Group = box.Group;
 
         node.Type = ClassifyAndPopulate(type, prop.Name, node);
 
@@ -447,6 +448,30 @@ public static class ConfigSchema
             foreach (var breaker in panel?["Breakers"] as JsonArray ?? []) Extend(breaker, EntityKind.Breaker);
         }
         return root;
+    }
+
+    /// <summary>What is wrong with each number in a form's JSON that is outside the range its setting allows.</summary>
+    public static List<string> RangeErrors(IEnumerable<SchemaNode> schema, string json)
+    {
+        var errors = new List<string>();
+        void Walk(SchemaNode node, JsonNode? value, string label)
+        {
+            if (value is JsonObject item && node.Type == "object")
+                foreach (var p in node.Properties ?? []) Walk(p, item[p.Key], p.Label);
+            else if (value is JsonObject map && node.Type == "dictionary" && node.ValueSchema is { } entry)
+                foreach (var (_, v) in map) Walk(entry, v, label);
+            else if (value is JsonArray list && node.ValueSchema is { } element)
+                foreach (var v in list) Walk(element, v, label);
+            else if (value is JsonValue number && node.Type is "int" or "double" && number.TryGetValue<double>(out var n))
+            {
+                if (n < node.Min) errors.Add(FormattableString.Invariant($"{label} must be at least {node.Min}."));
+                else if (n > node.Max) errors.Add(FormattableString.Invariant($"{label} must be {node.Max} or less."));
+            }
+        }
+
+        var root = JsonNode.Parse(json, new JsonNodeOptions { PropertyNameCaseInsensitive = true });
+        foreach (var node in schema) Walk(node, node.IsPlugin ? root?["Plugins"]?[node.Key] : root?[node.Key], node.Label);
+        return errors;
     }
 
     /// <summary>Deserialize the form's JSON back into a config object.</summary>

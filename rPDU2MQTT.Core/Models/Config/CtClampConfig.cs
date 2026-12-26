@@ -36,11 +36,11 @@ public class CtClampConfig
 
     /// <summary>One clamp measuring a whole 240 V circuit rather than one of its legs.</summary>
     [DefaultValue(false)]
-    [Description("Tick when this single clamp measures the whole breaker rather than one leg — one CT on a 240 V circuit, where the monitor already accounts for both legs. Without it, a double-pole breaker needs a clamp on each leg before its power is known.")]
+    [Description("Tick if this one clamp covers both legs of a 240 V breaker. Otherwise a double-pole breaker shows no power until both legs have a clamp.")]
     public bool Whole { get; set; }
 
     /// <summary>A clamp put on backwards reads negative; the reading is flipped rather than believed.</summary>
     [DefaultValue(false)]
-    [Description("Tick when the clamp is on the wire backwards, so it reads negative. Its reading is flipped rather than taken as a negative load.")]
+    [Description("Tick if the clamp is on backwards and reads negative. The sign is flipped.")]
     public bool Reversed { get; set; }
 }

@@ -323,9 +323,7 @@ export function hideSmallSelect(onChange: () => void): HTMLElement {
   const lbl = el('label', {
     class: 'desc',
     style: { margin: '0', display: 'inline-flex', alignItems: 'center', gap: '4px' },
-    title: 'Hide branches carrying less than this share of everything entering the diagram — loads using next '
-      + 'to nothing. A small node that feeds a larger one stays, and a node with no data is never hidden by '
-      + 'this. How many were hidden is shown beside the node count. A view setting only; no total changes.',
+    title: 'Hide branches below this share of the total. Nodes with no data stay.',
   });
   const sel: any = el('select', { style: { width: 'auto' } });
   HIDE_SMALL_CHOICES.forEach(([p, label]) => sel.appendChild(el('option', { value: String(p), text: label })));
@@ -377,8 +375,7 @@ export function unmeasuredToggle(onToggle: () => void): HTMLElement {
   const lbl = el('label', {
     class: 'desc',
     style: { margin: '0', display: 'inline-flex', alignItems: 'center', gap: '4px', cursor: 'pointer' },
-    title: 'Show the gap between what a node passes and what its metered children draw, as its own node. '
-      + 'A view setting only — the figure is never published, and turning it off does not change any total.',
+    title: 'Add a node for power a parent uses that none of its metered children account for.',
   });
   const cb: any = el('input', { type: 'checkbox' });
   cb.checked = showUnmeasured;
@@ -414,7 +411,7 @@ export function ribbonStyleSelect(onChange: () => void): HTMLElement {
   const lbl = el('label', {
     class: 'desc',
     style: { margin: '0', display: 'inline-flex', alignItems: 'center', gap: '4px' },
-    title: 'How ribbons are routed between nodes. A view setting only — it changes nothing about the values.',
+    title: 'How the ribbons are drawn between nodes.',
   });
   const sel: any = el('select', { style: { width: 'auto' } });
   RIBBON_STYLES.forEach(([id, label, why]) => {
@@ -433,9 +430,7 @@ export function animateToggle(onToggle: () => void): HTMLElement {
   const lbl = el('label', {
     class: 'desc',
     style: { margin: '0', display: 'inline-flex', alignItems: 'center', gap: '4px', cursor: 'pointer' },
-    title: 'Draw a moving stream along each ribbon. Speed follows how dense the flow is — flow per unit of '
-      + 'ribbon width — so it says how hard something is moving, which width alone cannot. Links with no '
-      + 'data, and measured zeroes, never animate: nothing should look busier than its reading.',
+    title: 'Move dots along each ribbon. Faster means more power for the ribbon\u2019s width.',
   });
   const cb: any = el('input', { type: 'checkbox' });
   cb.checked = localStorage.getItem('rpdu2mqtt.flow.animate') === '1';
@@ -516,9 +511,7 @@ export function hideNoDataToggle(onToggle: () => void): HTMLElement {
   const lbl = el('label', {
     class: 'desc',
     style: { margin: '0', display: 'inline-flex', alignItems: 'center', gap: '4px', cursor: 'pointer' },
-    title: 'Hide nodes nothing measures, and the branches under them that have no data either. A node with no '
-      + 'data that feeds a measured one stays, so nothing measured is cut off. How many were hidden is shown '
-      + 'beside the node count. A view setting only; no total changes.',
+    title: 'Hide nodes that have no reading and feed nothing that does.',
   });
   const cb: any = el('input', { type: 'checkbox' });
   cb.checked = hideNoData;
@@ -532,9 +525,7 @@ export function hideEmptyToggle(onToggle: () => void): HTMLElement {
   const lbl = el('label', {
     class: 'desc',
     style: { margin: '0', display: 'inline-flex', alignItems: 'center', gap: '4px', cursor: 'pointer' },
-    title: 'Hide branches reading zero — switched-off outlets and anything they feed. Nodes with NO data '
-      + 'stay: nothing measures those, which is a gap in the model rather than an empty branch. A view '
-      + 'setting only; no total changes.',
+    title: 'Hide branches reading zero, such as outlets that are off. Nodes with no data stay.',
   });
   const cb: any = el('input', { type: 'checkbox' });
   cb.checked = hideEmpty;

@@ -3,140 +3,131 @@ using System.ComponentModel.DataAnnotations;
 
 namespace rPDU2MQTT.Models.Config;
 
-/// <summary>
-/// Where the Flow and Energy pages read past values from (#372).
-///
-/// <para>
-/// The bridge keeps no history of its own — it holds the latest reading and the running totals. Anything
-/// older already lives in whatever the readings were exported to, so history is a read against that rather
-/// than a second copy here.
-/// </para>
-/// </summary>
+/// <summary>Where past readings are read from, and what the bridge records itself.</summary>
 public class HistoryConfig
 {
-    /// <summary>
-    /// Use the history backend as a last-resort live source: a node nothing currently reports takes the
-    /// most recent value stored about it.
-    ///
-    /// <para>
-    /// Off by default, and deliberately so. A value read back from storage is older than one from an
-    /// ingest, and for a node whose publisher has genuinely stopped it turns "no data" — which is the
-    /// truth — into a figure that looks current. Worth having when the thing measuring a node writes to
-    /// EmonCMS or Prometheus directly and this bridge only reads; wrong the rest of the time.
-    /// </para>
-    /// </summary>
     [DefaultValue(false)]
-    [Description("Let the history backend supply a value for any node nothing live is reporting. Off by default: a stored value is older than a live one, and for a node whose source has stopped it replaces an honest \"no data\" with a figure that looks current.")]
-    [SettingGroup("Reading")]
-    public bool ValueFallback { get; set; }
-
-    [DefaultValue(false)]
-    [Description("Let the Flow and Energy pages show a past moment, read from Prometheus or EmonCMS.")]
+    [Description("Turns on history: past moments on Flow and Energy, and the Trends, Node Trends and Node Data charts.")]
     [FeatureToggle]
     public bool Enabled { get; set; }
 
     [DefaultValue("local")]
-    [Description("Where past readings come from: 'local' (kept by the bridge itself, no other service needed), 'prometheus', 'emoncms' or 'homeassistant'.")]
+    [Description("The database that dashboards, charts and searches read past values from. local is this bridge's own recording, and the only one with min, max, average and p90. Switching does not move existing history.")]
     [AllowedValues("local", "prometheus", "emoncms", "homeassistant")]
     [SettingGroup("Reading")]
     public string Provider { get; set; } = "local";
 
-    /// <summary>
-    /// Base URL of the Prometheus that scrapes this bridge — the server, not the exporter here.
-    /// </summary>
-    [Description("Prometheus base URL to query, e.g. http://prometheus:9090 . This is the server that scrapes this bridge, not the /metrics endpoint it exposes.")]
+    [Description("Address of the Prometheus server that scrapes this bridge, e.g. http://prometheus:9090. Not this bridge's own /metrics address.")]
     [VisibleWhen(nameof(Provider), "prometheus")]
     [SettingGroup("Reading")]
     public string? PrometheusUrl { get; set; }
 
-    /// <summary>
-    /// Recording is a destination, not a backend: the bridge keeps its own copy of every reading whatever
-    /// the pages are reading from. Turning it off is what loses readings — a store that is only written
-    /// while it is also the chosen backend has nothing in it on the day someone switches to it.
-    /// </summary>
+    [DefaultValue(false)]
+    [Description("For nodes this bridge has no live reading for, show the Provider's current value, checked once a minute. Leave off if this bridge also sends those readings there, or the last value repeats after a source stops.")]
+    [Display(Name = "Fill Missing Live Readings")]
+    [VisibleWhen(nameof(Provider), "prometheus", "emoncms", "homeassistant")]
+    [SettingGroup("Reading")]
+    public bool ValueFallback { get; set; }
+
     [DefaultValue(true)]
-    [Display(Name = "Keep a local copy of every reading")]
-    [Description("Keep a copy of every reading in the bridge's own store, whether or not it is the backend the pages read from. On by default: a store nothing wrote to is empty on the day you want it.")]
+    [Display(Name = "Use Local Recording")]
+    [Description("Save every reading to this bridge's own disk, so history works without another database. It keeps recording while Provider is set to something else. Turning it off keeps what is already saved but adds nothing new.")]
     [FeatureToggle]
     [SettingGroup("Local storage")]
     public bool LocalEnabled { get; set; } = true;
 
     [Display(Name = "Local history directory")]
-    [Description("Where the bridge keeps its own history: a directory of fixed-interval files, one per series. Left empty it uses the directory the deployment mounted for it (RPDU2MQTT_HISTORY_DIRECTORY), else one beside the program — which goes with the container when it restarts.")]
+    [Description("Folder the recording is saved in. Empty uses RPDU2MQTT_HISTORY_DIRECTORY, or a history folder beside the program. In a container this must be on a mounted volume, or all history is lost when the container is replaced.")]
     [DefaultValue("")]
     [SettingGroup("Local storage")]
     public string LocalPath { get; set; } = "";
 
+    /// <summary>The fewest days each set may be kept: enough for the next one to be built from it, or for a few of its own.</summary>
+    public const int LeastRaw = 2, LeastMinute = 7, LeastHour = 31, LeastDay = 62, LeastWeek = 31, LeastMonth = 366, LeastYear = 731;
+
     [DefaultValue(7)]
-    [Range(1, 3650)]
-    [Description("How many days of readings are kept at the rate they arrive. Older ones are still there a minute at a time.")]
+    [Range(LeastRaw, 3650)]
+    [Description("Days to keep every reading. Older than this, one reading a minute is left.")]
     [Display(Name = "Raw retention (days)")]
     [SettingGroup("Retention")]
     public int LocalRawKeepDays { get; set; } = 7;
 
     [DefaultValue(90)]
-    [Range(1, 3650)]
-    [Description("How many days are kept a minute at a time.")]
+    [Range(LeastMinute, 3650)]
+    [Description("Days to keep one reading a minute. Older than this, one reading an hour is left.")]
     [Display(Name = "Minutely retention (days)")]
     [SettingGroup("Retention")]
     public int LocalMinuteKeepDays { get; set; } = 90;
 
     [DefaultValue(730)]
-    [Range(1, 36500)]
-    [Description("How many days are kept an hour at a time. Two years of hourly readings for two hundred series is about 3 MB.")]
+    [Range(LeastHour, 36500)]
+    [Description("Days to keep one reading an hour. Older than this, only daily figures are left.")]
     [Display(Name = "Hourly retention (days)")]
     [SettingGroup("Retention")]
     public int LocalHourKeepDays { get; set; } = 730;
 
     [DefaultValue(36500)]
-    [Range(1, 36500)]
-    [Description("How many days are kept a day at a time — the resolution a month or a year of history is drawn from. A century of them for two hundred series is about 60 MB, so there is little reason to drop any.")]
+    [Range(LeastDay, 36500)]
+    [Description("Days to keep daily min, max, average, p90 and energy totals. Month and year charts are drawn from these.")]
     [Display(Name = "Daily retention (days)")]
     [SettingGroup("Retention")]
     public int LocalDayKeepDays { get; set; } = 36500;
 
     [DefaultValue(36500)]
-    [Range(1, 36500)]
-    [Description("How many days weekly summaries are kept.")]
+    [Range(LeastWeek, 36500)]
+    [Description("Days to keep weekly min, max, average, p90 and energy totals.")]
     [Display(Name = "Weekly retention (days)")]
     [SettingGroup("Retention")]
     public int LocalWeekKeepDays { get; set; } = 36500;
 
     [DefaultValue(36500)]
-    [Range(1, 36500)]
-    [Description("How many days monthly summaries are kept.")]
+    [Range(LeastMonth, 36500)]
+    [Description("Days to keep monthly min, max, average, p90 and energy totals.")]
     [Display(Name = "Monthly retention (days)")]
     [SettingGroup("Retention")]
     public int LocalMonthKeepDays { get; set; } = 36500;
 
     [DefaultValue(36500)]
-    [Range(1, 36500)]
-    [Description("How many days yearly summaries are kept.")]
+    [Range(LeastYear, 36500)]
+    [Description("Days to keep yearly min, max, average, p90 and energy totals.")]
     [Display(Name = "Yearly retention (days)")]
     [SettingGroup("Retention")]
     public int LocalYearKeepDays { get; set; } = 36500;
 
     [DefaultValue(true)]
-    [Description("Store weekly summaries. Off deletes them; pages work them out from days instead.")]
+    [Description("Keep one reading an hour. Turning this off deletes them; anything older than the minute readings then has daily figures only.")]
+    [Display(Name = "Hourly readings")]
+    [SettingGroup("Summaries")]
+    public bool LocalHourReadings { get; set; } = true;
+
+    [DefaultValue(true)]
+    [Description("Keep daily min, max, average, p90 and energy totals. Turning this off deletes them; days older than the hourly readings are lost and long charts load more slowly.")]
+    [Display(Name = "Daily summaries")]
+    [SettingGroup("Summaries")]
+    public bool LocalDaySummaries { get; set; } = true;
+
+    [DefaultValue(true)]
+    [Description("Keep weekly totals ready-made. Turning this off deletes them; weekly charts are then added up from days each time.")]
     [Display(Name = "Weekly summaries")]
     [SettingGroup("Summaries")]
     public bool LocalWeekSummaries { get; set; } = true;
 
     [DefaultValue(true)]
-    [Description("Store monthly summaries. Off deletes them; pages work them out from days instead.")]
+    [Description("Keep monthly totals ready-made. Turning this off deletes them; monthly charts are then added up from days each time.")]
     [Display(Name = "Monthly summaries")]
     [SettingGroup("Summaries")]
     public bool LocalMonthSummaries { get; set; } = true;
 
     [DefaultValue(true)]
-    [Description("Store yearly summaries. Off deletes them; pages work them out from shorter summaries instead.")]
+    [Description("Keep yearly totals ready-made. Turning this off deletes them; yearly charts are then added up from months each time.")]
     [Display(Name = "Yearly summaries")]
     [SettingGroup("Summaries")]
     public bool LocalYearSummaries { get; set; } = true;
 
     [DefaultValue(30)]
     [Range(1, 600)]
-    [Description("How far either side of the requested moment to look for a sample, in seconds. A scrape or feed interval longer than this returns nothing rather than a value from a different time.")]
+    [Description("When you open a past moment, how many seconds away from it a stored reading may be. Raise it if past moments come up empty because readings are stored less often than this. Not used by prometheus.")]
     [SettingGroup("Reading")]
+    [Display(Name = "Tolerance (seconds)")]
     public int ToleranceSeconds { get; set; } = 30;
 }

@@ -9,7 +9,7 @@ namespace rPDU2MQTT.Models.Config;
 public class ApiConfig
 {
     [DefaultValue(false)]
-    [Description("Expose a read-only REST API (/api/v1/*) with OpenAPI + Scalar docs on its own port. Place it on a trusted network — it is unauthenticated, like the health endpoints.")]
+    [Description("Serve readings at /api/v1/ on its own port, with browsable docs. Reading needs no login, so keep the port on a trusted network.")]
     [FeatureToggle]
     public bool Enabled { get; set; } = false;
 
@@ -18,7 +18,7 @@ public class ApiConfig
     public int Port { get; set; } = 8082;
 
     [DefaultValue(null)]
-    [Description("Optional API key enabling the write/control endpoints (or set RPDU2MQTT_API_KEY). When unset, the API is read-only; when set, control requests must send a matching 'X-Api-Key' header. Reads stay open (trusted-network).")]
+    [Description("Set a key to allow control requests, which must send it in an 'X-Api-Key' header. Blank makes the API read-only. Reading never needs the key. Can also be set with RPDU2MQTT_API_KEY.")]
     public string? ApiKey { get; set; } = null;
 
     [DefaultValue(false)]

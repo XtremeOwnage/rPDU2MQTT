@@ -37,7 +37,7 @@ export function addNodeDataSection(nav: any, sections: any) {
   const link = navLink(nav, 'Node Data', '⊞');
   const sec = el('div', { class: 'section' }); sections.appendChild(sec);
   sec.appendChild(el('h2', { text: 'Node Data' }));
-  sec.appendChild(el('div', { class: 'desc', text: 'Every reading the energy flow is collecting — one row per node and bound metric, whatever the chart happens to be showing. “Updated” is the one to watch: a source that has stopped reporting still lists its last value, marked stale, so a dead publisher can be told apart from a binding that was never right.' }));
+  sec.appendChild(el('div', { class: 'desc', text: 'Every live reading by node. A stale row is one whose source has stopped sending.' }));
 
   const bar = el('div', { class: 'ld-toolbar' });
   const refresh = btn('Refresh');
@@ -225,7 +225,7 @@ export function addNodeDataSection(nav: any, sections: any) {
     count.textContent = `${list.length} reading(s)`
       + (stale ? ` · ${stale} stale` : '') + (missing ? ` · ${missing} never reported` : '');
     count.title = stale || missing
-      ? 'A stale row had a value that expired; a "never" row has a binding that has not delivered once — check the topic or register.'
+      ? 'Stale: the source stopped sending. Never: nothing received yet, so check the topic or register.'
       : '';
   };
 

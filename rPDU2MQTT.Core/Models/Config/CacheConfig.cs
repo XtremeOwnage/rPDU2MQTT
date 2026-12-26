@@ -19,7 +19,7 @@ namespace rPDU2MQTT.Models.Config;
 public class CacheConfig
 {
     [DefaultValue(false)]
-    [Description("Use a Redis/Valkey instance for shared, durable state (today: the energy accumulator).")]
+    [Description("Keep energy totals in Redis or Valkey, so they survive restarts and are shared between instances.")]
     [FeatureToggle]
     public bool Enabled { get; set; }
 
@@ -31,7 +31,7 @@ public class CacheConfig
     public string? Password { get; set; }
 
     [DefaultValue("rpdu2mqtt:")]
-    [Description("Prefix for every key written, so the instance can be shared with other applications.")]
+    [Description("Put before every key, so the server can be shared with other apps.")]
     public string KeyPrefix { get; set; } = "rpdu2mqtt:";
 
     [DefaultValue(5)]

@@ -14,7 +14,7 @@ public class EntityOverride
     /// <remarks>
     /// This maps to <see cref="HomeAssistant.baseClasses.baseEntity.Name"/>, ie, "object_id"
     /// </remarks>
-    [YamlMember(Alias = "ID", DefaultValuesHandling = DefaultValuesHandling.OmitNull, Description = "Overridden ID")]
+    [YamlMember(Alias = "ID", DefaultValuesHandling = DefaultValuesHandling.OmitNull, Description = "ID to use in topics and entity IDs instead of the PDU's own.")]
     public string? ID { get; set; }
 
     /// <summary>
@@ -23,7 +23,7 @@ public class EntityOverride
     /// <remarks>
     /// This maps to <see cref="HomeAssistant.baseClasses.baseEntity.DisplayName"/>, ie, "name"
     /// </remarks>
-    [YamlMember(Alias = "Name", DefaultValuesHandling = DefaultValuesHandling.OmitNull, Description = "Overridden Name")]
+    [YamlMember(Alias = "Name", DefaultValuesHandling = DefaultValuesHandling.OmitNull, Description = "Name to show instead of the PDU's own.")]
     public string? Name { get; set; }
 
     /// <summary>
@@ -32,7 +32,7 @@ public class EntityOverride
     /// <remarks>
     /// Disabled entities will not be published.
     /// </remarks>
-    [YamlMember(Alias = "Enabled", DefaultValuesHandling = DefaultValuesHandling.OmitNull, Description = "Is this entity enabled?")]
+    [YamlMember(Alias = "Enabled", DefaultValuesHandling = DefaultValuesHandling.OmitNull, Description = "Turn off to stop publishing this one.")]
     public bool Enabled { get; set; } = true;
 
     /// <summary>

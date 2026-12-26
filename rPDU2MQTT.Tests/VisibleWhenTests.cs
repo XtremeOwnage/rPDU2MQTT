@@ -114,7 +114,7 @@ public class VisibleWhenTests
         Assert.NotEmpty(own);
         Assert.DoesNotContain(own, p => p.VisibleWhen is not null);
 
-        // The rest of the page applies whichever backend is chosen, so nothing else is conditional.
-        Assert.DoesNotContain(history.Properties!.Where(p => p.Key != "PrometheusUrl"), p => p.VisibleWhen is not null);
+        Assert.Equal(["prometheus", "emoncms", "homeassistant"], history.Properties!.Single(p => p.Key == "ValueFallback").VisibleWhen!.Values);
+        Assert.DoesNotContain(history.Properties!.Where(p => p.Key is not ("PrometheusUrl" or "ValueFallback")), p => p.VisibleWhen is not null);
     }
 }

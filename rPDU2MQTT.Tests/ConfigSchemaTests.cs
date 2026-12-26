@@ -432,4 +432,16 @@ public class ConfigSchemaTests
         Assert.False(energy.Enabled);
         Assert.Equal(EmonCmsFeedsConfig.Supported.Count, cfg.EmonCMS.Feeds.Types.Count);
     }
+
+    [Fact]
+    public void ASettingOutsideItsRange_IsRefused_AndTheDefaultsAreNot()
+    {
+        var schema = ConfigSchema.Build();
+        Assert.Empty(ConfigSchema.RangeErrors(schema, ConfigSchema.ToJson(new Config())));
+        Assert.Equal(["Yearly retention (days) must be at least 731."],
+            ConfigSchema.RangeErrors(schema, """{"History":{"LocalYearKeepDays":30,"LocalRawKeepDays":7}}"""));
+        Assert.Equal(["Slots must be 200 or less."],
+            ConfigSchema.RangeErrors(schema, """{"EnergyFlow":{"Panels":[{"Id":"a","Slots":900},{"Id":"b","Slots":42}]}}"""));
+        Assert.Single(ConfigSchema.RangeErrors(schema, """{"Pdus":{"rack":{"PollInterval":0}}}"""));
+    }
 }

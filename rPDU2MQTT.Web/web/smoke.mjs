@@ -188,7 +188,7 @@ if (!query(activeSec(), 'rect', true).some(r => r.attrs['data-node']))
 
 // The roll-up table, the wiring editor and the roll-up settings are three pages of their own; Roll-up stays under Flow, the other two under Energy Setup.
 // Each is reachable without going through the diagram first.
-for (const [label, marker, paths] of [['Roll-up', 'Rolled-up values', undefined], ['Hierarchy', 'Drag from a node', 'EnergyFlow.Links,EnergyFlow.Parents'], ['Settings', 'Track daily totals', 'EnergyFlow.*']]) {
+for (const [label, marker, paths] of [['Roll-up', 'Rolled-up values', undefined], ['Hierarchy', 'make that one its only feeder', 'EnergyFlow.Links,EnergyFlow.Parents'], ['Settings', 'Track daily totals', 'EnergyFlow.*']]) {
   const l = navLinksNow().find(a => a.dataset.label === label);
   if (!l) fail(`no ${label} page`);
   if (l.dataset.section !== paths) fail(`the ${label} page counts ${l.dataset.section}, not ${paths}`);
@@ -220,8 +220,8 @@ for (const sw of ['Animate flow', 'Unmeasured load'])
 // bound to one value and would disagree the moment either was used. Counted as controls, not as text —
 // another page is free to mention a setting and say where it lives.
 const everyLabel = () => query(getEl('sections'), 'label', true).map(l => l.textContent);
-for (const setting of ['Export tiers to MQTT', 'Track daily totals', 'Infer from a single supply path',
-                       'Derive kWh from power']) {
+for (const setting of ['Export tiers to MQTT', 'Track daily totals', 'Show what an unmeasured node must be supplying',
+                       'Work out kWh for nodes that report only watts']) {
   const on = everyLabel().filter(t => t.includes(setting)).length;
   if (on !== 1) fail(`"${setting}" has ${on} controls; it belongs in exactly one place`);
 }

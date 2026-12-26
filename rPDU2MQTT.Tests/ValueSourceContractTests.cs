@@ -156,6 +156,21 @@ public class ValueSourceContractTests
         Assert.False(source.TryGetValue("solar", "realpower", out _));
     }
 
+    [Fact]
+    public async Task TheLocalStore_DoesNotFillInALiveReading()
+    {
+        var root = Directory.CreateTempSubdirectory().FullName;
+        var store = new Core.History.LocalSeriesStore(root);
+        store.Write("solar", "realpower", DateTime.UtcNow, 4200);
+        var history = new Integrations.Local.LocalFlowHistory(new Config(), store);
+        using var source = new HistoryValueSource(history, new Config(), () => ["solar"], TimeSpan.FromMinutes(5));
+
+        await source.RefreshAsync(CancellationToken.None);
+
+        Assert.False(source.TryGetValue("solar", "realpower", out _));
+        Directory.Delete(root, recursive: true);
+    }
+
     private sealed class ThrowingHistory : IMeasurementHistory
     {
         public string Id => "throws";

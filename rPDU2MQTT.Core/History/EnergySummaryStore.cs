@@ -96,6 +96,19 @@ public sealed class EnergySummaryStore(string root, SummaryKeep keep)
         if (clear.Count > 0) SeriesFile.Open(PathFor(node))?.WriteMany(clear);
     }
 
+    /// <summary>Clear every total of one length.</summary>
+    internal void Clear(EnergySpan span, IReadOnlyList<string> folders)
+    {
+        Invalidate();
+        var slots = Enumerable.Range(2000, 100).SelectMany(y => In(span, y)).Select(d => Slot(span, d)).Where(s => s >= 0).ToList();
+        foreach (var path in folders.Select(f => Path.Combine(root, f, Name)))
+        {
+            var held = SeriesFile.Load(path);
+            var clear = slots.Where(s => s + 1 < held.Length && !double.IsNaN(held[s])).SelectMany(s => new[] { (s, double.NaN), (s + 1, double.NaN) }).ToList();
+            if (clear.Count > 0) SeriesFile.Open(path)?.WriteMany(clear);
+        }
+    }
+
     /// <summary>What is stored per week, month and year, in that order.</summary>
     internal IReadOnlyList<StoredTier> Measure(IReadOnlyList<string> folders)
     {
@@ -121,6 +134,15 @@ public sealed class EnergySummaryStore(string root, SummaryKeep keep)
         }
         return [.. EnergySpans.All.Select((s, i) => new StoredTier(s.ToString().ToLowerInvariant(), series[i], 0, records[i], bytes[i],
             oldest[i]?.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc), keep.Of(s)))];
+    }
+
+    /// <summary>The first year a node has a total for, or null.</summary>
+    public int? FirstYear(string node)
+    {
+        var values = SeriesFile.Load(PathFor(node));
+        if (values.Length == 0) return null;
+        return Enumerable.Range(2000, DateTime.UtcNow.Year - 1999).Select(y => (int?)y)
+            .FirstOrDefault(y => EnergySpans.All.Any(s => In(s, y!.Value).Any(d => Slot(s, d) is >= 0 and var at && at < values.Length && !double.IsNaN(values[at]))));
     }
 
     /// <summary>A node's stored totals, read once.</summary>
