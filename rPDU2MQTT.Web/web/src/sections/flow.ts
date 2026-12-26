@@ -11,13 +11,14 @@ import { stepToFit } from './trends-shared.js';
 import type { Line } from '../charts.js';
 import { withheldBanner, contradictionBanner, contradictionShare } from '../flow-banners.js';
 import { focusPath, clearFocus, focusedNode, focusTag, tagToggles, activeTag, showNodeCard, moveNodeCard, hideNodeCard, updateNodeCard } from '../flow-focus.js';
-import { applyHideEmptyPref, applyHideNoDataPref, applyHideSmallPref, groupChips, viewSwitches, applyUnmeasuredPref, collapseGraph, ensureGroupState, hideHiddenNodes, explodeExpandedGroups, nestExpandedGroups, toggleGroup, drawnMembers, expandMode, foldedInto, flowGroups, groupToggles, ribbonStyle, fixFlowView, type FlowView } from '../flow-view.js';
+import { applyHideEmptyPref, applyHideNoDataPref, applyHideSmallPref, groupChips, viewSwitches, applyUnmeasuredPref, collapseGraph, ensureGroupState, hideHiddenNodes, explodeExpandedGroups, nestExpandedGroups, toggleGroup, drawnMembers, expandMode, foldedInto, flowGroups, groupToggles, ribbonStyle, fixFlowView, hideSmallPercent, type FlowView } from '../flow-view.js';
 import { editNodeOnNextOpen, flowCandidates, renderNodeManager, syncNodeModal, wouldLoop } from './nodes.js';
 import { renderNodeEditor } from './node-editor.js';
 import { makeMenu } from '../context-menu.js';
 import { openHistorySheet } from '../history-sheet.js';
 import { drawSunburst } from '../sunburst.js';
 import { makeFlowMap } from '../flow-map.js';
+import type { PmDirection } from '../power-map.js';
 import { exportFlow } from '../flow-export.js';
 import { drawTreemap } from '../treemap.js';
 import { findHub } from '../flow-tree.js';
@@ -58,7 +59,13 @@ const CONTRADICTION_SHARE = 0.25;
 const FIXED_TITLE = 26;
 
 /// A diagram with its settings given and no controls.
-export type FixedFlow = FlowView & { mode: string; metric: string; node: string | null; animate: boolean };
+export type FixedFlow = FlowView & { mode: string; metric: string; node: string | null; animate: boolean; direction: PmDirection;
+  /// Hide only as much as it takes to keep the text at its set size.
+  adaptive: boolean };
+/// Shares of the total tried in turn, in percent.
+const ADAPTIVE_STEPS = [0, 0.25, 0.5, 1, 1.5, 2, 3, 4, 5];
+/// The least a treemap box and a sunburst arc need for a name, in pixels.
+const ADAPTIVE_BOX = 70 * 34, ADAPTIVE_ARC = 14;
 
 export function addFlowSection(nav: any, sections: any, fixed?: FixedFlow) {
   if (fixed) fixFlowView(fixed);
@@ -354,6 +361,7 @@ export function addFlowSection(nav: any, sections: any, fixed?: FixedFlow) {
   }, 0));
 
   /// `grow` is how much larger than the pane a full-screen Sankey is laid out, to be scaled down to it.
+  let adaptiveStep = 0, adaptiveAt = 0, adaptivePane = '', adaptiveRuns = 0;
   const draw = (graph: any, grow = 1) => {
     const held = (wrap as any).offsetHeight || 0;
     if (held) wrap.style.minHeight = held + 'px';
@@ -379,8 +387,29 @@ export function addFlowSection(nav: any, sections: any, fixed?: FixedFlow) {
     const expanded = nestExpandedGroups(exploded.nodes, exploded.links);
     const shown = applyUnmeasuredPref(expanded.nodes, expanded.links);
     const zeroed = applyHideEmptyPref(shown.nodes, shown.links);
-    const emptied = applyHideSmallPref(zeroed.nodes, zeroed.links);
-    const folded = applyHideNoDataPref(emptied.nodes, emptied.links);
+    const without = (percent: number) => {
+      const emptied = applyHideSmallPref(zeroed.nodes, zeroed.links, percent);
+      return { emptied, folded: applyHideNoDataPref(emptied.nodes, emptied.links) };
+    };
+    // More is hidden at once, less is hidden at most once a minute.
+    const paneSize = `${paneW} ${paneH}`, ease = !!fixed?.adaptive && grow === 1 && (paneSize !== adaptivePane || Date.now() - adaptiveAt > (adaptiveRuns < 4 ? 4_000 : 60_000));
+    if (ease && (!mapped || flowMap.stage())) { adaptivePane = paneSize; adaptiveAt = Date.now(); adaptiveRuns++; if (!mapped) adaptiveStep = 0; }
+    if (ease && mapped && flowMap.stage()) {
+      const seen = (step: number) => { const { nodes, links } = without(ADAPTIVE_STEPS[step]).folded; return links.length ? flowMap.scaleFor(nodes, links, { metric: measured(), direction: fixed!.direction }) : 0; };
+      const scales: number[] = [];
+      for (let k = 0; k < ADAPTIVE_STEPS.length; k++) { scales.push(seen(k)); if (scales[k] >= (k < adaptiveStep ? 1.05 : 1)) break; }
+      const want = Math.min(1, Math.max(...scales) * 0.9), step = scales.findIndex(z => z >= want);
+      if (step !== adaptiveStep || flowMap.scale() < want * 0.93) flowMap.forget();
+      adaptiveStep = step;
+    }
+    const share = (): number => {
+      if (!fixed?.adaptive) return hideSmallPercent;
+      const half = paneW >= 900 ? paneW / 2 : paneW;
+      if (modeSel.value === 'treemap') return Math.min(5, 100 * ADAPTIVE_BOX / Math.max(1, half * paneH));
+      if (modeSel.value === 'sunburst') return Math.min(5, 100 * ADAPTIVE_ARC / (Math.PI * Math.max(1, Math.min(half, paneH))));
+      return ADAPTIVE_STEPS[adaptiveStep];
+    };
+    const { emptied, folded } = without(share());
     syncPanels();
     const drillSel = el('select', { class: 'flow-drill', title: 'Draw one node and everything beneath it.' }) as HTMLSelectElement;
     drillSel.appendChild(el('option', { value: '', text: 'The whole diagram' }));
@@ -550,6 +579,7 @@ export function addFlowSection(nav: any, sections: any, fixed?: FixedFlow) {
       const toggle = (g: any) => { toggleGroup(g); redrawBoth(); };
       const map = flowMap.draw(wrap, {
         nodes, links, pool: expanded, units, metric: measured(), live: !historyQuery(hist), animate: animateFlow(), tag: activeTag,
+        direction: fixed?.direction, most: fixed ? 2.5 : undefined,
         key: [drillTo || '', metricSel.value, historyQuery(hist), instSel.get()].join('\n'),
         banner: withheldSources.length ? withheldBanner(withheldSources) : null,
         devicesPath: withInstance('/api/flow/devices', instSel),
@@ -564,6 +594,7 @@ export function addFlowSection(nav: any, sections: any, fixed?: FixedFlow) {
         },
       });
       stage = flowMap.stage();
+      if (fixed?.adaptive && !adaptiveRuns) { draw(whole); return; }
       zoom = flowMap;
       if (refit) flowMap.fit();
       refit = false;
@@ -757,6 +788,7 @@ export function addFlowSection(nav: any, sections: any, fixed?: FixedFlow) {
     bottom = Math.max(bottom, ...cols.filter(Boolean).flatMap((cn: any[]) => cn.map((n: any) => pos[n.id].y + rowOf(n.id))));
 
     const totalH = Math.ceil(Math.max(padTop + usableH, bottom)) + padTop;
+    if (fixed?.adaptive && grow === 1 && paneH > 240 && totalH > paneH * 1.02 && adaptiveStep < ADAPTIVE_STEPS.length - 1) { adaptiveStep++; draw(whole); return; }
     if (fixed && grow === 1 && paneH > 240 && totalH > paneH * 1.02) { draw(whole, totalH / paneH); return; }
     const svg = svgEl('svg', { viewBox: `0 0 ${W} ${totalH}`, width: W, height: totalH, class: 'sankey-svg', style: 'display:block' });
     const colors = ['#49f', '#4f9', '#fa4', '#f49', '#9f4', '#4ff', '#f94', '#a9f'];

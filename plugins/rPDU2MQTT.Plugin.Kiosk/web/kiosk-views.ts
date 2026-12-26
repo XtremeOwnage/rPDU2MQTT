@@ -6,8 +6,10 @@ export const KV_TYPES: [string, string][] = [
   ['solar', 'Solar Array'], ['floor-plan', 'Floor Plan'],
 ];
 const KV_METRICS: [string, string][] = [['realpower', 'Power'], ['energy_d', 'Energy today'], ['cost_d', 'Cost today'], ['apparentpower', 'Apparent power'], ['current', 'Current']];
-const KV_SMALL: [string, string][] = [['0', 'Off'], ['0.5', '0.5%'], ['1', '1%'], ['2', '2%'], ['5', '5%']];
+const KV_SMALL: [string, string][] = [['0', 'Off'], ['adaptive', 'Adaptive'], ['0.5', '0.5%'], ['1', '1%'], ['2', '2%'], ['5', '5%']];
 const KV_ROUTING: [string, string][] = [['curved', 'Curved'], ['ortho', 'Wiring'], ['ortho-round', 'Wiring, rounded']];
+const KV_DIRECTIONS: [string, string][] = [['auto', 'Auto'], ['down', 'Down'], ['across', 'Across']];
+const KV_ITEMS: [string, string][] = [['outlets', 'Outlets and switches'], ['lights', 'Lights and fans'], ['appliances', 'Appliances and devices'], ['power', 'Panels and power'], ['network', 'Network']];
 const KV_READINGS: [string, string][] = [['power', 'Power'], ['vin', 'Volts'], ['iin', 'Amps'], ['temp', 'Temperature'], ['dev', 'Deviation']];
 const KV_PERIODS: [string, string][] = [['now', 'Power now'], ['today', 'Today'], ['week', 'This week'], ['circuits', 'Circuits']];
 const KV_THEMES: [string, string][] = [['', 'System'], ['dark', 'Dark'], ['light', 'Light']];
@@ -79,15 +81,19 @@ export default function mount(sec: any, host: any) {
     return input;
   };
 
+  const textSize = (v: any) => {
+    const size = el('input', { type: 'number', min: '50', max: '300', step: '10' });
+    size.value = String(v.TextSize || 100);
+    size.onchange = () => edit(() => { v.TextSize = Math.min(300, Math.max(50, Number(size.value) || 100)); });
+    return field('Text size', size, el('span', { text: '%' }));
+  };
+
   const flowFields = (v: any): any[] => {
     const nodes: any[] = (state.data?.EnergyFlow?.Nodes || []).filter((n: any) => n?.Id);
     const feeds = new Set((state.data?.EnergyFlow?.Links || []).map((l: any) => l.From));
     const choices = [{ value: '', label: 'Everything' }, ...nodes.filter(n => feeds.has(n.Id) || n.Id === v.Node).map(n => ({ value: n.Id, label: n.Label || n.Id, hint: n.Id }))];
     const groups: any[] = (state.data?.EnergyFlow?.Groups || []).filter((g: any) => g?.Id);
     const expand: string[] = v.Expand || [];
-    const size = el('input', { type: 'number', min: '50', max: '300', step: '10' });
-    size.value = String(v.TextSize || 100);
-    size.onchange = () => edit(() => { v.TextSize = Math.min(300, Math.max(50, Number(size.value) || 100)); });
     const priced = Number(state.data?.Gui?.EnergyPrice) > 0;
     return [
       field('Measurement', ...radios(KV_METRICS.filter(([k]) => k !== 'cost_d' || priced || v.Metric === k), v.Metric || 'realpower', m => { v.Metric = m; })),
@@ -95,21 +101,25 @@ export default function mount(sec: any, host: any) {
       field('Show', check('Unmeasured load', v.Unmeasured !== false, on => { v.Unmeasured = on; }),
         ...(v.Type === 'sankey' || v.Type === 'map' ? [check('Moving flow', v.Animate !== false, on => { v.Animate = on; })] : [])),
       field('Hide', check('Empty', v.HideEmpty !== false, on => { v.HideEmpty = on; }), check('No data', !!v.HideNoData, on => { v.HideNoData = on; })),
-      field('Hide under', ...radios(KV_SMALL, String(Number(v.HideSmall) || 0), p => { v.HideSmall = Number(p); })),
+      field('Hide under', ...radios(KV_SMALL, v.HideAdaptive ? 'adaptive' : String(Number(v.HideSmall) || 0), p => { v.HideAdaptive = p === 'adaptive'; v.HideSmall = Number(p) || 0; })),
       v.Type === 'sankey' ? field('Routing', ...radios(KV_ROUTING, v.Routing || 'curved', r => { v.Routing = r; })) : null,
-      groups.length ? field('Expanded groups', ...groups.map(g => check(g.Label || g.Id, expand.includes(g.Id),
-        on => { v.Expand = on ? [...expand, g.Id] : expand.filter(x => x !== g.Id); }))) : null,
-      field('Text size', size, el('span', { text: '%' })),
+      v.Type === 'map' ? field('Direction', ...radios(KV_DIRECTIONS, v.Direction || 'auto', d => { v.Direction = d; })) : null,
+      groups.length ? field('Expanded groups', check('All', !!v.ExpandAll, on => { v.ExpandAll = on; }), ...(v.ExpandAll ? [] : groups.map(g => check(g.Label || g.Id, expand.includes(g.Id),
+        on => { v.Expand = on ? [...expand, g.Id] : expand.filter(x => x !== g.Id); })))) : null,
+      textSize(v),
     ];
   };
 
   const floorFields = (v: any): any[] => {
+    const hide: string[] = v.HideItems || [];
     const floors: [string, string][] = (state.data?.Plugins?.locations?.Sites || [])
       .flatMap((s: any) => (s.Floors || []).map((f: any) => [f.Id, f.Name || f.Id]));
     return [
       floors.length ? field('Floor', ...radios(floors, floors.some(([id]) => id === v.Floor) ? v.Floor : floors[0][0], f => { v.Floor = f; })) : null,
       field('Shade by', ...radios(KV_PERIODS, v.Period || 'now', p => { v.Period = p; })),
-      field('Show', check('Wiring', !!v.Wiring, on => { v.Wiring = on; }), check('Sizes', !!v.Sizes, on => { v.Sizes = on; })),
+      field('Show', check('Wiring', !!v.Wiring, on => { v.Wiring = on; }), check('Sizes', !!v.Sizes, on => { v.Sizes = on; }), check('Outdoor areas', v.Outdoor !== false, on => { v.Outdoor = on; })),
+      field('Items', ...KV_ITEMS.map(([k, label]) => check(label, !hide.includes(k), on => { v.HideItems = on ? hide.filter(x => x !== k) : [...hide, k]; }))),
+      textSize(v),
     ];
   };
 

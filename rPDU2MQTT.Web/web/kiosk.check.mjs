@@ -86,6 +86,25 @@ for (const type of ['sankey', 'sunburst', 'treemap', 'map']) {
   const extra = asked.filter(u => !['/api/flow', '/api/flow/devices', '/api/flow/readings'].includes(u));
   if (extra.length) fail(`${type} asks for ${extra.join()}`);
 }
+// Expand all covers groups added later; without it groups start collapsed.
+run('globalThis.kept = state.data; state.data = { EnergyFlow: { Groups: [{ Id: "ga", Members: [] }] } }; fixFlowView(kkFlowSettings({ ExpandAll: true })); ensureGroupState();');
+if (run('collapsedGroups.has("ga")')) fail('Expand all leaves a group collapsed');
+run('state.data.EnergyFlow.Groups.push({ Id: "gb", Members: [] }); ensureGroupState();');
+if (run('collapsedGroups.has("gb")')) fail('Expand all leaves a new group collapsed');
+run('fixFlowView(kkFlowSettings({})); state.data.EnergyFlow.Groups.push({ Id: "gc", Members: [] }); ensureGroupState();');
+if (!run('collapsedGroups.has("gc")')) fail('a group does not start collapsed');
+run('state.data = kept;');
+
+// Adaptive hides small nodes on a small display and none on a large one.
+for (const [w, h, all] of [[2600, 1500, true], [320, 60, false]]) {
+  run(`globalThis.box = el('div'); globalThis.shown = flowView(box, kkFlowSettings({ Type: 'treemap', HideAdaptive: true })); shown.sec.clientWidth = ${w}; shown.sec.clientHeight = ${h};`);
+  flow.nodes.push({ id: 'tiny', label: 'Tiny', kind: 'node', value: 40 }); flow.links.push({ source: 'panel', target: 'tiny', value: 40 });
+  await run('shown.show()');
+  await new Promise(r => setTimeout(r, 20));
+  flow.nodes.pop(); flow.links.pop();
+  if (run('box.children[0].textContent.includes("Tiny")') !== all) fail(`adaptive at ${w} by ${h}`);
+}
+
 if (run('localStorage.getItem("rpdu-flow-mode")')) fail('a kiosk view changed the browser\'s own Flow settings');
 
 if (run("kvSlug('Floor Plan: Upstairs')") !== 'floor-plan-upstairs') fail('an address from a name');

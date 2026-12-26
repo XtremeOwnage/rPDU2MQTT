@@ -4,7 +4,7 @@
     radial-gradient(900px 600px at 95% 110%, color-mix(in srgb, #b06fd0 10%, transparent), transparent 70%), var(--bg); }
 .kk-bare { grid-template-rows: minmax(0, 1fr); }
 .kk-bare > .kk-head { display: none; }
-.kk-body { min-width: 0; min-height: 0; position: relative; overflow: hidden; font-size: 20px; }
+.kk-body { padding: 0; min-width: 0; min-height: 0; position: relative; overflow: hidden; font-size: 20px; }
 .kk-overview { height: 100%; display: grid; grid-template-rows: minmax(0, 60fr) minmax(0, 36fr); gap: 14px; }
 .kk-body .section { max-width: none; margin: 0; padding: 0; animation: none; }
 .kk-solar .sa-head h2, .kk-solar .sa-show, .kk-solar .sa-bus.is-good, .kk-solar .sa-loose, .kk-solar .sa-mppt-limits { display: none; }
@@ -16,7 +16,9 @@
 .kk-floor-plan .fp-palette, .kk-floor-plan .fp-side, .kk-floor-plan .fp-opts, .kk-floor-plan .fp-zoom, .kk-floor-plan .fp-hint { display: none !important; }
 .kk-floor-plan .fp-main { display: flex; flex-direction: column; height: 100%; }
 .kk-floor-plan .fp-stage { flex: 1; min-height: 0; max-height: none; aspect-ratio: auto !important; border: 0; box-shadow: none; background: none; }
-.kk-floor-plan .fp-legend { font-size: 16px; }
+.kk-floor-plan .fp-main { position: relative; }
+.kk-floor-plan .fp-legend { position: absolute; left: 14px; bottom: 6px; margin: 0; font-size: 16px; }
+.kk-floor-plan .fp-scalebar { bottom: 44px; }
 .kk.kk-stale { opacity: .55; }
 .kk-head { display: flex; align-items: center; gap: 18px; min-width: 0; }
 .kk-brand { display: flex; align-items: center; gap: 10px; font-size: 22px; font-weight: 700; letter-spacing: -.01em; white-space: nowrap; }

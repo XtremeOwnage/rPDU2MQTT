@@ -6,9 +6,9 @@ export type PmPath = { pts: number[][]; at: number[]; length: number };
 const PM_ZOOM_MIN = 0.1, PM_ZOOM_MAX = 4, PM_EDGE = 80;
 
 /// The view that shows all of a `w` by `h` drawing in the pane, never smaller than `floor`; when it does not fit, `lead` is its left edge.
-export function pmWhole(w: number, h: number, paneW: number, paneH: number, floor = 0, lead = 0): PmView {
+export function pmWhole(w: number, h: number, paneW: number, paneH: number, floor = 0, lead = 0, most = 1.25): PmView {
   if (!w || !h || !paneW || !paneH) return { z: 1, x: 0, y: 0 };
-  const z = Math.max(floor, Math.min(1.25, (paneW - 24) / w, (paneH - 24) / h));
+  const z = Math.max(floor, Math.min(most, (paneW - 24) / w, (paneH - 24) / h));
   return { z, x: w * z < paneW ? (paneW - w * z) / 2 : 12 - lead * z, y: h * z < paneH ? (paneH - h * z) / 2 : 12 };
 }
 
@@ -19,7 +19,7 @@ export function pmZoomAt(v: PmView, px: number, py: number, factor: number): PmV
 }
 
 /// Wheel and pinch zoom, drag to pan. `draw` gets each new view, `settled` runs when a gesture ends.
-export function attachMapView(pane: any, w: number, h: number, floor: number, lead: number, draw: (v: PmView) => void, settled: () => void) {
+export function attachMapView(pane: any, w: number, h: number, floor: number, lead: number, draw: (v: PmView) => void, settled: () => void, most?: number) {
   let view: PmView = { z: 1, x: 0, y: 0 }, goal = view, chosen = false, moving = false;
   let frame = 0, last = 0, quiet: any = null;
   const raf = (globalThis as any).requestAnimationFrame;
@@ -56,7 +56,7 @@ export function attachMapView(pane: any, w: number, h: number, floor: number, le
     if (!frame) { last = performance.now() - 16; frame = raf(step); }
   };
   const jump = (v: PmView) => { view = goal = bound(v); draw(view); };
-  const whole = () => { const p = size(); return pmWhole(w, h, p.w, p.h, chosen ? 0 : floor, lead); };
+  const whole = () => { const p = size(); return pmWhole(w, h, p.w, p.h, chosen ? 0 : floor, lead, most); };
   const local = (e: any) => { const r = pane.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
 
   const onWheel = (e: any) => {

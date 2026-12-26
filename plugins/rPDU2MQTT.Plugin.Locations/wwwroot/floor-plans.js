@@ -1839,8 +1839,25 @@ function mount(sec     , host     ) {
     const ox = (r.width - vb.w * k) / 2, oy = (r.height - vb.h * k) / 2;
     return { X: vb.x + (e.clientX - r.left - ox) / k, Y: vb.y + (e.clientY - r.top - oy) / k };
   };
+  /// Less than the whole floor, for a full-screen view.
+  const outdoors = remembered('outdoor', '1') === '1', textScale = Number(remembered('text', '1')) || 1;
+  const roomsShown = () => roomsNow().filter(r => (r.Shape || []).length >= 3 && (outdoors || !r.Outdoor));
+  const itemsShown = () => {
+    if (outdoors) return itemsNow();
+    const near = roomsShown().map(r => planBounds(r.Shape)), reach = 2 * scale();
+    return itemsNow().filter((it     ) => !roomsNow().find(r => r.Id === it.Room)?.Outdoor
+      && (!near.length || near.some(b => it.X > b.x - reach && it.X < b.x + b.w + reach && it.Y > b.y - reach && it.Y < b.y + b.h + reach)));
+  };
   const fit = () => {
     const { w, h } = floorSize();
+    if (host.fixed) {
+      const all       = [...roomsShown().flatMap(r => r.Shape        ), ...itemsShown().filter(shown).map((it     ) => ({ X: it.X, Y: it.Y }))];
+      if (all.length >= 3) {
+        const b = planBounds(all), pad = Math.max(b.w, b.h) * 0.025;
+        vb = { x: b.x - pad, y: b.y - pad, w: b.w + pad * 2, h: b.h + pad * 2 };
+        return;
+      }
+    }
     const drawn       = window.matchMedia?.('(max-width: 560px)').matches ? [...shapesNow().flatMap(x => x.Shape        ), ...itemsNow().map((it     ) => ({ X: it.X, Y: it.Y }))] : [];
     if (drawn.length >= 3) {
       const b = planBounds(drawn);
@@ -2128,22 +2145,22 @@ function mount(sec     , host     ) {
     if (!fl) { drawScaleBar(); return; }
 
     const ground = fl.floor.Ground;
-    svg.appendChild(svgEl('rect', { x: 0, y: 0, width: w, height: h, class: 'fp-paper' + (ground ? ' is-textured' : ''), fill: ground ? `url(#fp-tex-${ground})` : null }));
+    if (!host.fixed || ground) svg.appendChild(svgEl('rect', { x: 0, y: 0, width: w, height: h, class: 'fp-paper' + (ground ? ' is-textured' : ''), fill: ground ? `url(#fp-tex-${ground})` : null }));
     const image = fl.floor.Image;
     if (image && imageFailed !== image) {
       const img = svgEl('image', { href: `/api/plans/images/${encodeURIComponent(image)}`, x: 0, y: 0, width: w, height: h, preserveAspectRatio: 'xMidYMid meet', class: 'fp-image', opacity: String(fl.floor.ImageOpacity ?? 0.85) });
       img.addEventListener('error', () => { imageFailed = image; drawPlan(); drawSide(); });
       svg.appendChild(img);
     }
-    if (!image || imageFailed === image || mode === 'edit')
+    if (!host.fixed && (!image || imageFailed === image || mode === 'edit'))
       svg.appendChild(svgEl('rect', { x: 0, y: 0, width: w, height: h, fill: 'url(#fp-grid)', class: 'fp-gridrect' }));
-    svg.appendChild(svgEl('rect', { x: 0, y: 0, width: w, height: h, class: 'fp-edge', 'stroke-width': u }));
+    if (!host.fixed) svg.appendChild(svgEl('rect', { x: 0, y: 0, width: w, height: h, class: 'fp-edge', 'stroke-width': u }));
     const below = mode === 'edit' && showBelow ? floorBelow() : null;
     if (below) ensure(below, 'Rooms', []).filter((r     ) => (r.Shape || []).length >= 3).forEach((r     ) =>
       svg.appendChild(svgEl('polygon', { points: points(r.Shape), class: 'fp-below', 'stroke-width': 1.5 * u, 'stroke-dasharray': `${4 * u} ${4 * u}` })));
 
     const max = planScaleMax(roomsNow().map(r => placeOf(r.Id)?.value));
-    const font = 13 * u;
+    const font = 13 * u * textScale;
     const focus = focusCircuit();
     const trace = mode === 'view' && period === 'circuits';
     const loadOn = trace && showLoad;
@@ -2189,7 +2206,7 @@ function mount(sec     , host     ) {
       return t;
     };
 
-    const rooms = roomsNow().filter(r => (r.Shape || []).length >= 3).sort((a, b) => Number(!!b.Outdoor) - Number(!!a.Outdoor));
+    const rooms = roomsShown().sort((a, b) => Number(!!b.Outdoor) - Number(!!a.Outdoor));
     rooms.forEach(room => {
       const poly       = room.Shape;
       if (room.Surface) svg.appendChild(svgEl('polygon', { points: points(poly), class: 'fp-surface', fill: `url(#${planTextureId(room.Surface, room.SurfaceColor || '')})` }));
@@ -2373,7 +2390,7 @@ function mount(sec     , host     ) {
         svg.appendChild(t);
       }
     });
-    itemsNow().forEach((item     ) => {
+    itemsShown().forEach((item     ) => {
       const sel = isSel('item', item.Id);
       if (!sel && !shown(item)) return;
       const supply = PLAN_SUPPLY_KINDS.includes(item.Kind);

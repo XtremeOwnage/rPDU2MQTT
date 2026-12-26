@@ -4,8 +4,8 @@ import { KIND_COLOR, SOURCE_COLOR, sourceColor } from './charts.js';
 import { polyline } from './ribbons.js';
 import { hideNodeCard, moveNodeCard } from './flow-focus.js';
 import { heldReading } from './flow-card.js';
-import { attachMapView, pmDots, pmPath, type PmView } from './map-view.js';
-import { pmCable, pmLayout, powerMap, type PmBox, type PmEdge, type PmMap, type PmNode, type PmRegion, type PmStatus } from './power-map.js';
+import { attachMapView, pmDots, pmPath, pmWhole, type PmView } from './map-view.js';
+import { pmCable, pmLayout, powerMap, type PmBox, type PmDirection, type PmEdge, type PmMap, type PmNode, type PmRegion, type PmStatus } from './power-map.js';
 
 const PM_STATUS: Record<PmStatus, string> = { on: 'On', warn: 'Degraded', bad: 'Alarm', off: 'Off', none: 'No data' };
 const PM_ICONS: Record<string, string> = {
@@ -32,6 +32,9 @@ export type FlowMapDraw = {
   /// Path of the outlet states, and of the readings.
   devicesPath: string;
   readings: (again: () => void) => void;
+  direction?: PmDirection;
+  /// The most the map is enlarged to fill the pane.
+  most?: number;
   onMenu: (e: any, n: PmNode) => void;
   onOut: () => void;
   onHover: (e: any, n: PmNode, rows: (readings: any[]) => any[]) => void;
@@ -201,7 +204,7 @@ export function makeFlowMap(menu: any, active: () => boolean, onStill: () => voi
     zoom = null; dots = null;
     parts.node.clear(); parts.edge = [];
     pane.innerHTML = '';
-    const at = pmLayout(map, pane.clientWidth || 0, pane.clientHeight || 0);
+    const at = pmLayout(map, pane.clientWidth || 0, pane.clientHeight || 0, now!.direction);
     boxes = at.box;
     solar = new Set(map.nodes.filter(n => at.regions.some(r => r.kind === 'solar' && inside(r, at.box.get(n.id)!))).map(n => n.id));
     const sheet = (cls: string) => svgEl('svg', { viewBox: `0 0 ${at.width} ${at.height}`, width: at.width, height: at.height, class: 'pm-svg ' + cls });
@@ -277,7 +280,7 @@ export function makeFlowMap(menu: any, active: () => boolean, onStill: () => voi
       wires.style.transform = t; svg.style.transform = t;
       if (zoom) dots.follow();
     };
-    zoom = attachMapView(pane, at.width, at.height, (pane.clientWidth || 0) < 700 ? 0.6 : 0, lead, v => { if (menu.isOpen()) menu.close(); hideNodeCard(); show(v); }, onStill);
+    zoom = attachMapView(pane, at.width, at.height, (pane.clientWidth || 0) < 700 ? 0.6 : 0, lead, v => { if (menu.isOpen()) menu.close(); hideNodeCard(); show(v); }, onStill, now!.most);
     if (old) {
       const a = old.near && old.boxes.get(old.near), b = old.near && boxes.get(old.near), z = old.view.z;
       zoom.restore(a && b ? { z, x: old.view.x + (a.x - b.x) * z, y: old.view.y + (a.y - b.y) * z } : old.view);
@@ -356,6 +359,16 @@ export function makeFlowMap(menu: any, active: () => boolean, onStill: () => voi
     forget,
     drop: () => drop(),
     fit: () => zoom?.fit(),
+    /// The scale a graph would be drawn at.
+    scaleFor: (nodes: any[], links: any[], d: Pick<FlowMapDraw, 'metric' | 'direction'>): number => {
+      const pane = stage?.children[0], w = pane?.clientWidth || 0, h = pane?.clientHeight || 0;
+      if (!w || !h) return 1;
+      const trial = powerMap({ nodes, links }, devices, wiring, d.metric), most = Math.max(1e-9, ...trial.edges.map(e => e.value ?? 0));
+      trial.edges.forEach(e => { e.room = Math.min(34, Math.max(4, pmCable(e.value, most) * 1.6)); });
+      const at = pmLayout(trial, w, h, d.direction);
+      return pmWhole(at.width, at.height, w, h, 0, 0, Infinity).z;
+    },
+    scale: () => zoom ? zoom.view().z : 1,
     busy: () => !!zoom?.busy(),
     trace: (id: string) => { traced = traced === id ? null : id; sought = ''; if (find) find.value = ''; refocus(); },
     traced: () => traced,

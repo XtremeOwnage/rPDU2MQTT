@@ -2013,6 +2013,7 @@
 .flow-fixed .flow-map { display: flex; flex-direction: column; height: 100%; }
 .flow-fixed .flow-map .flow-stage { flex: 1; height: auto; }
 .flow-fixed .pm-pane { height: 100%; border: 0; background: none; }
+.flow-fixed .pm-node:not(.is-off, .is-none) .pm-sub { fill: var(--fg); font-size: 13px; }
 
 button.is-busy { position:relative; color:transparent !important; }
 button.is-busy::after { content:''; position:absolute; inset:0; margin:auto; width:14px; height:14px; border-radius:50%; border:2px solid var(--line); border-top-color:var(--accent); animation:rpdu-spin .8s linear infinite; }

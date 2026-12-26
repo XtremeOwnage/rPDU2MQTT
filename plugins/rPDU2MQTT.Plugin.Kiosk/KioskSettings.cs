@@ -70,11 +70,16 @@ public sealed class KioskView
     public bool HideEmpty { get; set; } = true;
     public bool HideNoData { get; set; }
     public double HideSmall { get; set; }
+    /// <summary>Hide small nodes only while the view is too full for its text size.</summary>
+    public bool HideAdaptive { get; set; }
     public bool Unmeasured { get; set; } = true;
     public bool Animate { get; set; } = true;
     public string Routing { get; set; } = "curved";
     /// <summary>Groups drawn expanded.</summary>
     public List<string> Expand { get; set; } = [];
+    public bool ExpandAll { get; set; }
+    /// <summary>Map: down, across, or auto for whichever is larger.</summary>
+    public string Direction { get; set; } = "auto";
     /// <summary>Text size, in percent.</summary>
     public int TextSize { get; set; } = 140;
 
@@ -88,6 +93,9 @@ public sealed class KioskView
     public string Period { get; set; } = "now";
     public bool Wiring { get; set; }
     public bool Sizes { get; set; }
+    public bool Outdoor { get; set; } = true;
+    /// <summary>Item types left out: outlets, lights, appliances, power or network.</summary>
+    public List<string> HideItems { get; set; } = [];
 
     internal bool IsFlow => Type is "sankey" or "sunburst" or "treemap" or "map";
 }

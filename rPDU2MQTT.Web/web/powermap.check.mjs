@@ -124,8 +124,8 @@ node('grid#export', 'Grid (export)', 'grid', 900); link('inv', 'grid#export', 90
 node('grid#untracked', 'Grid: Untracked', 'unmeasured', 0); link('grid', 'grid#untracked', 0);
 node('battery', 'Battery', 'battery', 400); link('battery', 'inv', 400);
 const map = sandbox.powerMap(graph, devices);
-for (const pane of [[], [900, 900], [1600, 700]]) {
-const at = sandbox.pmLayout(map, ...pane);
+for (const pane of [[], [900, 900], [1600, 700], [1400, 550, 'across'], [900, 900, 'across']]) {
+const at = sandbox.pmLayout(map, ...pane), across = pane[2] === 'across';
 const boxes = [...at.box.entries()];
 if (boxes.length !== map.nodes.length) fail(`${map.nodes.length} cards, ${boxes.length} placed`);
 for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
@@ -134,7 +134,7 @@ for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++
 }
 if (at.routes.some(r => r.turns.length < 2 || r.turns.flat().some(v => !Number.isFinite(v)))) fail('a cable has no route');
 map.edges.forEach((e, i) => map.edges.forEach((f, j) => {
-  if (i < j && e.outlet != null && f.outlet != null && Math.abs(at.routes[i].x - at.routes[j].x) < 100 && Math.abs(at.routes[i].y - at.routes[j].y) < 18)
+  if (i < j && e.outlet != null && f.outlet != null && Math.abs(at.routes[i].x - at.routes[j].x) < 120 && Math.abs(at.routes[i].y - at.routes[j].y) < 18)
     fail(`the pills of outlets ${e.outlet} and ${f.outlet} overlap`);
 }));
 // Regions hold their own cards only, and sit inside one another or apart.
@@ -154,7 +154,7 @@ for (const [side, id] of [['grid-import', 'grid'], ['grid-import', 'grid#untrack
 const inv = at.box.get('inv');
 if (!(region('region:grid-export:inv').x > inv.x + inv.w)) fail('grid export is not right of the inverter');
 for (const side of ['grid-import', 'battery']) { const r = region(`region:${side}:inv`); if (!(r.x + r.w < inv.x)) fail(`${side} is not left of the inverter`); }
-map.edges.forEach((e) => { if ([e.from, e.to].some(id => /^(grid|battery)/.test(id))) return; if (at.box.get(e.from).y >= at.box.get(e.to).y) fail(`${e.from} is drawn below ${e.to}`); });
+map.edges.forEach((e) => { if ([e.from, e.to].some(id => /^(grid|battery)/.test(id))) return; const [a, b] = [at.box.get(e.from), at.box.get(e.to)]; if (across ? a.x >= b.x : a.y >= b.y) fail(`${e.from} is drawn past ${e.to}`); });
 // No cable runs through a card it does not belong to.
 map.edges.forEach((e, i) => at.routes[i].turns.slice(1).forEach((q, k) => {
   const p = at.routes[i].turns[k];
@@ -174,14 +174,14 @@ map.edges.forEach((e, i) => at.routes[i].turns.slice(1).forEach((q, k) => {
   const pv = sandbox.powerMap({ nodes: n, links: l }, [], order);
   if (chain(pv) !== 'x1>x2:40 x2>x:40 x3>x1:20') fail(`the panels are not chained in link order: ${chain(pv)}`);
   if (chain(sandbox.powerMap({ nodes: n, links: l }, [], order, 'current')) !== 'x1>x2:20 x2>x:20 x3>x1:20') fail('panels in series do not share one current');
-  for (const pane of [[], [900, 900], [400, 900]]) {
+  for (const pane of [[], [900, 900], [400, 900], [1400, 550, 'across']]) {
     const at = sandbox.pmLayout(pv, ...pane), titles = at.regions.map(r => r.title).sort().join(', ');
     if (titles !== '2 in parallel, Solar') fail(`the wiring is not shown: ${titles}`);
     if (at.box.size !== n.length || at.routes.some((r, i) => r.turns.length < 2 && !pv.edges[i].framed)) fail('a string is not drawn');
     // A string frames its panels, and its cable leaves from the frame.
     const x = at.box.get('x'), out = at.routes[pv.edges.findIndex(e => e.from === 'x')].turns[0];
     if ([1, 2, 3].map(i => at.box.get('x' + i)).some(p => p.x < x.x || p.y < x.y || p.x + p.w > x.x + x.w || p.y + p.h > x.y + x.h)) fail('a string does not frame its panels');
-    if (Math.abs(out[1] - x.y - x.h) > 1) fail('the cable of a string does not leave from its frame');
+    if (Math.abs(pane[2] ? out[0] - x.x - x.w : out[1] - x.y - x.h) > 1) fail('the cable of a string does not leave from its frame');
   }
 }
 // Cables do not cross or lie on each other where a clear way exists.
@@ -196,7 +196,7 @@ map.edges.forEach((e, i) => at.routes[i].turns.slice(1).forEach((q, k) => {
   }
   const pv = sandbox.powerMap({ nodes: n, links: l }, []);
   pv.edges.forEach(e => { e.room = Math.max(4, e.value / 500); });
-  for (const pane of [[], [1500, 800], [900, 900], [400, 900]]) {
+  for (const pane of [[], [1500, 800], [900, 900], [400, 900], [1400, 550, 'across']]) {
     const at = sandbox.pmLayout(pv, ...pane);
     at.routes.forEach((a, i) => at.routes.slice(i + 1).forEach((b, k) => {
       const [p, q] = [pv.edges[i], pv.edges[i + 1 + k]];
@@ -210,6 +210,11 @@ map.edges.forEach((e, i) => at.routes[i].turns.slice(1).forEach((q, k) => {
   const kinds = { pv: 'solar', mppt: 'node', inv: 'inverter', grid: 'grid', bat: 'battery', panel: 'panel', load: 'node' };
   const dc = sandbox.dcSide(id => kinds[id], [['pv', 'mppt'], ['mppt', 'inv'], ['grid', 'inv'], ['inv', 'bat'], ['inv', 'panel'], ['panel', 'load']].map(([From, To]) => ({ From, To })));
   if ([...dc].sort().join() !== 'bat,mppt,pv') fail(`the DC side is ${[...dc].join(', ')}`);
+}
+// Auto takes whichever way is larger.
+for (const pane of [[1800, 500], [600, 1500]]) {
+  const z = (way) => { const at = sandbox.pmLayout(map, ...pane, way); return Math.min(pane[0] / at.width, pane[1] / at.height); };
+  if (z('auto') < Math.max(z('down'), z('across')) / 1.03) fail(`auto does not take the larger way at ${pane.join(' by ')}`);
 }
 const wide = sandbox.pmLayout(map), fitted = sandbox.pmLayout(map, 900, 900);
 if (!(fitted.width < wide.width)) fail('a crowded node does not stack its loads');

@@ -93,9 +93,10 @@ export function nestExpandedGroups(nodes: any[], links: any[]): { nodes: any[]; 
   return { nodes: outNodes, links: outLinks };
 }
 
-// Groups start collapsed.
+// Groups start collapsed, unless a full-screen view expands them all.
+let expandAll = false;
 export function ensureGroupState() {
-  flowGroups().forEach((g: any) => { if (!seenGroups.has(g.Id)) { seenGroups.add(g.Id); collapsedGroups.add(g.Id); } });
+  flowGroups().forEach((g: any) => { if (!seenGroups.has(g.Id)) { seenGroups.add(g.Id); if (!expandAll) collapsedGroups.add(g.Id); } });
 }
 
 // The outermost collapsed group this group is nested in.
@@ -206,11 +207,12 @@ export function applyUnmeasuredPref(nodes: any[], links: any[]): { nodes: any[];
 }
 
 /// What a full-screen view draws, in place of this browser's own switches.
-export type FlowView = { hideEmpty: boolean; hideNoData: boolean; hideSmall: number; unmeasured: boolean; routing: string; expand: string[] };
+export type FlowView = { hideEmpty: boolean; hideNoData: boolean; hideSmall: number; unmeasured: boolean; routing: string; expand: string[]; expandAll: boolean };
 
 export function fixFlowView(v: FlowView) {
   hideEmpty = v.hideEmpty; hideNoData = v.hideNoData; hideSmallPercent = v.hideSmall; showUnmeasured = v.unmeasured;
   ribbonStyle = RIBBON_STYLES.some(([id]) => id === v.routing) ? v.routing as RibbonStyle : 'curved';
+  expandAll = v.expandAll;
   v.expand.forEach(id => { seenGroups.add(id); collapsedGroups.delete(id); });
 }
 

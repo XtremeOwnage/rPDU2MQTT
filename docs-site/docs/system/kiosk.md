@@ -46,12 +46,14 @@ Each row is a view with its address. **Copy** copies the address. The checkbox t
 | Measurement | Diagrams | Power, energy today, cost today, apparent power or current |
 | Start at | Diagrams | Draws one node and what it feeds |
 | Unmeasured load, Moving flow | Diagrams | Same as Flow's **View** menu |
-| Hide, Hide under | Diagrams | Leaves out empty, no-data or small nodes |
+| Hide, Hide under | Diagrams | Leaves out empty, no-data or small nodes. **Adaptive** leaves out the smallest nodes, up to 5% of the total, only when the text would not fit at its set size |
 | Routing | Sankey | Curved or wiring |
-| Expanded groups | Diagrams | Groups drawn as their members |
-| Text size | Diagrams | 50 to 300% |
+| Direction | Map | Down, across, or auto for whichever is larger on the display |
+| Expanded groups | Diagrams | Groups drawn as their members. **All** includes groups added later |
+| Text size | Diagrams, Floor Plan | 50 to 300% |
 | Reading | Solar Array | Power, volts, amps, temperature or deviation |
 | Floor, Shade by, Wiring, Sizes | Floor Plan | Same as the Floor Plans page |
+| Outdoor areas, Items | Floor Plan | Rooms and item types to draw. The plan is enlarged to what is left |
 
 ## Without signing in
 

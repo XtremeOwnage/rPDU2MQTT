@@ -518,11 +518,13 @@ export function kkViewId(path: string): string | null {
 export const kkFlowSettings = (v: any) => ({
   mode: v.Type, metric: v.Metric || 'realpower', node: v.Node || null, animate: v.Animate !== false, routing: v.Routing || 'curved',
   hideEmpty: v.HideEmpty !== false, hideNoData: !!v.HideNoData, hideSmall: Number(v.HideSmall) || 0, unmeasured: v.Unmeasured !== false, expand: v.Expand || [],
+  expandAll: !!v.ExpandAll, adaptive: !!v.HideAdaptive, direction: v.Direction || 'auto',
 });
 
 /// What the floor plan page is told to draw for a view.
 export const kkFloorSettings = (v: any): Record<string, string> => ({
   floor: v.Floor || '', layer: 'plan', period: v.Period || 'now', wiring: v.Wiring ? '1' : '0', sizes: v.Sizes ? '1' : '0', load: '1', cons: '0', below: '0', 'view-hint': '1',
+  outdoor: v.Outdoor === false ? '0' : '1', hide: (v.HideItems || []).join(), text: String((Number(v.TextSize) || 100) / 100),
 });
 
 /// Draws a page as large as it can be with nothing cut off.
