@@ -13,6 +13,11 @@ public sealed class LocalFlowHistory(Config cfg, LocalSeriesStore store) : IMeas
 
     public IEnergySummaries? Summaries(string basis) => Store.Summaries.For(basis);
 
+    public bool HasStats(string metric) => ReadingStatsStore.Holds(metric);
+
+    public IReadOnlyList<ReadingStats?> Stats(string node, string metric, IReadOnlyList<(DateTime From, DateTime To)> ranges, bool p90)
+        => Store.Stats.Read(node, metric, ranges, p90, DateTime.UtcNow);
+
     public Task<IReadOnlyDictionary<string, double>> ValuesAtAsync(
         IReadOnlyCollection<string> nodeIds, string metric, DateTime atUtc, CancellationToken ct)
     {

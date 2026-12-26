@@ -966,7 +966,8 @@ newest is drawn when focus leaves. After a minute it is drawn anyway.
 
 - Windows: 1 hour, 6 hours, 24 hours, 7 days, 30 days.
 - Measurements: watts, amps, VA, today's energy.
-- Shows coverage of the window, peak and its time, average, latest reading.
+- **use**: latest (default), average, min, max or p90 of each interval. Not for energy.
+- Shows coverage of the window, peak and low with their times, average, p90, latest reading.
 - Missing readings are gaps.
 - Below: what the tier feeds, busiest first, each on its own strip.
 - Breaker Panels: a double-pole breaker's chart breaks out its two legs.

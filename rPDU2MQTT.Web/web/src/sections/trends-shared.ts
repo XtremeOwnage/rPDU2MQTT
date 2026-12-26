@@ -3,6 +3,7 @@ import { api, btn, el, activate, navLink, instanceSelector, withInstance } from 
 import { hideCard, type Line } from '../charts.js';
 import { followRange, periodWindow, rangeSpan } from '../history-control.js';
 import { timelineStrip, type Span } from './timeline.js';
+import { isExtreme, statName, statSelect } from '../aggregation.js';
 import { energyPrice, currency, toCost } from '../cost.js';
 
 export type Period = 'day' | 'week' | 'month' | 'year';
@@ -85,6 +86,10 @@ export type TrendsPage = {
   summable: () => boolean;
   rate: () => boolean;
   metricName: () => string;
+  /// The bars hold a min, max or p90, which do not add up across nodes.
+  extreme: () => boolean;
+  /// Power samples that can be added up as energy.
+  addsAsEnergy: () => boolean;
   /// Energy charted as cost.
   cost: () => boolean;
   stacked: () => boolean;
@@ -102,6 +107,10 @@ export type TrendsSpec = {
   icon: string;
   /// Whether the page offers the stacked choice; a page whose charts must net their signs always stacks.
   stackable: boolean;
+  /// Asks for each series' figures over the whole window.
+  range?: boolean;
+  /// Whether an answer can be charted as min, max or p90. Every one can when absent.
+  extremes?: (body: any) => boolean;
   controls?: (page: TrendsPage) => any[];
   above?: (page: TrendsPage) => any[];
   below?: (page: TrendsPage) => any[];
@@ -226,7 +235,22 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
   const unitsOf = (m: string) => (chartable().find(x => x.metric === m) || { units: '' }).units;
   const epochOf = (m: string) => (chartable().find(x => x.metric === m) || {}).epoch || '';
   const rate = () => RATES.includes(unitsOf(metricSel.value));
-  const metricName = () => LABELS[metricSel.value] || metricSel.value;
+  const stat = statSelect(() => { syncStack(); load(); });
+  const statLab = el('label', { class: 'ld-inst' }, 'use ', stat.sel);
+  let hasStats = true;
+  /// Energy and cost are always totals.
+  const statNow = () => (rate() && hasStats ? stat.sel.value : 'last');
+  const extreme = () => isExtreme(statNow());
+  const syncStat = () => { statLab.hidden = !rate() || !hasStats; };
+  const statQuery = () => (statNow() === 'last' ? '' : `&stat=${statNow()}`) + (spec.range && rate() ? '&range=1' : '');
+  /// Notes what the answer supports. True when it has to be asked for again.
+  const readStats = (b: any) => {
+    if (!b?.ok || !rate()) return false;
+    hasStats = b.stats !== false;
+    syncStat();
+    return stat.allowExtremes(!spec.extremes || spec.extremes(b)) && isExtreme(b.stat || '');
+  };
+  const metricName = () => (statNow() === 'last' ? '' : `${statName(statNow())} `) + (LABELS[metricSel.value] || metricSel.value);
   const cost = () => metricSel.value === 'cost';
   // Only power and the energy counter are offered; per day is read from its daily totals.
   const measured = () => METRICS.filter(m => m.metric !== 'cost' && (m.epoch || '') !== 'period');
@@ -265,7 +289,7 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
   logBox.type = 'checkbox';
   logBox.title = 'Use a logarithmic scale.';
   // Lines and log scales are never stacked.
-  const syncStack = () => { stackBox.disabled = chartSel.value === 'line' || logBox.checked; };
+  const syncStack = () => { stackBox.disabled = chartSel.value === 'line' || logBox.checked || extreme(); };
   logBox.onchange = () => { syncStack(); draw(); };
   chartSel.onchange = () => { syncStack(); draw(); };
   stackBox.onchange = () => draw();
@@ -376,7 +400,7 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
   };
 
   const describe = () => {
-    if (perDay()) { desc.textContent = `${PERIOD_WORD[period()]} ${metricName()} totals.`; return; }
+    if (perDay()) { desc.textContent = `${PERIOD_WORD[period()]} ${rate() ? (statNow() === 'last' ? 'latest ' : '') + metricName() : `${metricName()} totals`}.`; return; }
     const every = body?.stepSeconds ? `every ${durationText(body.stepSeconds)}` : 'sampled';
     desc.textContent = `${metricName().charAt(0).toUpperCase()}${metricName().slice(1)}${body?.deltas ? ' change' : ''}, ${every}.`;
   };
@@ -457,13 +481,14 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
     const step = choice === 'auto' || daily(choice) ? fit : Math.max(Number(choice), fit);
     const query = `from=${encodeURIComponent(new Date(span.from).toISOString())}`
       + `&to=${encodeURIComponent(new Date(span.to).toISOString())}`
-      + `&step=${step}&metric=${encodeURIComponent(asked())}`;
+      + `&step=${step}&metric=${encodeURIComponent(asked())}` + statQuery();
     let r: any;
     try { r = await api(withInstance('/api/flow/series?' + query, instSel)); }
     catch (e: any) { r = { body: { ok: false, message: 'Could not reach the bridge: ' + (e?.message || 'the request failed') } }; }
     // Superseded by a newer pick.
     if (picked !== span) return;
     const b = r.body;
+    if (readStats(b)) { loadPicked(); return; }
     const epoch = epochOf(metricSel.value);
     if (b?.ok && (epoch === 'lifetime' || epoch === 'period')) toDeltas(b);
     priced(b);
@@ -477,17 +502,19 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
     opts.textContent = `${pick(rangeSel)} · ${pick(metricSel)} ${bar.classList.contains('opts-open') ? '▴' : '▾'}`;
     opts.title = 'Chart options';
   }
-  const load = async () => {
+  const load = async (): Promise<void> => {
+    syncStat(); syncStack();
     status.textContent = 'loading…';
     const p = plan();
     const counterEpoch = epochOf(metricSel.value);
     // Per day over a custom range: the days ending on its last one.
     const span = spanOfRange(rangeSel.value);
     const range = p.used == null && span ? `days=${customDays()}&at=${encodeURIComponent(new Date(span.to).toISOString())}` : rangeSel.value;
-    const query = range + (p.used != null ? `&step=${p.used}` : per() ? `&per=${per()}` : '') + '&metric=' + encodeURIComponent(asked(p.used == null));
+    const query = range + (p.used != null ? `&step=${p.used}` : per() ? `&per=${per()}` : '') + '&metric=' + encodeURIComponent(asked(p.used == null)) + statQuery();
     let r: any;
     try { r = await api(withInstance('/api/flow/series?' + query, instSel)); }
     catch (e: any) { r = { body: { ok: false, message: 'Could not reach the bridge: ' + (e?.message || 'the request failed') } }; }
+    if (readStats(r.body)) return load();
     body = r.body;
     if (body?.ok && !body.days && (counterEpoch === 'lifetime' || counterEpoch === 'period')) toDeltas(body);
     priced(body);
@@ -505,8 +532,9 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
   };
 
   const page: TrendsPage = {
-    sec, charts, status, body: () => body, load, draw, days, perDay, period, summable, rate, metricName, cost,
-    stacked: () => stackBox.checked && chartSel.value !== 'line' && !logBox.checked,
+    sec, charts, status, body: () => body, load, draw, days, perDay, period, summable, rate, metricName, cost, extreme,
+    addsAsEnergy: () => rate() && !perDay() && !extreme() && body?.units === 'W' && Number(body?.stepSeconds) > 0,
+    stacked: () => stackBox.checked && chartSel.value !== 'line' && !logBox.checked && !extreme(),
     log: () => logBox.checked,
     kind: () => chartSel.value as 'bar' | 'line' | 'area', fitTo, leadHeight, section, statusLine, showRange,
   };
@@ -520,6 +548,7 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
     rangeLab,
     el('label', { class: 'ld-inst' }, 'every ', intervalSel),
     el('label', { class: 'ld-inst' }, 'of ', metricSel),
+    statLab,
     el('label', { class: 'ld-inst' }, 'as ', chartSel),
     ...(spec.stackable ? [el('label', { class: 'ld-inst' }, stackBox, ' stacked')] : []),
     el('label', { class: 'ld-inst' }, logBox, ' log scale'),

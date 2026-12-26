@@ -102,6 +102,7 @@ public sealed class LocalHistoryWriterService(Config cfg, IFlowValueSource live,
                         store.Rollup(node, metric, now);
                     store.Trim(now);
                     Summarise(data, now);
+                    FillStats(series, now);
                 }
                 catch (Exception ex) { Log.Warning($"Local history: housekeeping failed ({ex.Message})."); }
             }
@@ -115,6 +116,19 @@ public sealed class LocalHistoryWriterService(Config cfg, IFlowValueSource live,
     {
         var history = new Integrations.Local.LocalFlowHistory(cfg, store);
         return new(history, new DailyEnergy(history));
+    }
+
+    /// <summary>The longest one pass spends on min, max and average; a backfill carries on in the next.</summary>
+    private static readonly TimeSpan StatsBudget = TimeSpan.FromMinutes(1);
+
+    private void FillStats(IReadOnlyList<(string Node, string Metric)> series, DateTime now)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        foreach (var (node, metric) in series)
+        {
+            if (clock.Elapsed > StatsBudget) return;
+            store.Stats.Fill(node, metric, now);
+        }
     }
 
     private void Summarise(PduData data, DateTime now)

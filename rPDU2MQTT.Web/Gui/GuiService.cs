@@ -519,11 +519,11 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
         }
     }
 
-    /// <summary>One value per node per day across a window, or per week, month or year of daily totals.</summary>
+    /// <summary>One value per node per day across a window, or per week, month or year.</summary>
     private async Task<object> BuildSeriesAsync(string? instance, string metric, IReadOnlyList<DateTime> when,
                                                 IReadOnlyList<string>? labels, string? partialLabel, CancellationToken ct,
                                                 int? requestedStepSeconds = null, IReadOnlyCollection<string>? only = null, bool legs = false,
-                                                EnergySpan? per = null)
+                                                EnergySpan? per = null, ReadingStat stat = ReadingStat.Last, bool range = false, DateTime? until = null)
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(TimeSpan.FromSeconds(60));
@@ -549,9 +549,52 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
             if (lanes.Count == 0) return new { ok = false, message = "No nodes to chart yet." };
 
             var daily = labels is not null && string.Equals(metric, FlowSpan.SpannableMetric, StringComparison.OrdinalIgnoreCase);
-            if (per is not null && !daily) return new { ok = false, message = $"Only {FlowSpan.SpannableMetric} is added up by week, month or year." };
+            if (per is not null && !daily && FlowUnits.Epoch(metric) != "instant")
+                return new { ok = false, message = $"Only {FlowSpan.SpannableMetric} is added up by week, month or year." };
+            var hasStats = history.HasStats(metric);
+            if (stat != ReadingStat.Last && !hasStats)
+                return new { ok = false, message = $"{history.Id} only gives the latest {metric} reading of each period." };
+            var stepSeconds = when.Count > 1 ? (int)(when[1] - when[0]).TotalSeconds : 0;
+            var startHour = config.EnergyFlow.Aggregation.PeriodStartHour;
+
+            // The stretch each value covers.
+            List<(DateTime From, DateTime To)> stretches;
+            if (labels is not null)
+            {
+                DateTime Ends(DateTime at) => EnergyPeriod.NextRollover(at, PeriodZone, startHour) is var next && next - at <= TimeSpan.FromMinutes(1) ? next : at;
+                stretches = [.. when.Select(at => (EnergyPeriod.PeriodStart(at, PeriodZone, startHour), Ends(at)))];
+                if (per is { } period && !daily)
+                {
+                    var groups = EnergyTotals.Group(period, [.. when.Zip(labels, (at, day) => (at, day, day != partialLabel))]);
+                    var first = 0;
+                    stretches = [.. groups.Select(g => (stretches[first].From, stretches[(first += g.Days.Count) - 1].To))];
+                    when = [.. groups.Select(g => g.Days[^1].AtUtc)];
+                    starts = [.. stretches.Select(s => s.From)];
+                    labels = [.. groups.Select(g => EnergySpans.Key(period, g.Start))];
+                    if (partialLabel is not null) partialLabel = labels[^1];
+                }
+            }
+            else
+            {
+                IReadOnlyList<DateTime> ends = until is { } end && end - when[^1] >= TimeSpan.FromMinutes(1) ? [.. when, end] : when;
+                stretches = [.. ends.Zip(ends.Skip(1))];
+                if (stat != ReadingStat.Last && stretches.Count > 0) when = [.. stretches.Select(s => s.To)];
+            }
+
             IReadOnlyList<IReadOnlyDictionary<string, double>> perDay;
-            if (per is { } span)
+            if (stat != ReadingStat.Last)
+            {
+                var found = stretches.Select(_ => new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase)).ToList();
+                foreach (var lane in lanes)
+                {
+                    cts.Token.ThrowIfCancellationRequested();
+                    var stats = history.Stats(lane.Id, metric, stretches, stat == ReadingStat.P90);
+                    for (var i = 0; i < stats.Count; i++)
+                        if (stats[i]?.Of(stat) is { } value && !double.IsNaN(value)) found[i][lane.Id] = value;
+                }
+                perDay = found;
+            }
+            else if (per is { } span && daily)
             {
                 var energy = new EnergyShape(shape, config.EnergyFlow);
                 var groups = EnergyTotals.Group(span, [.. when.Zip(labels!, (at, day) => (at, day, day != partialLabel))]);
@@ -582,6 +625,15 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                 perDay = daily ? UntrackedSeries.ApplyDaily(untracked, filled) : UntrackedSeries.Apply(untracked, filled);
             }
 
+            // Periods before the first reading are left out.
+            if (per is not null && !daily && perDay.TakeWhile(p => p.Count == 0).Count() is var empty && empty > 0 && empty < perDay.Count)
+            {
+                perDay = [.. perDay.Skip(empty)];
+                when = [.. when.Skip(empty)];
+                starts = [.. starts!.Skip(empty)];
+                labels = [.. labels!.Skip(empty)];
+            }
+
             var drawn = lanes
                 .Select(n => new
                 {
@@ -589,6 +641,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                     label = n.Label,
                     kind = n.Kind,
                     tags = n.Tags,
+                    range = range && hasStats && stretches.Count > 0 ? history.Stats(n.Id, metric, [(stretches[0].From, stretches[^1].To)], true)[0] : null,
                     values = perDay.Select(day => day.TryGetValue(n.Id, out var v) ? (double?)v : null).ToList(),
                 })
                 // Skip nodes with no data in the window.
@@ -612,6 +665,10 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                     return new
                     {
                         s.node, s.label, s.kind, s.tags, s.values,
+                        range = s.range is not { } r ? null : new
+                        {
+                            r.Min, r.MinAt, r.Max, r.MaxAt, r.Avg, r.Last, p90 = double.IsNaN(r.P90) ? (double?)null : r.P90, r.CoveredSeconds,
+                        },
                         within = holder is null ? null : holder + suffix,
                         // Every charted node that already counts this one.
                         counted = ids.Where(o => CountOnce.CountedBy(config.EnergyFlow, baseId, [o], topology) is not null)
@@ -630,6 +687,9 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                 metric,
                 units = FlowUnits.Canonical(metric),
                 source = history.Id,
+                stat = stat.ToString().ToLowerInvariant(),
+                // Whether anything but the latest reading can be asked for.
+                stats = hasStats,
                 // Day key the counters re-base on.
                 days = labels,
                 per = per?.ToString().ToLowerInvariant(),
@@ -637,7 +697,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                 at = when.Select(w => DateTime.SpecifyKind(w, DateTimeKind.Utc)).ToList(),
                 // The last bar is a period still in progress.
                 partial = partialLabel,
-                stepSeconds = when.Count > 1 ? (int)(when[1] - when[0]).TotalSeconds : 0,
+                stepSeconds = labels is null ? stepSeconds : when.Count > 1 ? (int)(when[1] - when[0]).TotalSeconds : 0,
                 requestedStepSeconds,
                 series,
             };
@@ -2292,6 +2352,9 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
         // One value per node per day over a window, for the Trends page.
         app.MapGet("/api/flow/series", async (HttpContext ctx) =>
         {
+            // ?stat=avg|min|max|p90 charts that of each step or period instead of its latest reading; ?range=1 adds all of them over the window.
+            var stat = Enum.TryParse<ReadingStat>(ctx.Request.Query["stat"].ToString(), ignoreCase: true, out var st0) && Enum.IsDefined(st0) ? st0 : ReadingStat.Last;
+            var range = ctx.Request.Query["range"] == "1";
             // ?legs=1 adds each two-pole breaker's leg channels.
             var legs = ctx.Request.Query["legs"] == "1";
             var only = ctx.Request.Query["nodes"].ToString().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -2310,7 +2373,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                 var stepPicked = SeriesWindow.ClampStep(int.TryParse(ctx.Request.Query["step"].ToString(), out var sp) ? sp : null, 300);
                 var metricPicked = string.IsNullOrWhiteSpace(ctx.Request.Query["metric"]) ? FlowGraphBuilder.DefaultMetric : ctx.Request.Query["metric"].ToString();
                 return Results.Json(await BuildSeriesAsync(ctx.Request.Query["instance"], metricPicked,
-                    SeriesWindow.Instants(picked.From, picked.To, stepPicked), null, null, ctx.RequestAborted, stepPicked, only, legs), ConfigSchema.Json);
+                    SeriesWindow.Instants(picked.From, picked.To, stepPicked), null, null, ctx.RequestAborted, stepPicked, only, legs, stat: stat, range: range, until: picked.To), ConfigSchema.Json);
             }
 
             if (ctx.Request.Query["today"] == "1")
@@ -2322,7 +2385,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                 var stepToday = SeriesWindow.ClampStep(int.TryParse(ctx.Request.Query["step"].ToString(), out var ts) ? ts : null, 300);
                 var metricToday = string.IsNullOrWhiteSpace(ctx.Request.Query["metric"]) ? FlowGraphBuilder.DefaultMetric : ctx.Request.Query["metric"].ToString();
                 return Results.Json(await BuildSeriesAsync(ctx.Request.Query["instance"], metricToday,
-                    SeriesWindow.Instants(began, end, stepToday), null, null, ctx.RequestAborted, stepToday, only, legs), ConfigSchema.Json);
+                    SeriesWindow.Instants(began, end, stepToday), null, null, ctx.RequestAborted, stepToday, only, legs, stat: stat, range: range, until: end), ConfigSchema.Json);
             }
 
             if (int.TryParse(ctx.Request.Query["minutes"].ToString(), out var mins))
@@ -2331,7 +2394,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                 var span = TimeSpan.FromMinutes(Math.Clamp(mins, 5, SeriesWindow.MaxMinutes));
                 var metricNow = string.IsNullOrWhiteSpace(ctx.Request.Query["metric"]) ? FlowGraphBuilder.DefaultMetric : ctx.Request.Query["metric"].ToString();
                 return Results.Json(await BuildSeriesAsync(ctx.Request.Query["instance"], metricNow,
-                    SeriesWindow.Instants(end - span, end, step), null, null, ctx.RequestAborted, step, only, legs), ConfigSchema.Json);
+                    SeriesWindow.Instants(end - span, end, step), null, null, ctx.RequestAborted, step, only, legs, stat: stat, range: range, until: end), ConfigSchema.Json);
             }
 
             // ?per=week|month|year adds the days up. Up to a year of days, or ten added up.
@@ -2347,14 +2410,14 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                 var stepDays = SeriesWindow.ClampStep(sd, 3600);
                 var (from, _) = EnergyPeriod.Window(end, zone, config.EnergyFlow.Aggregation.PeriodStartHour, days - 1);
                 return Results.Json(await BuildSeriesAsync(ctx.Request.Query["instance"], metric,
-                    SeriesWindow.Instants(from, end, stepDays), null, null, ctx.RequestAborted, stepDays, only, legs), ConfigSchema.Json);
+                    SeriesWindow.Instants(from, end, stepDays), null, null, ctx.RequestAborted, stepDays, only, legs, stat: stat, range: range, until: end), ConfigSchema.Json);
             }
 
             // Each day read at its own rollover.
             var periods = EnergyPeriod.RecentPeriodEnds(end, zone, config.EnergyFlow.Aggregation.PeriodStartHour, days);
             return Results.Json(await BuildSeriesAsync(ctx.Request.Query["instance"], metric,
                 periods.Select(p => p.AtUtc).ToList(), periods.Select(p => p.Day).ToList(),
-                periods[^1].Complete ? null : periods[^1].Day, ctx.RequestAborted, null, only, legs, per), ConfigSchema.Json);
+                periods[^1].Complete ? null : periods[^1].Day, ctx.RequestAborted, null, only, legs, per, stat, range), ConfigSchema.Json);
         });
 
         // Exported history metrics with units.

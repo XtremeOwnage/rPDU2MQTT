@@ -28,6 +28,7 @@ const MODULES = [
   'managed-nodes.ts',
   'breaker-legs.ts',
   'context-menu.ts',
+  'aggregation.ts',
   'history-sheet.ts',
   'energy-diagram.ts',
   'flow-banners.ts',

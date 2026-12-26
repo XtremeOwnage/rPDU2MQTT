@@ -1,5 +1,6 @@
 import { api, btn, closeSheet, el, formatMeasure, openSheet } from './helpers.js';
 import { tempUnit, toTemp } from './temp-units.js';
+import { isExtreme, statName, statSelect } from './aggregation.js';
 import { sparkline, type Line } from './charts.js';
 import { editNodeOnNextOpen } from './sections/nodes.js';
 import { currentRange, rangeLabel, rangeSpan } from './history-control.js';
@@ -79,6 +80,11 @@ export function openHistorySheet(o: HistoryRequest) {
   const logBox = el('input', { title: 'Use a logarithmic scale.' }) as HTMLInputElement;
   logBox.type = 'checkbox';
   logBox.onchange = () => load();
+  const stat = statSelect(() => load());
+  // Several nodes are added up into one line.
+  stat.allowExtremes(nodes.length < 2);
+  const statLab = el('label', { class: 'ld-inst' }, 'use ', stat.sel);
+  let hasStats = true;
 
   const load = async () => {
     if (!nodes.length) {
@@ -89,12 +95,20 @@ export function openHistorySheet(o: HistoryRequest) {
     plot.innerHTML = '';
     note.textContent = 'Reading…';
     let r: any;
-    try { r = await api(`/api/flow/series?${window}&metric=${metricNow}${legs.length ? '&legs=1' : ''}`); }
+    const reading = !metricNow.startsWith('energy');
+    statLab.hidden = !reading || !hasStats;
+    const use = reading && hasStats ? stat.sel.value : 'last';
+    const wanted = `&nodes=${encodeURIComponent([...nodes, ...parts].join(','))}`;
+    try { r = await api(`/api/flow/series?${window}&metric=${metricNow}${wanted}${legs.length ? '&legs=1' : ''}${use === 'last' ? '' : `&stat=${use}`}${reading ? '&range=1' : ''}`); }
     catch (e: any) { r = { body: { ok: false, message: e?.message || 'the request failed' } }; }
     const body = r?.body;
     if (!body?.ok) { note.textContent = body?.message || 'Could not read the history.'; return; }
+    if (reading) { hasStats = body.stats !== false; statLab.hidden = !hasStats; }
     if (metricNow === 'temperature') {
-      (body.series || []).forEach((s: any) => { s.values = (s.values || []).map((v: any) => (typeof v === 'number' ? toTemp(v) : v)); });
+      (body.series || []).forEach((s: any) => {
+        s.values = (s.values || []).map((v: any) => (typeof v === 'number' ? toTemp(v) : v));
+        if (s.range) ['min', 'max', 'avg', 'last', 'p90'].forEach(k => { if (s.range[k] != null) s.range[k] = toTemp(s.range[k]); });
+      });
       body.units = tempUnit();
     }
     const all = body.series || [];
@@ -103,6 +117,7 @@ export function openHistorySheet(o: HistoryRequest) {
     const split = legBox.checked && ofLegs.length > 0;
     const series = !own.length && legs.length && ofLegs.length === legs.length && ADDS_UP.has(metricNow) ? ofLegs : own;
     if (!series.length && !split) { note.textContent = `The history backend holds nothing for ${nodes.join(', ')} in this window.`; return; }
+    if (series.length > 1 && isExtreme(use)) { note.textContent = `No ${statName(use)} for a sum of its legs.`; return; }
     // A missing reading at any moment makes the total null.
     const at: string[] = body.at || [];
     const values = at.map((_, i) => {
@@ -125,17 +140,20 @@ export function openHistorySheet(o: HistoryRequest) {
       lines: split ? lines : undefined,
     }));
     const amount = (v: number) => formatMeasure(Number(v.toFixed(2)), units);
-    const summary = (vs: (number | null)[], from: string) => {
+    const moment = (iso: string) => new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    const summary = (vs: (number | null)[], from: string, whole?: any) => {
       const known = vs.filter((v): v is number => v != null);
       if (!known.length) return `No readings stored for ${from} in this window.`;
+      if (whole) return `${known.length} of ${vs.length} readings · peak ${amount(whole.max)} at ${moment(whole.maxAt)} · low ${amount(whole.min)} at ${moment(whole.minAt)}`
+        + ` · average ${amount(whole.avg)}${whole.p90 == null ? '' : ` · p90 ${amount(whole.p90)}`} · latest ${amount(whole.last)} · from ${from}`;
       const peak = known.reduce((a, v) => Math.max(a, v), -Infinity);
       const peakAt = when(vs.findIndex(v => v === peak));
       return `${known.length} of ${vs.length} readings · peak ${amount(peak)}${peakAt ? ` at ${peakAt}` : ''}`
         + ` · average ${amount(known.reduce((a, v) => a + v, 0) / known.length)} · latest ${amount(known[known.length - 1])} · from ${from}`;
     };
     note.textContent = '';
-    if (split) ofLegs.forEach((s: any, i: number) => note.appendChild(el('div', { text: `${lines[i].label}: ${summary(lines[i].values, s.node)}` })));
-    else note.textContent = summary(values, nodes.join(nodes.length > 1 && values.every(v => v == null) ? ', ' : ' + '));
+    if (split) ofLegs.forEach((s: any, i: number) => note.appendChild(el('div', { text: `${lines[i].label}: ${summary(lines[i].values, s.node, s.range)}` })));
+    else note.textContent = summary(values, nodes.join(nodes.length > 1 && values.every(v => v == null) ? ', ' : ' + '), series.length === 1 ? series[0].range : undefined);
 
     breakdown.innerHTML = '';
     if (legs.length) strips(legs, 'Its legs', all, units);
@@ -188,6 +206,7 @@ export function openHistorySheet(o: HistoryRequest) {
   metricSel.value = metricNow;
   metricSel.onchange = () => { metricNow = metricSel.value; load(); };
   picker.appendChild(el('label', { class: 'ld-inst' }, 'Show ', metricSel));
+  picker.appendChild(statLab);
   picker.appendChild(el('label', { class: 'ld-inst' }, logBox, ' log scale'));
   if (legs.length > 1) picker.appendChild(el('label', { class: 'ld-inst' }, legBox, ' split by leg'));
 

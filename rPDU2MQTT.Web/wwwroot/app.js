@@ -2698,6 +2698,34 @@ function makeMenu(host     , cls = 'ctx-menu', onClose             ) {
   return { el: menu, open, close, isOpen: () => !menu.hidden };
 }
 
+// ── aggregation.ts ──────────────────────────────────────────────
+
+/// How a stretch of readings becomes one value.
+
+const STATS                   = [['last', 'latest'], ['avg', 'average'], ['min', 'min'], ['max', 'max'], ['p90', 'p90']];
+
+/// Those of several nodes cannot be added up: they happen at different times.
+const isExtreme = (stat        ) => stat === 'min' || stat === 'max' || stat === 'p90';
+
+const statName = (stat        ) => STATS.find(([v]) => v === stat)?.[1] || stat;
+
+function statSelect(changed            ) {
+  const sel = el('select', { class: 'stat-select', title: 'Which reading of each interval to chart.' })                     ;
+  STATS.forEach(([v, t]) => sel.appendChild(el('option', { value: v, text: t })));
+  sel.value = 'last';
+  sel.onchange = changed;
+  return {
+    sel,
+    /// Offers min, max and p90, or puts the choice back to latest. True when the choice changed.
+    allowExtremes: (on         ) => {
+      Array.from(sel.children).forEach((o     ) => { o.disabled = !on && isExtreme(o.value); });
+      if (on || !isExtreme(sel.value)) return false;
+      sel.value = 'last';
+      return true;
+    },
+  };
+}
+
 // ── history-sheet.ts ────────────────────────────────────────────
 
 const HISTORY_WINDOWS                     = [
@@ -2756,6 +2784,11 @@ function openHistorySheet(o                ) {
   const logBox = el('input', { title: 'Use a logarithmic scale.' })                    ;
   logBox.type = 'checkbox';
   logBox.onchange = () => load();
+  const stat = statSelect(() => load());
+  // Several nodes are added up into one line.
+  stat.allowExtremes(nodes.length < 2);
+  const statLab = el('label', { class: 'ld-inst' }, 'use ', stat.sel);
+  let hasStats = true;
 
   const load = async () => {
     if (!nodes.length) {
@@ -2766,12 +2799,20 @@ function openHistorySheet(o                ) {
     plot.innerHTML = '';
     note.textContent = 'Reading…';
     let r     ;
-    try { r = await api(`/api/flow/series?${window}&metric=${metricNow}${legs.length ? '&legs=1' : ''}`); }
+    const reading = !metricNow.startsWith('energy');
+    statLab.hidden = !reading || !hasStats;
+    const use = reading && hasStats ? stat.sel.value : 'last';
+    const wanted = `&nodes=${encodeURIComponent([...nodes, ...parts].join(','))}`;
+    try { r = await api(`/api/flow/series?${window}&metric=${metricNow}${wanted}${legs.length ? '&legs=1' : ''}${use === 'last' ? '' : `&stat=${use}`}${reading ? '&range=1' : ''}`); }
     catch (e     ) { r = { body: { ok: false, message: e?.message || 'the request failed' } }; }
     const body = r?.body;
     if (!body?.ok) { note.textContent = body?.message || 'Could not read the history.'; return; }
+    if (reading) { hasStats = body.stats !== false; statLab.hidden = !hasStats; }
     if (metricNow === 'temperature') {
-      (body.series || []).forEach((s     ) => { s.values = (s.values || []).map((v     ) => (typeof v === 'number' ? toTemp(v) : v)); });
+      (body.series || []).forEach((s     ) => {
+        s.values = (s.values || []).map((v     ) => (typeof v === 'number' ? toTemp(v) : v));
+        if (s.range) ['min', 'max', 'avg', 'last', 'p90'].forEach(k => { if (s.range[k] != null) s.range[k] = toTemp(s.range[k]); });
+      });
       body.units = tempUnit();
     }
     const all = body.series || [];
@@ -2780,6 +2821,7 @@ function openHistorySheet(o                ) {
     const split = legBox.checked && ofLegs.length > 0;
     const series = !own.length && legs.length && ofLegs.length === legs.length && ADDS_UP.has(metricNow) ? ofLegs : own;
     if (!series.length && !split) { note.textContent = `The history backend holds nothing for ${nodes.join(', ')} in this window.`; return; }
+    if (series.length > 1 && isExtreme(use)) { note.textContent = `No ${statName(use)} for a sum of its legs.`; return; }
     // A missing reading at any moment makes the total null.
     const at           = body.at || [];
     const values = at.map((_, i) => {
@@ -2802,17 +2844,20 @@ function openHistorySheet(o                ) {
       lines: split ? lines : undefined,
     }));
     const amount = (v        ) => formatMeasure(Number(v.toFixed(2)), units);
-    const summary = (vs                   , from        ) => {
+    const moment = (iso        ) => new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    const summary = (vs                   , from        , whole      ) => {
       const known = vs.filter((v)              => v != null);
       if (!known.length) return `No readings stored for ${from} in this window.`;
+      if (whole) return `${known.length} of ${vs.length} readings · peak ${amount(whole.max)} at ${moment(whole.maxAt)} · low ${amount(whole.min)} at ${moment(whole.minAt)}`
+        + ` · average ${amount(whole.avg)}${whole.p90 == null ? '' : ` · p90 ${amount(whole.p90)}`} · latest ${amount(whole.last)} · from ${from}`;
       const peak = known.reduce((a, v) => Math.max(a, v), -Infinity);
       const peakAt = when(vs.findIndex(v => v === peak));
       return `${known.length} of ${vs.length} readings · peak ${amount(peak)}${peakAt ? ` at ${peakAt}` : ''}`
         + ` · average ${amount(known.reduce((a, v) => a + v, 0) / known.length)} · latest ${amount(known[known.length - 1])} · from ${from}`;
     };
     note.textContent = '';
-    if (split) ofLegs.forEach((s     , i        ) => note.appendChild(el('div', { text: `${lines[i].label}: ${summary(lines[i].values, s.node)}` })));
-    else note.textContent = summary(values, nodes.join(nodes.length > 1 && values.every(v => v == null) ? ', ' : ' + '));
+    if (split) ofLegs.forEach((s     , i        ) => note.appendChild(el('div', { text: `${lines[i].label}: ${summary(lines[i].values, s.node, s.range)}` })));
+    else note.textContent = summary(values, nodes.join(nodes.length > 1 && values.every(v => v == null) ? ', ' : ' + '), series.length === 1 ? series[0].range : undefined);
 
     breakdown.innerHTML = '';
     if (legs.length) strips(legs, 'Its legs', all, units);
@@ -2865,6 +2910,7 @@ function openHistorySheet(o                ) {
   metricSel.value = metricNow;
   metricSel.onchange = () => { metricNow = metricSel.value; load(); };
   picker.appendChild(el('label', { class: 'ld-inst' }, 'Show ', metricSel));
+  picker.appendChild(statLab);
   picker.appendChild(el('label', { class: 'ld-inst' }, logBox, ' log scale'));
   if (legs.length > 1) picker.appendChild(el('label', { class: 'ld-inst' }, legBox, ' split by leg'));
 
@@ -13577,7 +13623,22 @@ function trendsPage(nav     , sections     , spec            ) {
   const unitsOf = (m        ) => (chartable().find(x => x.metric === m) || { units: '' }).units;
   const epochOf = (m        ) => (chartable().find(x => x.metric === m) || {}).epoch || '';
   const rate = () => RATES.includes(unitsOf(metricSel.value));
-  const metricName = () => LABELS[metricSel.value] || metricSel.value;
+  const stat = statSelect(() => { syncStack(); load(); });
+  const statLab = el('label', { class: 'ld-inst' }, 'use ', stat.sel);
+  let hasStats = true;
+  /// Energy and cost are always totals.
+  const statNow = () => (rate() && hasStats ? stat.sel.value : 'last');
+  const extreme = () => isExtreme(statNow());
+  const syncStat = () => { statLab.hidden = !rate() || !hasStats; };
+  const statQuery = () => (statNow() === 'last' ? '' : `&stat=${statNow()}`) + (spec.range && rate() ? '&range=1' : '');
+  /// Notes what the answer supports. True when it has to be asked for again.
+  const readStats = (b     ) => {
+    if (!b?.ok || !rate()) return false;
+    hasStats = b.stats !== false;
+    syncStat();
+    return stat.allowExtremes(!spec.extremes || spec.extremes(b)) && isExtreme(b.stat || '');
+  };
+  const metricName = () => (statNow() === 'last' ? '' : `${statName(statNow())} `) + (LABELS[metricSel.value] || metricSel.value);
   const cost = () => metricSel.value === 'cost';
   // Only power and the energy counter are offered; per day is read from its daily totals.
   const measured = () => METRICS.filter(m => m.metric !== 'cost' && (m.epoch || '') !== 'period');
@@ -13616,7 +13677,7 @@ function trendsPage(nav     , sections     , spec            ) {
   logBox.type = 'checkbox';
   logBox.title = 'Use a logarithmic scale.';
   // Lines and log scales are never stacked.
-  const syncStack = () => { stackBox.disabled = chartSel.value === 'line' || logBox.checked; };
+  const syncStack = () => { stackBox.disabled = chartSel.value === 'line' || logBox.checked || extreme(); };
   logBox.onchange = () => { syncStack(); draw(); };
   chartSel.onchange = () => { syncStack(); draw(); };
   stackBox.onchange = () => draw();
@@ -13727,7 +13788,7 @@ function trendsPage(nav     , sections     , spec            ) {
   };
 
   const describe = () => {
-    if (perDay()) { desc.textContent = `${PERIOD_WORD[period()]} ${metricName()} totals.`; return; }
+    if (perDay()) { desc.textContent = `${PERIOD_WORD[period()]} ${rate() ? (statNow() === 'last' ? 'latest ' : '') + metricName() : `${metricName()} totals`}.`; return; }
     const every = body?.stepSeconds ? `every ${durationText(body.stepSeconds)}` : 'sampled';
     desc.textContent = `${metricName().charAt(0).toUpperCase()}${metricName().slice(1)}${body?.deltas ? ' change' : ''}, ${every}.`;
   };
@@ -13808,13 +13869,14 @@ function trendsPage(nav     , sections     , spec            ) {
     const step = choice === 'auto' || daily(choice) ? fit : Math.max(Number(choice), fit);
     const query = `from=${encodeURIComponent(new Date(span.from).toISOString())}`
       + `&to=${encodeURIComponent(new Date(span.to).toISOString())}`
-      + `&step=${step}&metric=${encodeURIComponent(asked())}`;
+      + `&step=${step}&metric=${encodeURIComponent(asked())}` + statQuery();
     let r     ;
     try { r = await api(withInstance('/api/flow/series?' + query, instSel)); }
     catch (e     ) { r = { body: { ok: false, message: 'Could not reach the bridge: ' + (e?.message || 'the request failed') } }; }
     // Superseded by a newer pick.
     if (picked !== span) return;
     const b = r.body;
+    if (readStats(b)) { loadPicked(); return; }
     const epoch = epochOf(metricSel.value);
     if (b?.ok && (epoch === 'lifetime' || epoch === 'period')) toDeltas(b);
     priced(b);
@@ -13828,17 +13890,19 @@ function trendsPage(nav     , sections     , spec            ) {
     opts.textContent = `${pick(rangeSel)} · ${pick(metricSel)} ${bar.classList.contains('opts-open') ? '▴' : '▾'}`;
     opts.title = 'Chart options';
   }
-  const load = async () => {
+  const load = async ()                => {
+    syncStat(); syncStack();
     status.textContent = 'loading…';
     const p = plan();
     const counterEpoch = epochOf(metricSel.value);
     // Per day over a custom range: the days ending on its last one.
     const span = spanOfRange(rangeSel.value);
     const range = p.used == null && span ? `days=${customDays()}&at=${encodeURIComponent(new Date(span.to).toISOString())}` : rangeSel.value;
-    const query = range + (p.used != null ? `&step=${p.used}` : per() ? `&per=${per()}` : '') + '&metric=' + encodeURIComponent(asked(p.used == null));
+    const query = range + (p.used != null ? `&step=${p.used}` : per() ? `&per=${per()}` : '') + '&metric=' + encodeURIComponent(asked(p.used == null)) + statQuery();
     let r     ;
     try { r = await api(withInstance('/api/flow/series?' + query, instSel)); }
     catch (e     ) { r = { body: { ok: false, message: 'Could not reach the bridge: ' + (e?.message || 'the request failed') } }; }
+    if (readStats(r.body)) return load();
     body = r.body;
     if (body?.ok && !body.days && (counterEpoch === 'lifetime' || counterEpoch === 'period')) toDeltas(body);
     priced(body);
@@ -13856,8 +13920,9 @@ function trendsPage(nav     , sections     , spec            ) {
   };
 
   const page             = {
-    sec, charts, status, body: () => body, load, draw, days, perDay, period, summable, rate, metricName, cost,
-    stacked: () => stackBox.checked && chartSel.value !== 'line' && !logBox.checked,
+    sec, charts, status, body: () => body, load, draw, days, perDay, period, summable, rate, metricName, cost, extreme,
+    addsAsEnergy: () => rate() && !perDay() && !extreme() && body?.units === 'W' && Number(body?.stepSeconds) > 0,
+    stacked: () => stackBox.checked && chartSel.value !== 'line' && !logBox.checked && !extreme(),
     log: () => logBox.checked,
     kind: () => chartSel.value                           , fitTo, leadHeight, section, statusLine, showRange,
   };
@@ -13871,6 +13936,7 @@ function trendsPage(nav     , sections     , spec            ) {
     rangeLab,
     el('label', { class: 'ld-inst' }, 'every ', intervalSel),
     el('label', { class: 'ld-inst' }, 'of ', metricSel),
+    statLab,
     el('label', { class: 'ld-inst' }, 'as ', chartSel),
     ...(spec.stackable ? [el('label', { class: 'ld-inst' }, stackBox, ' stacked')] : []),
     el('label', { class: 'ld-inst' }, logBox, ' log scale'),
@@ -13911,6 +13977,11 @@ function addTrendsSection(nav     , sections     ) {
     label: 'Trends',
     icon: '▦',
     stackable: false,
+    // A role measured by several nodes is added up.
+    extremes: (b) => {
+      const lanes = (b.series || []).filter((s     ) => s.balance).map((s     ) => `${s.balance}${isReturn(s)}`);
+      return new Set(lanes).size === lanes.length;
+    },
     above: () => [summaryBox],
     below: () => [tableBox],
     timeline: (_p, whole) => {
@@ -13944,7 +14015,7 @@ function addTrendsSection(nav     , sections     ) {
       // --- Shares of the window ----------------------------------------------------------------------
       // Power samples are added up as energy.
       const step = Number(body.stepSeconds) || 0;
-      const each = p.summable() ? 1 : units === 'W' && step > 0 ? step / 3_600_000 : 0;
+      const each = p.summable() ? 1 : p.addsAsEnergy() ? step / 3_600_000 : 0;
       if (each) {
         const total = (role        , back         ) => each * Math.abs(sumKnown(sumOf(ofKind(role, (s     ) => isReturn(s) === back))) || 0);
         const pies = ([
@@ -13969,7 +14040,7 @@ function addTrendsSection(nav     , sections     ) {
         if (exports_) gridLines.push({ label: 'Export', color: '#6fb0e0', values: exports_ });
         p.section(p.perDay() ? `Grid per ${p.period()}` : 'Grid',
           exports_ ? 'Import above zero, export below.' : 'Import.',
-          barChart({ days, lines: gridLines, units, stacked: true, kind: p.kind(), log: p.log(), partial, fitTo: p.fitTo() }), gridLines);
+          barChart({ days, lines: gridLines, units, stacked: !p.extreme(), kind: p.kind(), log: p.log(), partial, fitTo: p.fitTo() }), gridLines);
         drawn++;
       }
 
@@ -14015,9 +14086,9 @@ function addTrendsSection(nav     , sections     ) {
           if (v.some(x => x != null)) supplyLines.push({ label, color: colour, values: v });
         });
       if (supplyLines.length > 1) {
-        p.section(p.perDay() ? `Where the ${p.period()}’s ${p.metricName()} came from` : `Where the ${p.metricName()} is coming from`,
+        p.section(p.extreme() ? `${p.metricName().charAt(0).toUpperCase()}${p.metricName().slice(1)} by source` : p.perDay() ? `Where the ${p.period()}’s ${p.metricName()} came from` : `Where the ${p.metricName()} is coming from`,
           'Supply above zero; battery charge and grid export below.',
-          barChart({ days, lines: supplyLines, units, stacked: true, kind: p.kind(), log: p.log(), partial, fitTo: p.fitTo() }), supplyLines);
+          barChart({ days, lines: supplyLines, units, stacked: !p.extreme(), kind: p.kind(), log: p.log(), partial, fitTo: p.fitTo() }), supplyLines);
         drawn++;
       }
 
@@ -14354,6 +14425,8 @@ function addNodeTrendsSection(nav     , sections     ) {
     ? `${PERIOD_WORD[p.period()]} ${p.metricName()} by node`
     : `${p.metricName().charAt(0).toUpperCase()}${p.metricName().slice(1)} by node`;
 
+  const moment = (iso        ) => new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+
   const drawTable = (p            , series       , days          , units        , partial               ) => {
     const step = Number(p.body().stepSeconds) || 0;
     const rows = series.map((s     ) => {
@@ -14362,34 +14435,42 @@ function addNodeTrendsSection(nav     , sections     ) {
         .filter(([v]     ) => v != null);
       const sum = vals.reduce((a        , [v]     ) => a + v, 0);
       const best = vals.reduce((a     , b     ) => (b[0] > (a?.[0] ?? -Infinity) ? b : a), null       );
-      const kwh = p.rate() && units === 'W' && step > 0 ? (sum * step) / 3_600_000 : null;
+      const r = p.rate() ? s.range : null;
+      const kwh = units !== 'W' ? null : r ? (r.avg * r.coveredSeconds) / 3_600_000 : p.addsAsEnergy() ? (sum * step) / 3_600_000 : null;
       return {
         label: s.label || s.node,
-        headline: p.summable() ? sum : (best ? best[0] : null),
+        headline: p.summable() ? sum : r ? r.max : (best ? best[0] : null),
         kwh,
-        mean: vals.length ? sum / vals.length : null,
+        mean: r ? r.avg : vals.length ? sum / vals.length : null,
         covered: vals.length,
-        peakAt: best ? best[1] : '',
+        peakAt: r ? moment(r.maxAt) : best ? best[1] : '',
         peakValue: best ? best[0] : null,
+        low: r?.min ?? null, lowAt: r ? moment(r.minAt) : '', p90: r?.p90 ?? null, latest: r?.last ?? null,
       };
     });
 
     const perDay = p.perDay();
-    const cols                                                                                                                                            = [
+    const whole = rows.some((r     ) => r.latest != null);
+    const figure = (head        , of                           , sub                     ) => ({ head: `${head} (${units})`, num: true,
+      text: (r     ) => of(r) == null ? '—' : formatAmount(of(r) ), sub, sort: (r     ) => of(r) ?? -Infinity });
+
+    const cols           = [
       { head: 'Node', num: false, text: r => r.label, sort: r => r.label.toLowerCase() },
       { head: p.summable() ? `Total (${units})` : `Peak (${units})`, num: true,
         text: r => r.headline == null ? '—' : formatAmount(r.headline),
         sort: r => r.headline ?? -Infinity,
+        sub: whole ? r => r.peakAt : undefined,
         title: !p.summable() ? 'The highest reading in the window. These are not added up: a sum of them would be a quantity of nothing.'
           : 'Summed over the days that reported' + (partial ? `, including ${partial} as far as it has got.` : '.') },
-      ...(p.rate() && units === 'W' ? [{ head: 'Energy (kWh, est.)', num: true,
+      ...(whole ? [figure('Low', r => r.low, r => r.lowAt), figure('Average', r => r.mean), figure('p90', r => r.p90), figure('Latest', r => r.latest)] : []),
+      ...(units === 'W' && rows.some((r     ) => r.kwh != null) ? [{ head: 'Energy (kWh, est.)', num: true,
         text: (r     ) => r.kwh == null ? '—' : formatAmount(r.kwh, 3),
         sort: (r     ) => r.kwh ?? -Infinity,
-        title: `Each sample held for its ${step}s step and added up. An estimate covering only the samples that exist.` }] : []),
-      { head: `Mean per ${perDay ? p.period() : 'sample'} (${units})`, num: true,
-        text: r => r.mean == null ? '—' : formatAmount(r.mean), sort: r => r.mean ?? -Infinity,
+        title: whole ? 'The average over the time that has readings.' : `Each sample held for its ${step}s step and added up. An estimate covering only the samples that exist.` }] : []),
+      ...(whole ? [] : [{ head: `Mean per ${perDay ? p.period() : 'sample'} (${units})`, num: true,
+        text: (r     ) => r.mean == null ? '—' : formatAmount(r.mean), sort: (r     ) => r.mean ?? -Infinity,
         title: !perDay || !partial ? undefined
-          : `Over the days that reported. ${partial} is one of them and is only part-way through, so the mean reads low until it ends.` },
+          : `Over the days that reported. ${partial} is one of them and is only part-way through, so the mean reads low until it ends.` }]),
       { head: `${!perDay ? 'Samples' : { day: 'Days', week: 'Weeks', month: 'Months', year: 'Years' }[p.period()]} with data`, num: true,
         text: r => `${r.covered} of ${days.length}`, sort: r => r.covered,
         cls: rows.every((r     ) => r.covered === days.length) ? 'col-full' : '' },
@@ -14399,7 +14480,7 @@ function addNodeTrendsSection(nav     , sections     ) {
         sort: r => r.peakValue ?? -Infinity,
         title: perDay ? `The highest ${p.period()} in the window, and which it was.` : 'The highest reading in the window, and when it was.' }
         : { head: 'Peak at', num: false, text: r => r.peakAt || '—', sort: r => r.peakAt },
-    ];
+    ].filter(c => !whole || c.head !== 'Peak at')            ;
 
     if (sort.col >= cols.length) sort.col = 0;
     const key = cols[sort.col].sort;
@@ -14441,7 +14522,7 @@ function addNodeTrendsSection(nav     , sections     ) {
     const readings = (s     ) => (s.values                     )
       .map((v, d) => [v, d]                           ).filter(([v]) => v != null)                      ;
     const own = topTier(series).filter((s     ) => !isReturn(s));
-    const estimated = !p.summable() && p.rate() && units === 'W' && step > 0;
+    const estimated = p.addsAsEnergy();
     const amount = (s     ) => {
       const sum = readings(s).reduce((a, [v]) => a + v, 0);
       return p.summable() ? sum : estimated ? (sum * step) / 3_600_000 : null;
@@ -14457,7 +14538,7 @@ function addNodeTrendsSection(nav     , sections     ) {
     }
 
     const at           = body.at || [];
-    if (!p.perDay() && at.length && new Set(at.map(iso => new Date(iso).getHours())).size >= 2) {
+    if (!p.perDay() && !p.extreme() && at.length && new Set(at.map(iso => new Date(iso).getHours())).size >= 2) {
       const hourOf = at.map(iso => new Date(iso).getHours());
       const perHour = body.deltas && step > 0 ? 3600 / step : 1;
       const lines         = (ranked.length ? ranked.map(x => x.s) : own).slice(0, 5).map((s     ) => ({
@@ -14476,7 +14557,7 @@ function addNodeTrendsSection(nav     , sections     ) {
       }
     }
 
-    if (p.rate() && units === 'W') {
+    if (p.addsAsEnergy()) {
       const floor = series.filter((s     ) => !isReturn(s)).map((s     ) => {
         const v = readings(s).map(([x]) => x).sort((a, b) => a - b);
         if (v.length < 12) return null;
@@ -14495,13 +14576,14 @@ function addNodeTrendsSection(nav     , sections     ) {
     label: 'Node Trends',
     icon: '▥',
     stackable: true,
+    range: true,
     controls: () => [el('label', { class: 'ld-inst' }, 'overlay ', overlaySel)],
-    timeline: (_p, whole) => {
+    timeline: (p, whole) => {
       const selected = topTier((whole?.series || []).filter((s     ) => !off.has(s.node)));
       const lines         = selected.filter((s     ) => colours.has(s.node))
         .map((s     ) => ({ label: s.label || s.node, color: colours.get(s.node) , values: signed(s) }));
       const rest = selected.filter((s     ) => !colours.has(s.node));
-      if (rest.length) {
+      if (rest.length && !p.extreme()) {
         const n = rest[0].values.length;
         lines.push({ label: 'Other', color: OTHER_COLOUR, values: Array.from({ length: n }, (_, d) => sumKnown(rest.map((s     ) => signed(s)[d]))) });
       }
@@ -14551,12 +14633,12 @@ function addNodeTrendsSection(nav     , sections     ) {
       }
 
       const lines         = fold.own.map((s     ) => ({ label: s.label || s.node, color: colours.get(s.node) , values: signed(s) }));
-      if (fold.rest.length)
+      if (fold.rest.length && !p.extreme())
         lines.push({ label: `Other (${fold.rest.length} nodes)`, color: OTHER_COLOUR,
           values: days.map((_, d) => sumKnown(fold.rest.map((s     ) => signed(s)[d]))) });
       const legend = overlay ? [...lines, { ...overlay, label: `${overlay.label} (overlay)` }] : lines;
       const gaps = p.section(byNodeTitle(p),
-        'The nodes selected above.' + (!partial ? ''
+        (fold.rest.length && p.extreme() ? `The ${fold.own.length} largest of the nodes selected above.` : 'The nodes selected above.') + (!partial ? ''
           : p.kind() === 'bar' ? ' The faded bar is today, still in progress — it counts in the totals below, so far.'
           : ' The last day is today, still in progress — it counts in the totals below, so far.'),
         barChart({ days, lines, units, stacked: p.stacked(), kind: p.kind(), log: p.log(), partial, fitTo: p.fitTo(), height: p.leadHeight(), overlay }), legend);

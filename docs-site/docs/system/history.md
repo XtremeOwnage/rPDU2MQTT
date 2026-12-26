@@ -50,6 +50,8 @@ Minute, hour and day tiers store the last reading in each bucket. A day begins a
 
 Week, month and year totals of the daily energy are stored for every node and kept for good. Weeks run Sunday to Saturday. They are worked out again after each day ends, and after history is copied or a node is renamed.
 
+Min, max, average, latest and p90 of every other reading, such as power and current, are stored per day, week, month and year, with the time of the min and max. Existing history is filled in from the finest tier still kept. Days older than the raw tier use one reading a minute, and days older than the minute tier one an hour, so a short peak on those days can be missed. A p90 over a week or month uses one reading a minute, and over a year one an hour.
+
 About 1 GB a year for 200 series at a 10 second interval, with the defaults.
 
 ### Copy history

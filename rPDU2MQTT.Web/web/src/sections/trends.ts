@@ -10,6 +10,11 @@ export function addTrendsSection(nav: any, sections: any) {
     label: 'Trends',
     icon: '▦',
     stackable: false,
+    // A role measured by several nodes is added up.
+    extremes: (b) => {
+      const lanes = (b.series || []).filter((s: any) => s.balance).map((s: any) => `${s.balance}${isReturn(s)}`);
+      return new Set(lanes).size === lanes.length;
+    },
     above: () => [summaryBox],
     below: () => [tableBox],
     timeline: (_p, whole) => {
@@ -43,7 +48,7 @@ export function addTrendsSection(nav: any, sections: any) {
       // --- Shares of the window ----------------------------------------------------------------------
       // Power samples are added up as energy.
       const step = Number(body.stepSeconds) || 0;
-      const each = p.summable() ? 1 : units === 'W' && step > 0 ? step / 3_600_000 : 0;
+      const each = p.summable() ? 1 : p.addsAsEnergy() ? step / 3_600_000 : 0;
       if (each) {
         const total = (role: string, back: boolean) => each * Math.abs(sumKnown(sumOf(ofKind(role, (s: any) => isReturn(s) === back))) || 0);
         const pies = ([
@@ -68,7 +73,7 @@ export function addTrendsSection(nav: any, sections: any) {
         if (exports_) gridLines.push({ label: 'Export', color: '#6fb0e0', values: exports_ });
         p.section(p.perDay() ? `Grid per ${p.period()}` : 'Grid',
           exports_ ? 'Import above zero, export below.' : 'Import.',
-          barChart({ days, lines: gridLines, units, stacked: true, kind: p.kind(), log: p.log(), partial, fitTo: p.fitTo() }), gridLines);
+          barChart({ days, lines: gridLines, units, stacked: !p.extreme(), kind: p.kind(), log: p.log(), partial, fitTo: p.fitTo() }), gridLines);
         drawn++;
       }
 
@@ -114,9 +119,9 @@ export function addTrendsSection(nav: any, sections: any) {
           if (v.some(x => x != null)) supplyLines.push({ label, color: colour, values: v });
         });
       if (supplyLines.length > 1) {
-        p.section(p.perDay() ? `Where the ${p.period()}’s ${p.metricName()} came from` : `Where the ${p.metricName()} is coming from`,
+        p.section(p.extreme() ? `${p.metricName().charAt(0).toUpperCase()}${p.metricName().slice(1)} by source` : p.perDay() ? `Where the ${p.period()}’s ${p.metricName()} came from` : `Where the ${p.metricName()} is coming from`,
           'Supply above zero; battery charge and grid export below.',
-          barChart({ days, lines: supplyLines, units, stacked: true, kind: p.kind(), log: p.log(), partial, fitTo: p.fitTo() }), supplyLines);
+          barChart({ days, lines: supplyLines, units, stacked: !p.extreme(), kind: p.kind(), log: p.log(), partial, fitTo: p.fitTo() }), supplyLines);
         drawn++;
       }
 

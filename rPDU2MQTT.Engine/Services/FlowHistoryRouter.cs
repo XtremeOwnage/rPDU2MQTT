@@ -43,6 +43,11 @@ public sealed class FlowHistoryRouter(HttpClient http, Config cfg, Core.History.
 
     public IEnergySummaries? Summaries(string basis) => cfg.History.Enabled ? Current.Summaries(basis) : null;
 
+    public bool HasStats(string metric) => cfg.History.Enabled && Current.HasStats(metric);
+
+    public IReadOnlyList<ReadingStats?> Stats(string node, string metric, IReadOnlyList<(DateTime From, DateTime To)> ranges, bool p90)
+        => cfg.History.Enabled ? Current.Stats(node, metric, ranges, p90) : new ReadingStats?[ranges.Count];
+
     public Task<IReadOnlyDictionary<string, double>> ValuesAtAsync(
         IReadOnlyCollection<string> nodeIds, string metric, DateTime atUtc, CancellationToken ct)
         => cfg.History.Enabled

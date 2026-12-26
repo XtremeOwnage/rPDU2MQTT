@@ -44,6 +44,13 @@ public interface IMeasurementHistory
     /// <summary>Stored week, month and year energy totals worked out from <paramref name="basis"/>, or null when there are none.</summary>
     IEnergySummaries? Summaries(string basis) => null;
 
+    /// <summary>Can <see cref="Stats"/> answer for a metric?</summary>
+    bool HasStats(string metric) => false;
+
+    /// <summary>A node's min, max, average, last and p90 over each [from, to), oldest first; null where nothing was recorded.</summary>
+    IReadOnlyList<ReadingStats?> Stats(string node, string metric, IReadOnlyList<(DateTime From, DateTime To)> ranges, bool p90)
+        => new ReadingStats?[ranges.Count];
+
     /// <summary>Is the backend answering? Reported on the Status board.</summary>
     Task<(bool Ok, string Detail)> ProbeAsync(CancellationToken ct);
 }
