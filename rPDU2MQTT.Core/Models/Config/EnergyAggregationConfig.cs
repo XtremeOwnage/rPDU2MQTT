@@ -63,11 +63,11 @@ public sealed class HiddenInGuiAttribute : Attribute;
 public class EnergyAggregationConfig
 {
     [DefaultValue(false)]
-    [Description("Derive energy (kWh) by integrating each node's power over time. A real energy source on a node always takes precedence.")]
+    [Description("Work out kWh from watts for nodes with no energy reading of their own. A node with a real energy reading keeps using it.")]
     public bool Enabled { get; set; }
 
     [DefaultValue(10)]
-    [Description("How often to sample power, in seconds. Shorter samples track a spiky load more closely.")]
+    [Description("Seconds between power samples, and between readings saved to local history. Shorter is more accurate for loads that switch on and off quickly.")]
     public int SampleIntervalSeconds { get; set; } = 10;
 
     /// <summary>
@@ -76,7 +76,7 @@ public class EnergyAggregationConfig
     /// rather than assuming the last reading held.
     /// </summary>
     [DefaultValue(60)]
-    [Description("Longest gap between samples that still counts, in seconds. A longer gap is recorded as unmeasured rather than guessed.")]
+    [Description("If power readings stop for longer than this many seconds, no kWh is counted for the gap.")]
     public int MaxGapSeconds { get; set; } = 60;
 
     /// <summary>
@@ -91,7 +91,7 @@ public class EnergyAggregationConfig
     /// </para>
     /// </summary>
     [DefaultValue(true)]
-    [Description("Track a daily energy total per node and outlet, so the flow diagram compares figures that all start at the same moment. Lifetime totals are unaffected.")]
+    [Description("Keep a daily kWh total for every node and outlet, all starting at the same time of day. Lifetime totals are kept separately.")]
     public bool TrackPeriods { get; set; } = true;
 
     /// <summary>
@@ -99,7 +99,7 @@ public class EnergyAggregationConfig
     /// TZ is set, and a day that rolls at UTC midnight is not the day anyone is looking at.
     /// </summary>
     [TimeZoneChoices]
-    [Description("IANA time zone the daily total rolls over in, e.g. \"America/Chicago\". Blank uses the host's local time zone — which in a container is usually UTC.")]
+    [Description("Time zone that decides when a day starts, e.g. \"America/Chicago\". Blank uses the server's, which is usually UTC in a container.")]
     public string? PeriodTimeZone { get; set; }
 
     /// <summary>
@@ -109,6 +109,6 @@ public class EnergyAggregationConfig
     /// </summary>
     [DefaultValue(0)]
     [Range(0, 23)]
-    [Description("Hour of the day the daily total rolls over, in the period time zone. 0 = midnight.")]
+    [Description("Hour a new day starts, in the time zone above. 0 is midnight.")]
     public int PeriodStartHour { get; set; }
 }

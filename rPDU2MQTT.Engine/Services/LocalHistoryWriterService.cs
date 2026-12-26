@@ -37,7 +37,7 @@ public sealed class LocalHistoryWriterService(Config cfg, IFlowValueSource live,
 
         var every = TimeSpan.FromSeconds(Math.Max(1, cfg.EnergyFlow.Aggregation.SampleIntervalSeconds));
         Log.Information($"Local history: storing every node's readings in {store.Root} every {every.TotalSeconds:0}s "
-                      + $"(raw {store.Tiers[0].KeepDays}d, minute {store.Tiers[1].KeepDays}d, hour {store.Tiers[2].KeepDays}d).");
+                      + $"(raw {store.Tiers[0].KeepDays}d, minute {store.Tiers[1].KeepDays}d, hour {store.Tiers[2].KeepDays}d, day {store.Tiers[3].KeepDays}d; 0 is off).");
 
         using var timer = new PeriodicTimer(every);
         try
@@ -90,7 +90,7 @@ public sealed class LocalHistoryWriterService(Config cfg, IFlowValueSource live,
         if (readings.Count > 0) store.WriteSweep(now, readings);
 
         // Rolling up and trimming are the same sweep's work, done rarely: both are idempotent.
-        if ((now - keptUpTo >= Housekeeping || store.RebuildAsked) && housekeeping.IsCompleted)
+        if ((now - keptUpTo >= Housekeeping || store.Asked().Count > 0) && housekeeping.IsCompleted)
         {
             keptUpTo = now;
             var series = readings.Select(r => (r.Node, r.Metric)).Distinct().ToList();
@@ -101,10 +101,10 @@ public sealed class LocalHistoryWriterService(Config cfg, IFlowValueSource live,
                     foreach (var (node, metric) in series)
                         store.Rollup(node, metric, now);
                     store.Trim(now);
-                    if (store.StartRebuild(now))
+                    if (store.DoAsked(now) is { Count: > 0 } did)
                     {
                         summarisedAt = DateTime.MinValue;
-                        Log.Information("Local history: rebuilding the summaries.");
+                        Log.Information($"Local history: done as asked: {string.Join(", ", did)}.");
                     }
                     Summarise(data, now);
                     FillStats(series, now);
@@ -133,6 +133,12 @@ public sealed class LocalHistoryWriterService(Config cfg, IFlowValueSource live,
         {
             if (clock.Elapsed > StatsBudget) return;
             store.Stats.Fill(node, metric, now);
+        }
+        // Series no longer recorded.
+        foreach (var folder in store.Folders().Where(ReadingStatsStore.HoldsFolder))
+        {
+            if (clock.Elapsed > StatsBudget) return;
+            store.Stats.Fill(folder, now);
         }
     }
 

@@ -7,9 +7,9 @@ namespace rPDU2MQTT.Models.Config.Schemas;
 /// </summary>
 public class OneviewGroupOverrides
 {
-    [YamlMember(Alias = "Measurements", DefaultValuesHandling = DefaultValuesHandling.OmitNull, Description = "Allows overriding individual measurements for groups")]
+    [YamlMember(Alias = "Measurements", DefaultValuesHandling = DefaultValuesHandling.OmitNull, Description = "Change how each group measurement is named, or turn it off.")]
     public Dictionary<string, EntityOverride?> Measurements { get; set; } = new();
 
-    [YamlMember(Alias = "Overrides", DefaultValuesHandling = DefaultValuesHandling.OmitNull, Description = "Allows overriding group ID, Name, and enabled state.")]
+    [YamlMember(Alias = "Overrides", DefaultValuesHandling = DefaultValuesHandling.OmitNull, Description = "Change each group's ID and name, or turn it off.")]
     public Dictionary<string, EntityOverride?> Overrides { get; set; } = new();
 }

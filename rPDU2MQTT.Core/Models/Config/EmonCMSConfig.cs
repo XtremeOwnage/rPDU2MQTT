@@ -54,11 +54,11 @@ public class EmonCMSConfig
     /// </para>
     /// </summary>
     [DefaultValue(true)]
-    [Description("Also send each energy-flow node (panels, inverters, batteries, the grid) as its own input, not just the PDU measurements. This is what gives those nodes history to read back.")]
+    [Description("Also send every energy-flow node (panels, inverters, batteries, grid), not just PDU readings. Needed for those nodes to have history when the history Provider is emoncms.")]
     public bool ExportFlowNodes { get; set; } = true;
 
     /// <summary>Which energy-flow nodes are sent (#342).</summary>
-    [Description("Limit the exported energy-flow nodes to particular tags. Empty sends every node. Filtering changes only what is sent — never a value, and never any other destination.")]
+    [Description("Choose which energy-flow nodes go to EmonCMS by their tags. Empty sends every node.")]
     public NodeTagFilter NodeTags { get; set; } = new();
 
     /// <summary>
@@ -106,7 +106,7 @@ public class EmonCmsSourceConfig
 {
     [DefaultValue(30)]
     [Range(5, 3600, ErrorMessage = "PollIntervalSeconds must be between 5 and 3600.")]
-    [Description("How often to read the bound feeds' current values, in seconds. One request per poll however many feeds are bound.")]
+    [Description("Seconds between reads of the feeds in use. All feeds are read in one request.")]
     public int PollIntervalSeconds { get; set; } = 30;
 }
 
@@ -125,7 +125,7 @@ public class EmonCmsFeedsConfig
     private List<EmonCmsFeedTypeConfig> types = Supported.Select(EmonCmsFeedTypeConfig.For).ToList();
 
     /// <summary>One entry per supported measurement type; the set is fixed, what each does is not.</summary>
-    [Description("The supported measurement types. Each says whether it gets a feed, how that feed is named and stored, and whether EmonCMS derives it.")]
+    [Description("For each measurement type: whether it gets a feed, how the feed is named and stored, and whether EmonCMS calculates it.")]
     [FixedList(nameof(EmonCmsFeedTypeConfig.Type))]
     public List<EmonCmsFeedTypeConfig> Types
     {
@@ -184,7 +184,7 @@ public class EmonCmsFeedsConfig
     public EmonCmsCalculationsConfig Calculations { get; set; } = new();
 
     /// <summary>Optional friendly-named feeds that source their data from the stable storage feeds (#163).</summary>
-    [Description("Optionally create friendly-named virtual feeds that source from the stable storage feeds — so dashboards get nice names while the underlying feeds stay idempotent.")]
+    [Description("Extra feeds with readable names for dashboards. Each one reads from a storage feed, whose own name never changes.")]
     public EmonCmsVirtualFeedsConfig Virtual { get; set; } = new();
 }
 
@@ -294,7 +294,7 @@ public class EmonCmsCalculationsConfig
 public class EmonCmsVirtualFeedsConfig
 {
     [DefaultValue(false)]
-    [Description("Create a friendly-named virtual feed for each storage feed, sourced from it (source_feed process).")]
+    [Description("Create a virtual feed with a readable name for each storage feed.")]
     public bool Enabled { get; set; }
 
     [DefaultValue("{name} {type}")]
@@ -303,6 +303,6 @@ public class EmonCmsVirtualFeedsConfig
     public string NameTemplate { get; set; } = "{name} {type}";
 
     /// <summary>The EmonCMS tag (group) virtual feeds are filed under. Blank uses the main Feeds tag.</summary>
-    [Description("The EmonCMS tag (group/node) virtual feeds are filed under — set this to keep the friendly virtual feeds separate from the storage feeds. Blank uses the main Feeds tag.")]
+    [Description("EmonCMS tag to file virtual feeds under, to keep them apart from the storage feeds. Blank uses the main Feeds tag.")]
     public string? Tag { get; set; }
 }

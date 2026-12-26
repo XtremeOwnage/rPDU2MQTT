@@ -535,15 +535,20 @@ function wireHistoryProvider(sec: any) {
   api('/api/history/store').then((r: any) => {
     const b = r?.body;
     if (!b?.ok) { where.hidden = true; return; }
+    const box = [...sec.querySelectorAll('.field')].find((f: any) => f.dataset?.key === 'LocalPath')?.querySelector('input');
+    if (box) box.placeholder = b.path;
     const size = b.bytes > 1024 * 1024 ? `${(b.bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.round(b.bytes / 1024)} KB`;
     where.append(
-      fact(b.recording ? 'Writing to' : 'Not writing; stored in', b.path, b.fromEnvironment ? 'from RPDU2MQTT_HISTORY_DIRECTORY, because the directory setting is empty' : ''),
+      fact(b.recording ? 'Writing to' : 'Not writing; stored in', b.path, b.fromEnvironment ? 'from RPDU2MQTT_HISTORY_DIRECTORY' : ''),
       fact('Oldest reading', b.oldest ? when(b.oldest) : 'none yet'),
       fact('Series', String(b.series)),
       fact('Size', size));
   }).catch(() => { where.hidden = true; });
 
-  historyBox(sec, 'Summaries').appendChild(historySummariesPanel());
+  historyBox(sec, 'Retention').appendChild(historyStoredPanel(sec));
+  // Their switches moved into the table.
+  const emptied = historyBox(sec, 'Summaries');
+  emptied.remove();
   historyBox(sec, 'Copy history').appendChild(historyCopyPanel());
 }
 
@@ -565,52 +570,154 @@ function duration(ms: number) {
   return m < 1 ? 'under a minute' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
 }
 
-const STORED_NAMES: Record<string, string> = {
-  raw: 'Raw', minute: 'Minute', hour: 'Hour', day: 'Day', daystats: 'Day min / max / avg / p90', week: 'Week', month: 'Month', year: 'Year',
-};
+const SUMMARY_HOLDS = 'min, max, avg, last, p90, energy total';
+/// The sets the store keeps: what each holds, its settings, and what clearing it means.
+const STORED_SETS = [
+  { name: 'raw', label: 'Raw', holds: 'every reading', keep: 'LocalRawKeepDays', summary: false,
+    lost: 'Peaks shorter than a minute that are not in a finished day yet are lost. Minute and longer figures stay.' },
+  { name: 'minute', label: 'Minute', holds: 'last reading', keep: 'LocalMinuteKeepDays', summary: false,
+    lost: 'Rebuild brings back only the days still held as raw readings. Hourly and longer figures stay.' },
+  { name: 'hour', label: 'Hour', holds: 'last reading', keep: 'LocalHourKeepDays', on: 'LocalHourReadings', summary: false,
+    off: 'Hourly readings are deleted once this is saved and the bridge restarts. Detail older than the minute readings is lost.',
+    lost: 'Rebuild brings back only the days still held as minute readings. Daily and longer figures stay.' },
+  { name: 'day', label: 'Day', holds: SUMMARY_HOLDS, keep: 'LocalDayKeepDays', on: 'LocalDaySummaries', summary: true,
+    off: 'Daily figures are deleted once this is saved and the bridge restarts. Days older than the readings still kept are lost, and long ranges load more slowly.',
+    lost: 'Days are worked out again from the readings still kept. Older days, and short peaks whose raw readings are gone, are lost.' },
+  { name: 'week', label: 'Week', holds: SUMMARY_HOLDS, keep: 'LocalWeekKeepDays', on: 'LocalWeekSummaries', summary: true },
+  { name: 'month', label: 'Month', holds: SUMMARY_HOLDS, keep: 'LocalMonthKeepDays', on: 'LocalMonthSummaries', summary: true, next: (d: Date) => new Date(d.getFullYear(), d.getMonth() + 1, 1) },
+  { name: 'year', label: 'Year', holds: SUMMARY_HOLDS, keep: 'LocalYearKeepDays', on: 'LocalYearSummaries', summary: true, next: (d: Date) => new Date(d.getFullYear() + 1, 0, 1) },
+];
+
+/// One Day row: its min, max, avg and p90 are stored in files of their own.
+function storedRow(tiers: any[], name: string) {
+  const t = tiers.find(x => x.name === name), extra = name === 'day' && tiers.find(x => x.name === 'daystats');
+  return !t || !extra ? t : {
+    ...t, series: Math.max(t.series, extra.series), files: t.files + extra.files, records: t.records + extra.records, bytes: t.bytes + extra.bytes,
+    oldest: !t.oldest || (extra.oldest && extra.oldest < t.oldest) ? extra.oldest : t.oldest,
+  };
+}
 
 const byteText = (n: number) => n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`;
 
-/// What the store holds per resolution and summary, how far the summaries are, and a rebuild.
-function historySummariesPanel() {
+/// When an empty month or year row gets its first record, or a dash when the readings go back further.
+function firstSaved(next: (d: Date) => Date, tiers: any[]) {
+  const oldest = tiers.map(t => t.oldest).filter(Boolean).sort()[0];
+  if (!oldest || next(new Date(oldest)) <= new Date()) return '—';
+  return `First saved ${next(new Date()).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}`;
+}
+
+/// A row per stored set: its settings, what it holds, and clearing or rebuilding it.
+function historyStoredPanel(sec: any) {
   const wrap = el('div', { class: 'history-stored' });
   const facts = el('div', { class: 'history-facts' });
-  const table = el('div', { style: { overflowX: 'auto' } }, el('div', { class: 'desc', text: 'Reading the store…' }));
-  const go = btn('Rebuild summaries');
-  go.title = 'Works out the summaries again from the readings still kept.';
-  wrap.append(facts, table, el('div', { class: 'ld-toolbar' }, go));
-  const fill = (box: any, ...content: any[]) => { box.innerHTML = ''; box.append(...content); };
+  const note = el('div', { class: 'desc', text: 'Reading the store…' });
+  const off = el('div', { class: 'ov-alert warn', text: 'Only available when Use Local Recording is on.' });
+  const local = () => (state.data.History || {}).LocalEnabled !== false;
+  const go = btn('Rebuild all summaries');
+  go.title = 'Works out the day, week, month and year figures again from the readings still kept.';
+  const fields = [...sec.querySelectorAll('.field')];
+  let recording = false;
+  const ask = async (action: string, set: string) => {
+    const r: any = await api(`/api/history/${action}?set=${set}`, { method: 'POST' });
+    toast(r?.body?.message || 'Could not start.', !!r?.body?.ok);
+    refresh();
+  };
+
+  const rows = STORED_SETS.map(set => {
+    const cells = Array.from({ length: 5 }, (_, i) => el('td', { class: i < 4 ? 'num' : '' }));
+    // The settings' own fields, moved here from the form.
+    const place = (key?: string) => {
+      const cell = el('td'), field: any = key && fields.find((f: any) => f.dataset?.key === key);
+      if (field) { cell.title = field.querySelector('.desc')?.textContent || ''; cell.appendChild(field); }
+      return { cell, input: field?.querySelector('input') };
+    };
+    const on = place(set.on), keep = place(set.keep);
+    keep.input?.setAttribute?.('aria-label', `${set.label} retention (days)`);
+    on.input?.setAttribute?.('aria-label', `Store ${set.label.toLowerCase()} ${set.summary ? 'summaries' : 'readings'}`);
+    if (on.input) on.input.className = '';
+    if (!set.on) {
+      const always = el('input', { type: 'checkbox', title: 'Always on. Longer resolutions are built from this one.' }) as HTMLInputElement;
+      always.checked = always.disabled = true;
+      on.cell.appendChild(always);
+    }
+    const locked = [on.input, keep.input].map(i => !!i?.disabled);
+    const sync = () => {
+      if (on.input) on.input.disabled = locked[0] || !local();
+      if (keep.input) keep.input.disabled = locked[1] || !local() || on.input?.checked === false;
+    };
+    if (on.input) {
+      const prior = on.input.onchange;
+      on.input.onchange = (e: any) => {
+        if (set.off && !on.input.checked && !confirm(`Stop storing ${set.name === 'hour' ? 'hourly readings' : 'daily summaries'}?\n\n${set.off}`)) on.input.checked = true;
+        prior?.(e);
+        sync();
+      };
+    }
+    const rebuild = btn('Rebuild'), clear = btn('Clear', 'danger');
+    if (set.name === 'raw') rebuild.title = 'Nothing finer is kept to rebuild raw readings from.';
+    rebuild.onclick = () => ask('rebuild', set.name);
+    let held: any = null;
+    clear.onclick = () => {
+      const every: any = { hour: 'hourly', day: 'daily', week: 'weekly', month: 'monthly', year: 'yearly' };
+      const what = `${every[set.name] || set.name} ${set.summary ? 'summaries' : 'readings'}`;
+      const lost = set.lost || (on.input?.checked !== false
+        ? 'They are worked out again from the days still kept. To keep them deleted, turn them off and save instead.' : 'They stay deleted while this is off.');
+      if (!confirm(`Delete ALL ${what}?\n\n${held.records.toLocaleString()} records of ${held.series.toLocaleString()} series (${byteText(held.bytes)}) will be deleted.\n\n${lost}`)) return;
+      if (set.lost && !confirm(`Are you sure?\n\nThe ${what} are deleted from disk. This cannot be undone.`)) return;
+      ask('clear', set.name);
+    };
+    const row = el('tr', {}, el('td', {}, el('strong', { text: set.label }), el('div', { class: 'desc', text: set.holds })), on.cell, keep.cell, ...cells,
+      el('td', { class: 'history-actions' }, rebuild, clear));
+    return {
+      row,
+      sync,
+      fill(tiers: any[], asked: string[]) {
+        held = storedRow(tiers, set.name);
+        const busy = asked.includes(`clear.${set.name}`) ? 'Clearing…' : asked.includes(`rebuild.${set.name}`) ? 'Rebuilding…' : '';
+        const texts = !held ? ['', '', '', '', ''] : [held.series.toLocaleString(), held.files ? held.files.toLocaleString() : held.records ? 'shared' : '0',
+          held.records.toLocaleString(), byteText(held.bytes), busy || (held.oldest ? (set.summary && set.name !== 'day' ? String(held.oldest).slice(0, 10) : when(held.oldest)) : set.next && held.keepDays ? firstSaved(set.next, tiers) : '—')];
+        cells.forEach((c, i) => { c.textContent = texts[i]; });
+        cells[4].title = set.next ? `The current ${set.name} is added up live, and saved once it ends.` : '';
+        rebuild.disabled = !recording || !local() || !!busy || set.name === 'raw' || (held && !held.keepDays);
+        clear.disabled = !recording || !local() || !!busy || !held?.records;
+      },
+    };
+  });
+  const head = el('tr', {}, ...['Resolution', 'Store', 'Keep (days)', 'Series', 'Files', 'Records', 'Size', 'Oldest', ''].map((h, i) =>
+    el('th', { class: i > 2 && i < 7 ? 'num' : '', text: h, title: h === 'Records' ? 'Raw to Day count every slot, gaps included.' : '' })));
+  wrap.append(off, facts, el('div', { style: { overflowX: 'auto' } }, el('table', { class: 'ld' }, el('thead', {}, head), el('tbody', {}, ...rows.map(r => r.row)))),
+    note, el('div', { class: 'ld-toolbar' }, go));
+  let last: [any[], string[]] = [[], []];
+  const draw = () => {
+    rows.forEach(r => { r.sync(); r.fill(...last); });
+    go.disabled = !recording || !local() || last[1].includes('rebuild.summaries');
+    show(off, !local());
+    wrap.classList.toggle('off', !local());
+  };
+  draw();
+  visibilitySyncs.push(draw);
+
   let timer: any = null;
   const refresh = async () => {
     clearTimeout(timer);
     let b: any;
     try { b = (await api('/api/history/stats'))?.body; } catch { b = null; }
-    if (!b?.ok || !b.tiers) { fill(table, el('div', { class: 'desc', text: b?.message || 'Could not read the store.' })); return; }
+    note.hidden = !!b?.ok && !!b.tiers;
+    if (!b?.ok || !b.tiers) { note.textContent = b?.message || 'Could not read the store.'; return; }
+    recording = !!b.recording;
+    const asked: string[] = b.asked || [];
     const energyDone = b.energyThrough && b.energyThrough >= b.yesterday;
-    const pending = b.recording && (b.rebuildAsked || b.upToDate < b.series || !energyDone);
-    fill(facts,
-      fact('Status', !b.recording ? 'Not recording' : b.rebuildAsked ? 'Rebuild starting' : pending ? 'Backfilling' : 'Up to date'),
+    const pending = recording && (asked.length || b.upToDate < b.series || !energyDone);
+    facts.innerHTML = '';
+    facts.append(
+      fact('Status', !recording ? 'Not recording' : asked.some(a => a.startsWith('clear.')) ? 'Clearing' : asked.length ? 'Rebuilding' : pending ? 'Backfilling' : 'Up to date'),
       fact('Readings', `${b.upToDate.toLocaleString()} of ${b.series.toLocaleString()} series`, 'filled up to yesterday'),
       fact('Energy totals', b.energyThrough ? `through ${b.energyThrough}` : 'not worked out yet'));
-    const head = el('tr', {}, ...['Resolution', 'Series', 'Files', 'Records', 'Size', 'Oldest', 'Kept for'].map((h, i) =>
-      el('th', { class: i > 0 && i < 5 ? 'num' : '', text: h, title: h === 'Records' ? 'Raw to Day count every slot, gaps included.' : '' })));
-    const rows = b.tiers.map((t: any) => el('tr', {},
-      el('td', { text: STORED_NAMES[t.name] || t.name }),
-      el('td', { class: 'num', text: t.series.toLocaleString() }),
-      el('td', { class: 'num', text: t.files ? t.files.toLocaleString() : t.records ? 'shared' : '0' }),
-      el('td', { class: 'num', text: t.records.toLocaleString() }),
-      el('td', { class: 'num', text: byteText(t.bytes) }),
-      el('td', { text: t.oldest ? (['week', 'month', 'year'].includes(t.name) ? String(t.oldest).slice(0, 10) : when(t.oldest)) : '—' }),
-      el('td', { text: t.keepDays ? `${t.keepDays.toLocaleString()} days` : 'off' })));
-    fill(table, el('table', { class: 'ld' }, el('thead', {}, head), el('tbody', {}, ...rows)));
-    go.disabled = !b.recording || b.rebuildAsked;
-    if (pending && wrap.isConnected) timer = setTimeout(refresh, 30_000);
+    last = [b.tiers, asked];
+    draw();
+    if (pending && wrap.isConnected) timer = setTimeout(refresh, asked.length ? 5_000 : 30_000);
   };
-  go.onclick = async () => {
-    const r: any = await api('/api/history/rebuild', { method: 'POST' });
-    toast(r?.body?.message || 'Could not start the rebuild.', !!r?.body?.ok);
-    refresh();
-  };
+  go.onclick = () => ask('rebuild', 'summaries');
   refresh();
   return wrap;
 }
@@ -997,7 +1104,7 @@ function wireApiDocs(sec: any) {
 function wireOperatorCheck(sec: any) {
   const box = document.createElement('fieldset');
   const lg = document.createElement('legend'); lg.textContent = 'Update check'; box.appendChild(lg);
-  box.appendChild(el('div', { class: 'desc', text: 'Check the registry now and report whether a newer eligible version (bounded by Policy) is available. Read-only — this never changes the Deployment.' }));
+  box.appendChild(el('div', { class: 'desc', text: 'Look for a newer version now, within the limit set by Policy. Does not install anything.' }));
   const row = el('div', { class: 'sec-actions' });
   const check = btn('Check now', 'primary');
   const result = el('div', { class: 'desc', style: { margin: '4px 0 0', fontSize: '13px' } });
@@ -1033,7 +1140,7 @@ function wireOperatorSwitch(sec: any) {
   const sel = document.createElement('select'); sel.style.width = 'auto';
   const switchBtn = btn('Switch', 'primary');
   const forceBtn = btn('Force update');
-  forceBtn.title = 'Re-pull the current tag now (pins its current digest so it rolls even on IfNotPresent). Use for moving channels like edge/dev that changed underneath.';
+  forceBtn.title = 'Download the current tag again and restart. For tags like edge or dev that are updated in place.';
   const status = el('div', { class: 'desc' });
   row.append(sel, switchBtn, forceBtn); box.append(row, status);
   sec.appendChild(box);

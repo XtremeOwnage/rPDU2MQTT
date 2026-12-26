@@ -736,6 +736,12 @@
   }
   /* No sticky header inside a sheet, which scrolls itself. */
   .sheet table.ld th, .sheet-panel table.ld th, .history-stored table.ld th { position:static; }
+  .history-stored td .field { margin:0; }
+  .history-stored td .field > label:not(.switch-wrap), .history-stored td .field > .desc, .history-stored .switch-state { display:none; }
+  .history-stored td .field input[type=number] { width:100px; }
+  .history-stored td, .history-stored .history-actions { white-space:nowrap; vertical-align:middle; }
+  .history-stored.off table { opacity:.5; }
+  .history-actions button + button { margin-left:6px; }
 
   /* Copy the topic, or what it published, from the row itself. */
   .copy-btn {

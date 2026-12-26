@@ -12,12 +12,12 @@ namespace rPDU2MQTT.Models.Config;
 public class OperatorConfig
 {
     [DefaultValue(false)]
-    [Description("Enable the Kubernetes operator: let this release manage its own Deployment (registry update checks, optional self-update). Requires the Kubernetes config source and the 'operator' role. No effect otherwise.")]
+    [Description("Let this app check for and install its own updates on Kubernetes. Only works with the Kubernetes config source and the 'operator' role.")]
     [FeatureToggle]
     public bool Enabled { get; set; } = false;
 
     [DefaultValue(true)]
-    [Description("Periodically check the container registry for a newer image and report it (in the CR status and the GUI Diagnostics page). Read-only — never changes the Deployment on its own.")]
+    [Description("Look for newer versions and show them on the Diagnostics page. Does not install anything.")]
     public bool CheckForUpdates { get; set; } = true;
 
     [DefaultValue(6)]
@@ -29,7 +29,7 @@ public class OperatorConfig
     public UpdatePolicy Policy { get; set; } = UpdatePolicy.Minor;
 
     [DefaultValue(false)]
-    [Description("Automatically roll the Deployment to the newest eligible release (bounded by Policy). Off by default — checking is safe, but applying an update restarts the workload.")]
+    [Description("Install new versions as they appear, within the limit set by Policy. Each update restarts the app.")]
     public bool AutoUpdate { get; set; } = false;
 
     [DefaultValue(null)]

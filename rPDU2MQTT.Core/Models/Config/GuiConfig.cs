@@ -30,7 +30,7 @@ public class GuiConfig
     public string TemperatureUnits { get; set; } = "auto";
 
     [Display(Name = "Price per kWh")]
-    [Description("What a kWh of energy costs, in your currency. When set, the Trends pages can chart energy as cost. Leave blank to not offer cost.")]
+    [Description("What one kWh costs you. Set it to chart energy as cost on the Trends pages.")]
     public double? EnergyPrice { get; set; }
 
     [DefaultValue("$")]

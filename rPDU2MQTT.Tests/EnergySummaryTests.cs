@@ -248,4 +248,46 @@ public class EnergySummaryTests : IDisposable
         Assert.Equal(30, read[0].Days["a"]);
         Assert.Equal(0, reads.Steps);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AYearsEnergy_IsBuiltFromMonths_WhenTheDaysAreGone(bool clearYear)
+    {
+        var store = Store();
+        var now = Local(2026, 7, 10, 15);
+        Fill(store, "a", Local(2025, 1, 1), now, _ => 1, Chicago);
+        var (shape, nodes) = Flow("a");
+        var (totals, _) = Reader(store);
+        var builder = new EnergySummaryBuilder(store, totals);
+        await builder.BuildAsync(shape, nodes, now, default);
+        var year = EnergyPeriod.RecentPeriodEnds(Local(2026, 1, 1).AddSeconds(-1), Chicago, 0, 365);
+        Assert.Equal(8760, (await totals.ReadAsync(shape, nodes, [year], now, default))[0].Values["a"], 6);
+
+        foreach (var set in new[] { "raw", "minute", "hour", "day" }) store.AskClear(set);
+        if (clearYear) store.AskClear("year");
+        store.DoAsked(now);
+        Assert.True(builder.Due(shape, nodes, now));
+        await builder.BuildAsync(shape, nodes, now, default);
+        var read = (await totals.ReadAsync(shape, nodes, [year], now, default))[0];
+        Assert.Equal((8760, 365), (Math.Round(read.Values["a"], 6), read.Days["a"]));
+    }
+
+    [Fact]
+    public async Task DailyFiguresOff_EnergyIsAddedUpFromTheHours()
+    {
+        var now = Local(2026, 7, 10, 15);
+        Fill(Store(), "a", Local(2025, 11, 1), now, _ => 1, Chicago);
+        var store = new LocalSeriesStore(root, zone: Chicago, dayKeepDays: 0);
+        store.Trim(now);
+        var (shape, nodes) = Flow("a");
+        var (totals, _) = Reader(store);
+        await new EnergySummaryBuilder(store, totals).BuildAsync(shape, nodes, now, default);
+        Assert.Equal(0, store.Measure(now).Tiers.Single(t => t.Name == "day").Records);
+        var december = EnergyPeriod.RecentPeriodEnds(Local(2026, 1, 1).AddSeconds(-1), Chicago, 0, 31);
+        var days = EnergyPeriod.RecentPeriodEnds(now, Chicago, 0, 20);
+        Assert.Equal(744, (await totals.ReadAsync(shape, nodes, [december], now, default))[0].Values["a"], 6);
+        Assert.Equal(19 * 24 + 15, (await totals.ReadAsync(shape, nodes, [days], now, default))[0].Values["a"], 6);
+        Assert.True(store.Measure(now).Tiers.Single(t => t.Name == "month").Records >= 8);
+    }
 }

@@ -6,43 +6,45 @@ title: Energy Flow
 
 Generated from `rPDU2MQTT --emit-schema`. Keys are case-insensitive. `[]` marks a list item and `<name>` a map key of your choosing. A blank default means none is declared.
 
-Virtual upstream nodes (breakers, transfer switches, a “Total”) and their feeder wiring for the energy-flow hierarchy. Edited visually on the Flow tab.
+Panels, breakers, inverters and other nodes, and what feeds what.
 
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
-| `EnergyFlow` | object |  | Virtual upstream nodes (breakers, transfer switches, a “Total”) and their feeder wiring for the energy-flow hierarchy. Edited visually on the Flow tab. |
-| `EnergyFlow.Aggregation` | object |  | Accumulate energy (kWh) from the power readings, for nodes that report power but not energy. |
-| `EnergyFlow.Aggregation.Enabled` | bool | `false` | Derive energy (kWh) by integrating each node's power over time. A real energy source on a node always takes precedence. |
-| `EnergyFlow.Aggregation.SampleIntervalSeconds` | int | `10` | How often to sample power, in seconds. Shorter samples track a spiky load more closely. |
-| `EnergyFlow.Aggregation.MaxGapSeconds` | int | `60` | Longest gap between samples that still counts, in seconds. A longer gap is recorded as unmeasured rather than guessed. |
-| `EnergyFlow.Aggregation.TrackPeriods` | bool | `true` | Track a daily energy total per node and outlet, so the flow diagram compares figures that all start at the same moment. Lifetime totals are unaffected. |
-| `EnergyFlow.Aggregation.PeriodTimeZone` | one of 419 values, e.g. `Africa/Abidjan`, `Africa/Accra`, `Africa/Addis_Ababa` |  | IANA time zone the daily total rolls over in, e.g. "America/Chicago". Blank uses the host's local time zone — which in a container is usually UTC. |
-| `EnergyFlow.Aggregation.PeriodStartHour` | int | `0` | Hour of the day the daily total rolls over, in the period time zone. 0 = midnight. Range 0–23. |
+| `EnergyFlow` | object |  | Panels, breakers, inverters and other nodes, and what feeds what. |
+| `EnergyFlow.Aggregation` | object |  | Work out kWh for nodes that report only watts, and keep daily totals. |
+| `EnergyFlow.Aggregation.Enabled` | bool | `false` | Work out kWh from watts for nodes with no energy reading of their own. A node with a real energy reading keeps using it. |
+| `EnergyFlow.Aggregation.SampleIntervalSeconds` | int | `10` | Seconds between power samples, and between readings saved to local history. Shorter is more accurate for loads that switch on and off quickly. |
+| `EnergyFlow.Aggregation.MaxGapSeconds` | int | `60` | If power readings stop for longer than this many seconds, no kWh is counted for the gap. |
+| `EnergyFlow.Aggregation.TrackPeriods` | bool | `true` | Keep a daily kWh total for every node and outlet, all starting at the same time of day. Lifetime totals are kept separately. |
+| `EnergyFlow.Aggregation.PeriodTimeZone` | one of 419 values, e.g. `Africa/Abidjan`, `Africa/Accra`, `Africa/Addis_Ababa` |  | Time zone that decides when a day starts, e.g. "America/Chicago". Blank uses the server's, which is usually UTC in a container. |
+| `EnergyFlow.Aggregation.PeriodStartHour` | int | `0` | Hour a new day starts, in the time zone above. 0 is midnight. Range 0–23. |
 | `EnergyFlow.Nodes` | list |  | Custom upstream flow nodes (breakers, transfer-switch outputs, Total, ...), keyed by a stable id. |
 | `EnergyFlow.Nodes[].Id` | string |  | Stable unique id used to wire parents/children. |
 | `EnergyFlow.Nodes[].Label` | string |  | Human-readable label shown in the flow diagram. |
-| `EnergyFlow.Nodes[].Description` | string |  | Optional free-text notes about this node: what it is, where it is, anything worth knowing. Shown in the editor and on the diagrams' hover cards; never affects a reading. |
+| `EnergyFlow.Nodes[].Description` | string |  | Your own notes. Shown in the editor and when you hover over the node on a diagram. |
 | `EnergyFlow.Nodes[].Kind` | one of `node`, `panel`, `breaker`, `inverter`, `battery`, `solar`, `grid`, `load` | `node` | What this node represents: 'node' (generic), 'panel', 'breaker' (a circuit that feeds other nodes), 'inverter', 'battery', 'solar', 'grid', or 'load' (where power is used, so it feeds nothing). Drives styling and the fields the editor offers. |
 | `EnergyFlow.Nodes[].Value` | double |  | Optional fixed value for a leaf node. Used only when no live source has reported for it. |
-| `EnergyFlow.Nodes[].Max` | double |  | Full-scale value for this node's gauge, in the metric's canonical unit (W for power). For example a PV array's peak output. Leave blank to show the plain reading instead — no ceiling is ever guessed. |
-| `EnergyFlow.Nodes[].Tags` | list |  | Free-form tags for filtering the diagram and the energy views — e.g. 'critical', 'rack-1', 'upstairs'. A tag never changes a reading, only what a view shows. |
+| `EnergyFlow.Nodes[].Max` | double |  | Top of this node's gauge, in watts for power, e.g. a solar array's peak output. Blank shows the reading without a gauge. |
+| `EnergyFlow.Nodes[].Tags` | list |  | Labels to filter pages and exports by, e.g. 'critical', 'rack-1', 'upstairs'. |
 | `EnergyFlow.Nodes[].Circuit` | string |  | The circuit this node is plugged into, as the panel id and breaker number: 'main_panel/B06'. A circuit then shows it among its metered devices and reports what is left unmetered. |
 | `EnergyFlow.Nodes[].Hidden` | bool | `false` | Left off the flow diagrams. Still listed and editable. |
+| `EnergyFlow.Nodes[].CreateUntracked` | bool |  | Add an Untracked node beneath this one, for what it measures beyond its children. Left blank, it is turned on for panels, inverters and the grid when the config loads. |
 | `EnergyFlow.Nodes[].EmonCmsTag` | string |  | EmonCMS tag this node's feeds are filed under. Blank uses EmonCMS.Feeds.Tag. Placeholders: {node}, {label}, {kind}. |
 | `EnergyFlow.Nodes[].EmonCmsVirtualTag` | string |  | EmonCMS tag this node's virtual feeds are filed under. Blank uses EmonCMS.Feeds.Virtual.Tag. Placeholders: {node}, {label}, {kind}. |
 | `EnergyFlow.Nodes[].Ext` | map |  | Settings plugins keep on this node, keyed by plugin id. Kept as they are while the plugin is not loaded. |
 | `EnergyFlow.Nodes[].StorageKwh` | double |  | For a battery node: usable storage capacity in kWh (display metadata; optional). |
-| `EnergyFlow.Nodes[].Mode` | one of `auto`, `static`, `residual`, `untracked`, `none` | `auto` | How to value this node when it has no direct measurement: 'auto' (aggregate children; carries unmet demand only when it is the single path into a node — never splits a load between several unmeasured feeders), 'static' (a fixed leaf at Value), 'residual' (the designated absorber of what its target still needs — this is how you say where unaccounted power comes from), 'untracked' (show a measured parent's unaccounted consumption), or 'none' (never inferred). A live source always wins. |
+| `EnergyFlow.Nodes[].Mode` | one of `auto`, `static`, `residual`, `untracked`, `none` | `auto` | What to show when this node has no reading of its own. auto: the sum of its children, or what it must be supplying if it is the only feeder. static: the fixed Value. residual: whatever the node it feeds still needs after its other feeders. untracked: what its measured parent uses beyond the parent's other children. none: no data. A live reading is always used first. |
+| `EnergyFlow.Nodes[].InputWiring` | one of `series`, `parallel` |  | For solar, battery and MPPT nodes: how the nodes feeding it are wired. series adds volts, parallel adds amps. Used only for values this node does not measure itself. |
 | `EnergyFlow.Nodes[].Sources` | list |  | Live value bindings for this node, one per metric. Each binds a metric to an external source (Type 'mqtt' today). Supersedes Value. |
 | `EnergyFlow.Nodes[].Sources[].Type` | one of `mqtt`, `modbus`, `emoncms`, `homeassistant`, `derived` | `mqtt` | Where this value comes from: 'mqtt' (subscribe to a broker topic), 'modbus' (read a register from a Modbus TCP connection), 'emoncms' (read an EmonCMS feed's current value), 'homeassistant' (read an entity's state), or 'derived' (work it out from this node's other readings — current as power ÷ voltage, for a meter that reports watts and volts but no amps). |
-| `EnergyFlow.Nodes[].Sources[].Metric` | one of `realpower`, `apparentpower`, `energy`, `current`, `current_l1`, `current_l2`, `voltage`, `frequency`, `powerfactor`, `soc`, `percent`, `temperature` | `realpower` | Which measurement this source supplies. The power, energy and current of a node are rolled up through the hierarchy; the rest — voltage, frequency, power factor, state of charge, any other percentage, temperature — are read at the node and shown, never summed. |
-| `EnergyFlow.Nodes[].Sources[].Accumulation` | one of `lifetime`, `period` | `lifetime` | Whether this counter runs forever or restarts each day: 'lifetime' (default — a cumulative total whose rise is measured) or 'period' (the device resets it daily, so the reading already is today's total). Only meaningful for energy. Check the topic before choosing: a publisher can offer both kinds, and firmware changes which. A daily counter tagged 'lifetime' is read as a meter running backwards every midnight and stops being published; a lifetime counter tagged 'period' is republished every poll as if that whole total were today's. |
-| `EnergyFlow.Nodes[].Sources[].Direction` | one of `out`, `in`, `split` | `out` | Which way energy flows for this source, relative to the node: 'out' (default — battery discharge, grid import, solar production), 'in' (battery charge, grid export), or 'split' — one signed value fanned into both directions, positive as out and the magnitude of negative as in (for a single ± power/current topic or register). Only meaningful for directional metrics (realpower, apparentpower, current, energy); ignored for voltage/frequency/powerfactor/soc. |
-| `EnergyFlow.Nodes[].Sources[].Unit` | string |  | Unit the source publishes in (e.g. kW, Wh, mV). Converted to the metric's canonical unit (W, kWh, V, …) on ingest. Blank = already canonical. |
+| `EnergyFlow.Nodes[].Sources[].Metric` | one of `realpower`, `apparentpower`, `energy`, `current`, `current_l1`, `current_l2`, `voltage`, `frequency`, `powerfactor`, `soc`, `percent`, `temperature` | `realpower` | What this source measures. Power, energy and current are added up through parent nodes. Voltage, frequency, power factor, charge and temperature are shown on this node only. |
+| `EnergyFlow.Nodes[].Sources[].Accumulation` | one of `lifetime`, `period` | `lifetime` | For energy only. lifetime: a counter that only goes up. period: a counter the device resets every day. Check which one your device sends: a daily counter set to lifetime stops publishing after midnight, and a lifetime counter set to period shows its whole total as today's. |
+| `EnergyFlow.Nodes[].Sources[].Direction` | one of `out`, `in`, `split` | `out` | out: battery discharge, grid import, solar production. in: battery charge, grid export. split: one reading that is positive for out and negative for in. Only used for power, current and energy. |
+| `EnergyFlow.Nodes[].Sources[].Unit` | string |  | Unit the source sends, e.g. kW, Wh or mV, so it can be converted. Blank means it already sends W, kWh, V or A. |
 | `EnergyFlow.Nodes[].Sources[].Topic` | string |  | For Type 'mqtt': the topic carrying this value, e.g. 'solar_assistant/inverter_1/pv_power/state'. Subscribed on the configured broker. |
 | `EnergyFlow.Nodes[].Sources[].JsonField` | string |  | For JSON payloads, the field to read (dotted for nesting, e.g. 'battery.power'). Blank = the whole payload is the number. |
-| `EnergyFlow.Nodes[].Sources[].Scale` | double | `1` | Multiplier applied to the received value — for unit conversion, e.g. 0.001 to turn W into kW, or -1 to flip a sign convention. |
-| `EnergyFlow.Nodes[].Sources[].StaleAfterSeconds` | int | `900` | Ignore the last value once it is this old, so a dead publisher stops silently propping up the flow. 0 disables the check (value never expires). Range 0–86400. |
+| `EnergyFlow.Nodes[].Sources[].Scale` | double | `1` | Multiply the received value by this, e.g. -1 to swap import and export. |
+| `EnergyFlow.Nodes[].Sources[].StaleAfterSeconds` | int | `900` | Show no data once the last value is this many seconds old. 0 keeps showing the last value forever. Range 0–86400. |
 | `EnergyFlow.Nodes[].Sources[].Connection` | string |  | For Type 'modbus': the id of the Modbus connection (from the Modbus section) to read from. |
 | `EnergyFlow.Nodes[].Sources[].Register` | int |  | For Type 'modbus': the register address to read (0-based). |
 | `EnergyFlow.Nodes[].Sources[].RegisterType` | one of `holding`, `input` | `holding` | For Type 'modbus': which register bank — 'holding' (function 3) or 'input' (function 4). |
@@ -52,14 +54,14 @@ Virtual upstream nodes (breakers, transfer switches, a “Total”) and their fe
 | `EnergyFlow.Nodes[].Sources[].Settings` | map |  | Extra settings for a plugin-supplied source type. The built-in mqtt and modbus types use the fields above instead. |
 | `EnergyFlow.Nodes[].Mqtt` | list |  | Deprecated: use Sources. Legacy MQTT bindings (implicitly Type 'mqtt'); still honored for back-compat. |
 | `EnergyFlow.Nodes[].Mqtt[].Type` | one of `mqtt`, `modbus`, `emoncms`, `homeassistant`, `derived` | `mqtt` | Where this value comes from: 'mqtt' (subscribe to a broker topic), 'modbus' (read a register from a Modbus TCP connection), 'emoncms' (read an EmonCMS feed's current value), 'homeassistant' (read an entity's state), or 'derived' (work it out from this node's other readings — current as power ÷ voltage, for a meter that reports watts and volts but no amps). |
-| `EnergyFlow.Nodes[].Mqtt[].Metric` | one of `realpower`, `apparentpower`, `energy`, `current`, `current_l1`, `current_l2`, `voltage`, `frequency`, `powerfactor`, `soc`, `percent`, `temperature` | `realpower` | Which measurement this source supplies. The power, energy and current of a node are rolled up through the hierarchy; the rest — voltage, frequency, power factor, state of charge, any other percentage, temperature — are read at the node and shown, never summed. |
-| `EnergyFlow.Nodes[].Mqtt[].Accumulation` | one of `lifetime`, `period` | `lifetime` | Whether this counter runs forever or restarts each day: 'lifetime' (default — a cumulative total whose rise is measured) or 'period' (the device resets it daily, so the reading already is today's total). Only meaningful for energy. Check the topic before choosing: a publisher can offer both kinds, and firmware changes which. A daily counter tagged 'lifetime' is read as a meter running backwards every midnight and stops being published; a lifetime counter tagged 'period' is republished every poll as if that whole total were today's. |
-| `EnergyFlow.Nodes[].Mqtt[].Direction` | one of `out`, `in`, `split` | `out` | Which way energy flows for this source, relative to the node: 'out' (default — battery discharge, grid import, solar production), 'in' (battery charge, grid export), or 'split' — one signed value fanned into both directions, positive as out and the magnitude of negative as in (for a single ± power/current topic or register). Only meaningful for directional metrics (realpower, apparentpower, current, energy); ignored for voltage/frequency/powerfactor/soc. |
-| `EnergyFlow.Nodes[].Mqtt[].Unit` | string |  | Unit the source publishes in (e.g. kW, Wh, mV). Converted to the metric's canonical unit (W, kWh, V, …) on ingest. Blank = already canonical. |
+| `EnergyFlow.Nodes[].Mqtt[].Metric` | one of `realpower`, `apparentpower`, `energy`, `current`, `current_l1`, `current_l2`, `voltage`, `frequency`, `powerfactor`, `soc`, `percent`, `temperature` | `realpower` | What this source measures. Power, energy and current are added up through parent nodes. Voltage, frequency, power factor, charge and temperature are shown on this node only. |
+| `EnergyFlow.Nodes[].Mqtt[].Accumulation` | one of `lifetime`, `period` | `lifetime` | For energy only. lifetime: a counter that only goes up. period: a counter the device resets every day. Check which one your device sends: a daily counter set to lifetime stops publishing after midnight, and a lifetime counter set to period shows its whole total as today's. |
+| `EnergyFlow.Nodes[].Mqtt[].Direction` | one of `out`, `in`, `split` | `out` | out: battery discharge, grid import, solar production. in: battery charge, grid export. split: one reading that is positive for out and negative for in. Only used for power, current and energy. |
+| `EnergyFlow.Nodes[].Mqtt[].Unit` | string |  | Unit the source sends, e.g. kW, Wh or mV, so it can be converted. Blank means it already sends W, kWh, V or A. |
 | `EnergyFlow.Nodes[].Mqtt[].Topic` | string |  | For Type 'mqtt': the topic carrying this value, e.g. 'solar_assistant/inverter_1/pv_power/state'. Subscribed on the configured broker. |
 | `EnergyFlow.Nodes[].Mqtt[].JsonField` | string |  | For JSON payloads, the field to read (dotted for nesting, e.g. 'battery.power'). Blank = the whole payload is the number. |
-| `EnergyFlow.Nodes[].Mqtt[].Scale` | double | `1` | Multiplier applied to the received value — for unit conversion, e.g. 0.001 to turn W into kW, or -1 to flip a sign convention. |
-| `EnergyFlow.Nodes[].Mqtt[].StaleAfterSeconds` | int | `900` | Ignore the last value once it is this old, so a dead publisher stops silently propping up the flow. 0 disables the check (value never expires). Range 0–86400. |
+| `EnergyFlow.Nodes[].Mqtt[].Scale` | double | `1` | Multiply the received value by this, e.g. -1 to swap import and export. |
+| `EnergyFlow.Nodes[].Mqtt[].StaleAfterSeconds` | int | `900` | Show no data once the last value is this many seconds old. 0 keeps showing the last value forever. Range 0–86400. |
 | `EnergyFlow.Nodes[].Mqtt[].Connection` | string |  | For Type 'modbus': the id of the Modbus connection (from the Modbus section) to read from. |
 | `EnergyFlow.Nodes[].Mqtt[].Register` | int |  | For Type 'modbus': the register address to read (0-based). |
 | `EnergyFlow.Nodes[].Mqtt[].RegisterType` | one of `holding`, `input` | `holding` | For Type 'modbus': which register bank — 'holding' (function 3) or 'input' (function 4). |
@@ -70,12 +72,12 @@ Virtual upstream nodes (breakers, transfer switches, a “Total”) and their fe
 | `EnergyFlow.Links` | list |  | Directed energy-flow links (From feeds To). Allows multiple feeders per node and producer inputs. |
 | `EnergyFlow.Links[].From` | string |  | Source node id — energy flows out of here. |
 | `EnergyFlow.Links[].To` | string |  | Target node id — energy flows into here. |
-| `EnergyFlow.AutoTags` | list |  | Tags for derived nodes (PDUs and outlets), which have no entry of their own to carry them. Matched by node id with '*' as a wildcard, e.g. 'outlet:rack_pdu_1:*'. |
-| `EnergyFlow.AutoTags[].Match` | string |  | Node id to match, with '*' matching any run of characters. e.g. 'outlet:rack_pdu_1:*' for every outlet on that PDU, 'pdu:*' for every PDU, or a single outlet's full id. |
-| `EnergyFlow.AutoTags[].Tags` | list |  | Tags to apply to every node the pattern matches. A tag never changes a reading — only what a view shows and what the exports may carry. |
-| `EnergyFlow.Tags` | list |  | Tags declared up front, each with what it is for. Optional — a tag typed onto a node works without being declared. Declaring one lets it exist before anything carries it, and gives it a description. |
-| `EnergyFlow.Tags[].Name` | string |  | The tag itself, as it is written on a node, a rule or a destination filter. |
-| `EnergyFlow.Tags[].Description` | string |  | What this tag is for, in your own words. Shown wherever the tag is listed. |
+| `EnergyFlow.AutoTags` | list |  | Tags for PDUs and outlets, which are not in the node list. Matched by node id, e.g. 'outlet:rack_pdu_1:*'. |
+| `EnergyFlow.AutoTags[].Match` | string |  | Which nodes to tag, with '*' for anything. 'outlet:rack_pdu_1:*' is every outlet on that PDU, 'pdu:*' is every PDU. |
+| `EnergyFlow.AutoTags[].Tags` | list |  | Tags to add to every matching node. |
+| `EnergyFlow.Tags` | list |  | Tags with a description. Optional: a tag typed on a node works without being listed here. |
+| `EnergyFlow.Tags[].Name` | string |  | The tag, exactly as typed on nodes and filters. |
+| `EnergyFlow.Tags[].Description` | string |  | What the tag is for. Shown in tag lists. |
 | `EnergyFlow.Groups` | list |  | Named groups of nodes shown as one collapsible node on the flow graphs (e.g. three MPPTs as one 'Incoming PV'). Members keep their own links/exports; the group also exports its summed total. |
 | `EnergyFlow.Groups[].Id` | string |  | Stable unique id for the group (used in the group's exported topic/metric). |
 | `EnergyFlow.Groups[].Label` | string |  | Human-readable label shown on the flow diagram when the group is collapsed. |
@@ -85,11 +87,11 @@ Virtual upstream nodes (breakers, transfer switches, a “Total”) and their fe
 | `EnergyFlow.Groups[].Expand` | one of `replace`, `parents`, `children` | `replace` | How the group draws when expanded: 'replace' shows its members in place of the group node, 'parents' draws the members feeding the group node, 'children' draws the group node feeding its members. |
 | `EnergyFlow.Groups[].ExpandChildren` | bool | `false` | Expanding this group also expands every group nested in it. |
 | `EnergyFlow.Balance` | object |  | Which nodes make up the site's Solar, Grid, Battery and Home totals on the energy pages, Trends and the Home Assistant Energy Dashboard. Each list is summed. Leave every list empty to total nodes by their kind instead. |
-| `EnergyFlow.Balance.Solar` | list |  | Nodes whose output is solar production — a PV total, never the strings it is made of. |
-| `EnergyFlow.Balance.Grid` | list |  | Nodes metering the grid connection: import out, export in. |
-| `EnergyFlow.Balance.Battery` | list |  | Nodes metering battery banks: discharge out, charge in. |
-| `EnergyFlow.Balance.Home` | list |  | Nodes whose reading is what the home used — an inverter's load output, a whole-house meter. Empty works it out from the other three. |
-| `EnergyFlow.Panels` | list |  | Electrical panels and the breakers in their slots: breaker number, rating, wire label and what each one feeds, including the circuits nobody has identified yet. |
+| `EnergyFlow.Balance.Solar` | list |  | Nodes that are your solar production. Pick the total or the strings, not both, or it is counted twice. |
+| `EnergyFlow.Balance.Grid` | list |  | The grid meter. Out is import, in is export. |
+| `EnergyFlow.Balance.Battery` | list |  | The battery meters. Out is discharge, in is charge. |
+| `EnergyFlow.Balance.Home` | list |  | What the home uses, e.g. a whole-house meter or an inverter's load output. Empty works it out from solar, grid and battery. |
+| `EnergyFlow.Panels` | list |  | Your electrical panels and their breakers. |
 | `EnergyFlow.Panels[].Id` | string |  | Stable unique id for this panel, used to refer to it from elsewhere. For example 'main_panel'. |
 | `EnergyFlow.Panels[].Name` | string |  | Human-readable name shown on the panel schedule. For example 'Main Panel'. |
 | `EnergyFlow.Panels[].Slots` | int | `42` | How many breaker positions the panel has, counting both columns. A 42-space panel has 42. Odd numbers fill the left column; even numbers the right, as they are stamped in the panel. Range 2–200. |
@@ -101,11 +103,12 @@ Virtual upstream nodes (breakers, transfer switches, a “Total”) and their fe
 | `EnergyFlow.Panels[].Breakers[].Half` | int |  | For a tandem breaker, which half of the slot this is: 1 for the upper, 2 for the lower. Leave blank when the breaker has the whole slot. Range 1–2. |
 | `EnergyFlow.Panels[].Breakers[].Amps` | int |  | The breaker's rating in amps, as stamped on its handle. Range 1–1000. |
 | `EnergyFlow.Panels[].Breakers[].Wire` | string |  | The label on the wire leaving this breaker, for example 'W11'. What the wire carries is mapped separately. |
-| `EnergyFlow.Panels[].Breakers[].Description` | string |  | What this breaker feeds, in the words the directory uses. For example 'Lights, Garage, Kitchen'. |
-| `EnergyFlow.Panels[].Breakers[].Gauge` | string |  | The wire's gauge, as written on the cable — for example '12 AWG THWN' or '6 AWG'. Free text: the rating that matters is the breaker's, and the gauge is what says whether the wire can carry it. |
-| `EnergyFlow.Panels[].Breakers[].Conductor` | one of `copper`, `aluminium` |  | What the wire is made of. Aluminium carries less for the same gauge, so a run sized in copper is not the same run in aluminium. |
+| `EnergyFlow.Panels[].Breakers[].Description` | string |  | What this breaker feeds, e.g. 'Lights, Garage, Kitchen'. |
+| `EnergyFlow.Panels[].Breakers[].Gauge` | string |  | Wire size as printed on the cable, e.g. '12 AWG THWN'. For your records only. |
+| `EnergyFlow.Panels[].Breakers[].Conductor` | one of `copper`, `aluminium` |  | Copper or aluminium. Aluminium carries less current at the same size. |
+| `EnergyFlow.Panels[].Breakers[].Tags` | list |  | Tags for this breaker's node on the energy flow. |
 | `EnergyFlow.Panels[].Breakers[].Node` | string |  | The energy-flow node that is this circuit. Blank uses the channel measuring it, when a single channel does. |
-| `EnergyFlow.Panels[].Breakers[].State` | one of `identified`, `unknown`, `unused` | `unknown` | Whether this breaker is identified, not yet identified (the '????' rows of a paper directory), or an unused slot. A new breaker starts unknown, so a blank row claims nothing. |
+| `EnergyFlow.Panels[].Breakers[].State` | one of `identified`, `unknown`, `unused` | `unknown` | Whether you know what this breaker feeds, do not know yet, or the slot is unused. |
 | `EnergyFlow.Panels[].Breakers[].Ext` | map |  | Settings plugins keep on this breaker, keyed by plugin id. Kept as they are while the plugin is not loaded. |
 | `EnergyFlow.Panels[].Ext` | map |  | Settings plugins keep on this panel, keyed by plugin id. Kept as they are while the plugin is not loaded. |
 | `EnergyFlow.Clamps` | list |  | CT clamps: which breaker's wire each one is on, the monitor channel it is plugged into, its rating, and whether it is on backwards. |
@@ -116,12 +119,12 @@ Virtual upstream nodes (breakers, transfer switches, a “Total”) and their fe
 | `EnergyFlow.Clamps[].Leg` | int | `1` | Which leg of the breaker this clamp is on: 1 for a single-pole breaker, 1 or 2 for the two poles of a double-pole. Both legs need a clamp before the breaker's power is known. Range 1–2. |
 | `EnergyFlow.Clamps[].Wire` | string |  | The label on the wire this clamp sits on, for example 'W11'. Blank means the breaker's own wire. |
 | `EnergyFlow.Clamps[].Channel` | string |  | The monitor channel this clamp is plugged into, given as the node id the bridge already reads — for example 'n30_1_5'. |
-| `EnergyFlow.Clamps[].Whole` | bool | `false` | Tick when this single clamp measures the whole breaker rather than one leg — one CT on a 240 V circuit, where the monitor already accounts for both legs. Without it, a double-pole breaker needs a clamp on each leg before its power is known. |
-| `EnergyFlow.Clamps[].Reversed` | bool | `false` | Tick when the clamp is on the wire backwards, so it reads negative. Its reading is flipped rather than taken as a negative load. |
+| `EnergyFlow.Clamps[].Whole` | bool | `false` | Tick if this one clamp covers both legs of a 240 V breaker. Otherwise a double-pole breaker shows no power until both legs have a clamp. |
+| `EnergyFlow.Clamps[].Reversed` | bool | `false` | Tick if the clamp is on backwards and reads negative. The sign is flipped. |
 | `EnergyFlow.Parents` | map |  | Legacy single-feeder map (child id -> parent id). Prefer Links; still honored for back-compat. |
-| `EnergyFlow.InferFromConservation` | bool | `true` | Work out an unmeasured node's value from what it feeds, when exactly one path could have supplied it. Sound arithmetic, but it describes the hierarchy you drew rather than anything measured — so results are always labelled 'inferred'. Turn it off to show 'no data' instead. |
-| `EnergyFlow.MqttExport` | bool | `false` | Publish each energy-hierarchy tier's rolled-up value to MQTT every poll. |
-| `EnergyFlow.MqttExportTags` | object |  | Limit the MQTT export to nodes with particular tags. Empty exports every node. Filtering changes only what is sent — never a value, and never any other destination. |
-| `EnergyFlow.MqttExportTags.Include` | list |  | Only send nodes carrying at least one of these tags. Empty sends every node. |
-| `EnergyFlow.MqttExportTags.Exclude` | list |  | Never send nodes carrying any of these tags. Takes precedence over Include. |
+| `EnergyFlow.InferFromConservation` | bool | `true` | When a node has no reading and is the only thing feeding another, show what it must be supplying, labelled 'inferred'. Off shows 'no data'. |
+| `EnergyFlow.MqttExport` | bool | `false` | Publish every node's value to MQTT on each poll. |
+| `EnergyFlow.MqttExportTags` | object |  | Choose which nodes are published to MQTT by their tags. Empty publishes every node. |
+| `EnergyFlow.MqttExportTags.Include` | list |  | Send only nodes with at least one of these tags. Empty sends every node. |
+| `EnergyFlow.MqttExportTags.Exclude` | list |  | Never send nodes with any of these tags, even if Include matches. |
 | `EnergyFlow.MqttTopicTemplate` | string | `{parent}/energyflow/{id}` | Template for each tier's MQTT topic. Placeholders: {parent} (MQTT parent topic), {id}, {label}, {kind}, {metric}, {units}. e.g. '{parent}/energyflow/{id}'. |

@@ -12,7 +12,7 @@ public class HomeAssistantConfig
     /// <summary>
     /// Gets or sets a value indicating whether Home Assistant discovery is enabled.
     /// </summary>
-    [Display(Description = "Indicates whether Home Assistant discovery is enabled.")]
+    [Display(Description = "Create this bridge's devices and entities in Home Assistant automatically, over MQTT.")]
     [FeatureToggle]
     public bool DiscoveryEnabled { get; set; } = false;
 
@@ -25,7 +25,7 @@ public class HomeAssistantConfig
     /// <summary>
     /// Gets or sets the discovery topic for Home Assistant.
     /// </summary>
-    [Display(Description = "The discovery topic for Home Assistant.")]
+    [Display(Description = "Must match the discovery prefix set in Home Assistant's MQTT integration.")]
     public string? DiscoveryTopic { get; set; }
 
     /// <summary>
@@ -40,7 +40,7 @@ public class HomeAssistantConfig
     /// <summary>
     /// Should discovery messages be retained?
     /// </summary>
-    [Description("Whether discovery messages are retained on the broker.")]
+    [Description("Keep discovery messages on the broker, so entities come back right after Home Assistant restarts.")]
     public bool DiscoveryRetain { get; set; } = true;
 
     /// <summary>
@@ -85,7 +85,7 @@ public class HomeAssistantEnergyDashboardConfig
     public bool Enabled { get; set; }
 
     /// <summary>Which energy-flow nodes are synced into the Energy Dashboard (#342).</summary>
-    [Description("Limit the Energy Dashboard sync to nodes with particular tags. Empty syncs every node. Filtering changes only what is sent — never a value, and never any other destination.")]
+    [Description("Choose which nodes go to the Energy Dashboard by their tags. Empty sends every node.")]
     public NodeTagFilter NodeTags { get; set; } = new();
 
     /// <summary>Where the URL used to live. Moved to <see cref="HomeAssistantConfig.Url"/> on load; never written once moved.</summary>
@@ -101,7 +101,7 @@ public class HomeAssistantEnergyDashboardConfig
     public string? LegacyToken { get; set; }
 
     [DefaultValue("energy")]
-    [Description("Measurement type holding each entity's cumulative energy (kWh) — used to find the Energy Dashboard stat for each tier.")]
+    [Description("The measurement that holds each entity's running kWh total, which the Energy Dashboard reads.")]
     public string EnergyMeasurementType { get; set; } = "energy";
 
     /// <summary>
@@ -110,6 +110,6 @@ public class HomeAssistantEnergyDashboardConfig
     /// separately), and an inverter is a pass-through, not a consumer; listing them as devices double-counts
     /// and clutters. Defaults to those roles; set to an empty list to export every tier as a device.
     /// </summary>
-    [Description("Node kinds to leave OUT of the Energy Dashboard's individual-devices list (they're sources/storage/pass-through, shown as the dashboard's grid/solar/battery sources instead). Default: grid, solar, battery, inverter. Empty list = export every tier.")]
+    [Description("Kinds of node to leave out of the dashboard's list of individual devices. Grid, solar, battery and inverter are left out by default because they are not loads. Empty lists every node.")]
     public List<string> ExcludeDeviceKinds { get; set; } = new() { "grid", "solar", "battery", "inverter" };
 }

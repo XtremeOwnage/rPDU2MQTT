@@ -198,7 +198,7 @@ export function addMqttExplorerSection(nav: any, sections: any) {
 
 /// The broker's live topics as a tree that fills in as they arrive; tick the ones to create a node from.
 function mountMqttExplorer(body: any, close: () => void, showing: () => boolean) {
-  body.appendChild(el('div', { class: 'desc', text: 'Topics appear as the broker sends them: retained ones at once, the rest when they next publish. Open a branch to drill in, ⌖ to browse only that branch, and tick readings to create a node from them.' }));
+  body.appendChild(el('div', { class: 'desc', text: 'Retained topics show at once, others when they are next sent. Click ⌖ to browse one branch. Tick readings to create a node from them.' }));
 
   let current = lastFilter();
   const filterBar = el('div', { class: 'ld-toolbar' });
@@ -480,7 +480,7 @@ export function openRegisterExplorer() {
     body.appendChild(el('div', { class: 'desc', style: { color: 'var(--bad)' }, text: 'There are no Modbus connections. Add one on this page first.' }));
     return;
   }
-  body.appendChild(el('div', { class: 'desc', text: 'One read per click. A gateway usually accepts a single client, and the worker is already polling it. Each register is decoded every way that makes sense; tick the values that match what the device reports, then create a node with a binding for each.' }));
+  body.appendChild(el('div', { class: 'desc', text: 'Reads once per click. Tick the values that match what the device shows, then create a node from them.' }));
 
   const bar = el('div', { class: 'ld-toolbar' });
   const connSel = el('select', { style: { width: 'auto' } }) as HTMLSelectElement;
