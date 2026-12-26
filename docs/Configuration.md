@@ -430,7 +430,9 @@ History:
   LocalWeekKeepDays: 36500   # weekly summaries
   LocalMonthKeepDays: 36500  # monthly summaries
   LocalYearKeepDays: 36500   # yearly summaries
-  LocalWeekSummaries: true   # false: store none, and delete those stored
+  LocalHourReadings: true    # false: store none, and delete those stored
+  LocalDaySummaries: true
+  LocalWeekSummaries: true
   LocalMonthSummaries: true
   LocalYearSummaries: true
   ToleranceSeconds: 30
@@ -441,7 +443,7 @@ History:
 | `Provider` | `local` (default), `prometheus`, `emoncms`, `homeassistant`. |
 | `LocalEnabled` | `true` (default): record every reading to the local store regardless of `Provider`. `false`: store nothing locally. |
 | `LocalPath` | Store directory. Overrides `RPDU2MQTT_HISTORY_DIRECTORY`. |
-| `Local*KeepDays` | Retention per resolution. |
+| `Local*KeepDays` | Retention per resolution. Least: raw 2, minute 7, hour 31, day 62, week 31, month 366, year 731. |
 
 **`local` store:**
 

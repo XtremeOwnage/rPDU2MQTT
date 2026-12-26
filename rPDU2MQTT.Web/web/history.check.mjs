@@ -51,7 +51,7 @@ const { sandbox, getEl } = makeDom({
                        { name: 'day', series: 40, files: 50, records: 1000, bytes: 8000, oldest: '2026-07-01T00:00:00Z', keepDays: 36500 },
                        { name: 'daystats', series: 21, files: 30, records: 234, bytes: 2240, oldest: '2026-07-05T00:00:00Z', keepDays: 36500 },
                        { name: 'month', series: 41, files: 0, records: 77, bytes: 4096, oldest: '2026-07-01T00:00:00Z', keepDays: 36500 },
-                       { name: 'year', series: 0, files: 0, records: 0, bytes: 0, oldest: null, keepDays: 0 }] };
+                       { name: 'year', series: 0, files: 0, records: 0, bytes: 0, oldest: null, keepDays: 36500 }] };
     return url.includes('/api/schema') ? schema
       : url.includes('/api/instances') ? { ok: true, instances: [] }
       : url.includes('/api/config') ? { EnergyFlow: { Nodes: [], Links: [] }, History: { Enabled: true } }
@@ -252,7 +252,7 @@ for (const want of ['Raw retention (days)', 'Minutely retention (days)', 'Hourly
   if (!keepLabels.includes(want)) fail(`"${want}" is not one of the retention labels: ${keepLabels.join(' | ')}`);
 if ((query(fieldFor('PrometheusUrl'), 'label')?.textContent || '') !== 'Prometheus URL')
   fail(`the Prometheus URL is labelled "${query(fieldFor('PrometheusUrl'), 'label')?.textContent}"`);
-if (!/copy of every reading/.test(query(fieldFor('LocalEnabled'), 'label')?.textContent || ''))
+if (!/Use Local Recording/.test(query(fieldFor('LocalEnabled'), 'label')?.textContent || ''))
   fail('LocalEnabled is still labelled with its property name');
 
 // Recording is a destination, not a backend: the store's own settings are on the page whatever the pages
@@ -271,16 +271,18 @@ if (!/\/data\/history/.test(whereText)) fail(`the Local storage box does not say
 if (!/RPDU2MQTT_HISTORY_DIRECTORY/.test(whereText)) fail('the page does not say the directory came from the deployment');
 if (!/Series\s*42/.test(whereText) || !/28\.0 MB/.test(whereText)) fail(`the page does not say how much is stored: ${whereText}`);
 
+if (query(fieldFor('LocalPath'), 'input').placeholder !== '/data/history') fail('the empty directory box does not show the directory in use');
+
 // A row per stored set: its switch, its retention, what it holds, and clearing or rebuilding it.
 if (boxNamed('Summaries') && query(historySection, '.setting-group', true).some(b => query(b, 'legend')?.textContent === 'Summaries')) fail('an empty Summaries box is left behind');
 const holds = 'min, max, avg, last, p90, energy total';
-for (const want of [/4 of 9 series/, /Backfilling/, /every reading/, /42\s*336\s*123,456\s*27\.0 MB/, /40\s*80\s*1,234\s*10 KB/, /41\s*shared\s*77\s*4 KB\s*2026-07-01/, /0\s*0\s*0\s*0 B\s*—/])
+for (const want of [/4 of 9 series/, /Backfilling/, /every reading/, /42\s*336\s*123,456\s*27\.0 MB/, /40\s*80\s*1,234\s*10 KB/, /41\s*shared\s*77\s*4 KB\s*2026-07-01/, /0\s*0\s*0\s*0 B\s*(First saved|—)/])
   if (!want.test(box.textContent)) fail(`the Retention box does not show ${want}: ${box.textContent}`);
 const rowOf = name => query(box, 'tr', true).find(r => query(r, 'strong')?.textContent === name);
-for (const [name, keep, on] of [['Raw', 'LocalRawKeepDays'], ['Day', 'LocalDayKeepDays'], ['Week', 'LocalWeekKeepDays', 'LocalWeekSummaries'], ['Year', 'LocalYearKeepDays', 'LocalYearSummaries']]) {
+for (const [name, keep, on] of [['Raw', 'LocalRawKeepDays'], ['Hour', 'LocalHourKeepDays', 'LocalHourReadings'], ['Day', 'LocalDayKeepDays', 'LocalDaySummaries'], ['Week', 'LocalWeekKeepDays', 'LocalWeekSummaries'], ['Year', 'LocalYearKeepDays', 'LocalYearSummaries']]) {
   if (!rowOf(name)?.contains(fieldFor(keep))) fail(`${keep} is not in the ${name} row`);
   if (on && !rowOf(name).contains(fieldFor(on))) fail(`${on} is not in the ${name} row`);
-  if (name !== 'Raw' && !rowOf(name).textContent.includes(holds)) fail(`the ${name} row does not say what it holds`);
+  if (!['Raw', 'Hour'].includes(name) && !rowOf(name).textContent.includes(holds)) fail(`the ${name} row does not say what it holds`);
 }
 const press = (row, text) => query(row, 'button', true).find(b => b.textContent === text);
 const weekSwitch = query(fieldFor('LocalWeekSummaries'), 'input'), weekKeep = query(fieldFor('LocalWeekKeepDays'), 'input');
@@ -293,6 +295,21 @@ if (!press(rowOf('Raw'), 'Rebuild').disabled) fail('raw readings can be rebuilt,
 const warnings = [];
 let answers = [];
 sandbox.confirm = text => { warnings.push(text); return answers.shift() ?? false; };
+for (const name of ['Raw', 'Minute']) {
+  const always = query(rowOf(name), 'input', true)[0];
+  if (!always?.checked || !always.disabled) fail(`${name} readings can be turned off`);
+}
+for (const [on, keep] of [['LocalHourReadings', 'LocalHourKeepDays'], ['LocalDaySummaries', 'LocalDayKeepDays']]) {
+  const box = query(fieldFor(on), 'input'), days = query(fieldFor(keep), 'input');
+  if (days.min !== undefined && Number(days.min) < 31) fail(`${keep} may be ${days.min} days`);
+  box.checked = false; box.onchange({});
+  if (!box.checked || days.disabled || !/deleted/.test(warnings.at(-1))) fail(`${on} was turned off without a yes`);
+  answers = [true];
+  box.checked = false; box.onchange({});
+  if (box.checked || !days.disabled) fail(`${on} could not be turned off`);
+  box.checked = true; box.onchange({});
+}
+warnings.length = 0;
 await press(rowOf('Raw'), 'Clear').onclick();
 if (historyAsked.length || !/123,456 records of 42 series/.test(warnings[0])) fail(`clearing was not refused after a warning: ${warnings} ${historyAsked}`);
 answers = [true, false];
@@ -306,6 +323,13 @@ await press(rowOf('Month'), 'Rebuild').onclick();
 query(box, 'button', true).find(b => b.textContent === 'Rebuild all summaries').onclick();
 await new Promise(r => setTimeout(r, 50));
 if (historyAsked.join() !== 'clear.raw,rebuild.month,rebuild.summaries') fail(`the wrong rebuilds were asked for: ${historyAsked}`);
+
+const localSwitch = query(fieldFor('LocalEnabled'), 'input');
+const inTable = () => query(query(box, 'tbody'), 'input', true).concat(query(box, 'button', true));
+localSwitch.checked = false; localSwitch.onchange({});
+if (inTable().some(i => !i.disabled) || hidden(query(box, '.ov-alert'))) fail('the Retention box can be used while local recording is off');
+localSwitch.checked = true; localSwitch.onchange({});
+if (weekKeep.disabled || press(rowOf('Day'), 'Clear').disabled || !hidden(query(box, '.ov-alert'))) fail('the Retention box stays off after local recording is turned back on');
 
 const provider = query(historySection, 'select', true)[0];
 if (!provider) fail('no provider control on the History page');

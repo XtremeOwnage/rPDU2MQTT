@@ -132,14 +132,14 @@ public sealed class ReadingStatsStore
         return missing.Count;
     }
 
-    // The days of a period, or a stored month or week in it that covers more than its days still do.
+    // The days of a period, or a stored month or week in it that covers as much: its days may since have been worked out again from fewer readings.
     private static IEnumerable<ReadingStats> Parts(EnergySpan of, DateOnly from, DateOnly to, Func<int, double[]> file, Func<DateOnly, ReadingStats?> day)
     {
         for (var at = from; at < to;)
         {
             var whole = EnergySpans.All.Reverse().Where(s => s < of && EnergySpans.StartOf(s, at) == at && EnergySpans.Next(s, at) <= to)
                 .Select(s => (Next: EnergySpans.Next(s, at), Stats: Decode(file(at.Year), Slot(s, at))))
-                .FirstOrDefault(s => s.Stats is { } held && held.CoveredSeconds > Each(at, s.Next).Sum(d => day(d)?.CoveredSeconds ?? 0) * 1.05 + 60);
+                .FirstOrDefault(s => s.Stats is { } held && held.CoveredSeconds >= Each(at, s.Next).Sum(d => day(d)?.CoveredSeconds ?? 0) * 0.95);
             if ((whole.Stats ?? day(at)) is { } part) yield return part;
             at = whole.Stats is null ? at.AddDays(1) : whole.Next;
         }
@@ -367,19 +367,22 @@ public sealed class ReadingStatsStore
         var oldest = new DateOnly?[4];
         int files = 0, due = 0, upToDate = 0;
         var yesterday = DayOf(nowUtc).AddDays(-1);
+        // The last finished period of the shortest summary kept.
+        var shortest = Spans.Where(s => keep.Of(s) > 0).Select(s => ((EnergySpan? Span, DateOnly Start)?)(s,
+            s is { } span ? EnergySpans.StartOf(span, EnergySpans.StartOf(span, yesterday.AddDays(1)).AddDays(-1)) : yesterday)).FirstOrDefault();
         foreach (var name in folders)
         {
             if (!HoldsFolder(name)) continue;
             var directory = Path.Combine(store.Root, name, folder);
             var found = System.IO.Directory.Exists(directory) ? System.IO.Directory.GetFiles(directory, "*.rts").Order(StringComparer.Ordinal).ToList() : [];
             var held = new bool[4];
-            var filled = false;
+            var filled = shortest is null || done.TryGetValue(name, out var upTo) && upTo >= yesterday;
             foreach (var path in found)
             {
                 if (!int.TryParse(Path.GetFileNameWithoutExtension(path), out var year)) continue;
                 files++;
                 var values = SeriesFile.Load(path);
-                if (year == yesterday.Year) filled = Known(values, Slot(null, yesterday));
+                if (shortest is { } at && year == at.Start.Year) filled |= Known(values, Slot(at.Span, at.Start));
                 for (var i = 0; i < 4; i++)
                 {
                     var starts = Starts(Spans[i], year).Where(d => Slot(Spans[i], d) is var s && Known(values, s) && values[s * Fields + Covered] > 0).ToList();
@@ -395,6 +398,6 @@ public sealed class ReadingStatsStore
             if (filled) upToDate++;
         }
         return ([.. Spans.Select((s, i) => new StoredTier(s?.ToString().ToLowerInvariant() ?? "daystats", series[i], i == 0 ? files : 0, records[i],
-            records[i] * Fields * SeriesFile.SlotBytes, oldest[i] is { } at ? StartOf(at) : null, keep.Of(s)))], due, upToDate);
+            records[i] * Fields * SeriesFile.SlotBytes, oldest[i] is { } first ? StartOf(first) : null, keep.Of(s)))], due, upToDate);
     }
 }

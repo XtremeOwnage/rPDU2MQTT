@@ -510,7 +510,7 @@ spec:
                 properties:
                   ValueFallback:
                     type: boolean
-                    description: 'Let the history backend supply a value for any node nothing live is reporting. Off by default: a stored value is older than a live one, and for a node whose source has stopped it replaces an honest "no data" with a figure that looks current.'
+                    description: Use the latest stored value for a node that has no live reading. The value can be out of date.
                   Enabled:
                     type: boolean
                     description: Let the Flow and Energy pages show a past moment, read from Prometheus or EmonCMS.
@@ -522,51 +522,57 @@ spec:
                     - prometheus
                     - emoncms
                     - homeassistant
-                    description: "Where past readings come from: 'local' (kept by the bridge itself, no other service needed), 'prometheus', 'emoncms' or 'homeassistant'."
+                    description: "Where dashboards, charts and searches load past readings from. This does not change where readings are recorded. local: the bridge's own recording. prometheus: a Prometheus server. emoncms: feeds in EmonCMS. homeassistant: Home Assistant's history."
                   PrometheusUrl:
                     type: string
                     description: Prometheus base URL to query, e.g. http://prometheus:9090 . This is the server that scrapes this bridge, not the /metrics endpoint it exposes.
                   LocalEnabled:
                     type: boolean
-                    description: "Keep a copy of every reading in the bridge's own store, whether or not it is the backend the pages read from. On by default: a store nothing wrote to is empty on the day you want it."
+                    description: Record every reading to the local history directory. This works alongside any Provider. When off, nothing new is recorded and the Retention section is not available.
                   LocalPath:
                     type: string
-                    description: 'Where the bridge keeps its own history: a directory of fixed-interval files, one per series. Left empty it uses the directory the deployment mounted for it (RPDU2MQTT_HISTORY_DIRECTORY), else one beside the program — which goes with the container when it restarts.'
+                    description: Directory the local recording is written to. When empty, RPDU2MQTT_HISTORY_DIRECTORY is used, or a folder beside the program if that is not set. In a container, use a mounted volume so history survives a restart.
                   LocalRawKeepDays:
                     type: integer
                     description: How many days of readings are kept at the rate they arrive. Older ones are still there a minute at a time.
-                    minimum: 1
+                    minimum: 2
                     maximum: 3650
                   LocalMinuteKeepDays:
                     type: integer
                     description: How many days are kept a minute at a time.
-                    minimum: 1
+                    minimum: 7
                     maximum: 3650
                   LocalHourKeepDays:
                     type: integer
                     description: How many days are kept an hour at a time. Two years of hourly readings for two hundred series is about 3 MB.
-                    minimum: 1
+                    minimum: 31
                     maximum: 36500
                   LocalDayKeepDays:
                     type: integer
                     description: How many days are kept a day at a time — the resolution a month or a year of history is drawn from. A century of them for two hundred series is about 60 MB, so there is little reason to drop any.
-                    minimum: 1
+                    minimum: 62
                     maximum: 36500
                   LocalWeekKeepDays:
                     type: integer
                     description: How many days weekly summaries are kept.
-                    minimum: 1
+                    minimum: 31
                     maximum: 36500
                   LocalMonthKeepDays:
                     type: integer
                     description: How many days monthly summaries are kept.
-                    minimum: 1
+                    minimum: 366
                     maximum: 36500
                   LocalYearKeepDays:
                     type: integer
                     description: How many days yearly summaries are kept.
-                    minimum: 1
+                    minimum: 731
                     maximum: 36500
+                  LocalHourReadings:
+                    type: boolean
+                    description: Store a reading an hour. Off deletes them, and with them any detail older than the minute readings.
+                  LocalDaySummaries:
+                    type: boolean
+                    description: Store daily figures. Off deletes them; pages work days out from the readings still kept, so older days are lost.
                   LocalWeekSummaries:
                     type: boolean
                     description: Store weekly summaries. Off deletes them; pages work them out from days instead.

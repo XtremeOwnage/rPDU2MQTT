@@ -150,7 +150,8 @@ public sealed class EnergySummaryBuilder(LocalSeriesStore store, EnergyTotals to
         }
 
         var through = LastDay(shape, nowUtc);
-        var year = nodes.SelectMany(n => new[] { store.FirstDayYear(n, EnergyPeriod.Metric), store.FirstDayYear(n, "energy"), store.Summaries.FirstYear(n) }).Min() ?? through.Year;
+        var year = nodes.SelectMany(n => new[] { store.FirstDayYear(n, EnergyPeriod.Metric), store.FirstDayYear(n, "energy"), store.Summaries.FirstYear(n),
+            store.FirstReading(LocalSeriesStore.FolderFor(n, EnergyPeriod.Metric))?.Year }).Min() ?? through.Year;
         // The week holding 1 January begins in the year before.
         var from = new DateOnly(year, 1, 1).AddDays(-6);
         var end = EnergyPeriod.PeriodStart(nowUtc, shape.Zone, shape.StartHour).AddSeconds(-1);

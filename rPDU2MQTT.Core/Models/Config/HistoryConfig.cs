@@ -26,7 +26,7 @@ public class HistoryConfig
     /// </para>
     /// </summary>
     [DefaultValue(false)]
-    [Description("Let the history backend supply a value for any node nothing live is reporting. Off by default: a stored value is older than a live one, and for a node whose source has stopped it replaces an honest \"no data\" with a figure that looks current.")]
+    [Description("Use the latest stored value for a node that has no live reading. The value can be out of date.")]
     [SettingGroup("Reading")]
     public bool ValueFallback { get; set; }
 
@@ -36,7 +36,7 @@ public class HistoryConfig
     public bool Enabled { get; set; }
 
     [DefaultValue("local")]
-    [Description("Where past readings come from: 'local' (kept by the bridge itself, no other service needed), 'prometheus', 'emoncms' or 'homeassistant'.")]
+    [Description("Where dashboards, charts and searches load past readings from. This does not change where readings are recorded. local: the bridge's own recording. prometheus: a Prometheus server. emoncms: feeds in EmonCMS. homeassistant: Home Assistant's history.")]
     [AllowedValues("local", "prometheus", "emoncms", "homeassistant")]
     [SettingGroup("Reading")]
     public string Provider { get; set; } = "local";
@@ -49,72 +49,82 @@ public class HistoryConfig
     [SettingGroup("Reading")]
     public string? PrometheusUrl { get; set; }
 
-    /// <summary>
-    /// Recording is a destination, not a backend: the bridge keeps its own copy of every reading whatever
-    /// the pages are reading from. Turning it off is what loses readings — a store that is only written
-    /// while it is also the chosen backend has nothing in it on the day someone switches to it.
-    /// </summary>
     [DefaultValue(true)]
-    [Display(Name = "Keep a local copy of every reading")]
-    [Description("Keep a copy of every reading in the bridge's own store, whether or not it is the backend the pages read from. On by default: a store nothing wrote to is empty on the day you want it.")]
+    [Display(Name = "Use Local Recording")]
+    [Description("Record every reading to the local history directory. This works alongside any Provider. When off, nothing new is recorded and the Retention section is not available.")]
     [FeatureToggle]
     [SettingGroup("Local storage")]
     public bool LocalEnabled { get; set; } = true;
 
     [Display(Name = "Local history directory")]
-    [Description("Where the bridge keeps its own history: a directory of fixed-interval files, one per series. Left empty it uses the directory the deployment mounted for it (RPDU2MQTT_HISTORY_DIRECTORY), else one beside the program — which goes with the container when it restarts.")]
+    [Description("Directory the local recording is written to. When empty, RPDU2MQTT_HISTORY_DIRECTORY is used, or a folder beside the program if that is not set. In a container, use a mounted volume so history survives a restart.")]
     [DefaultValue("")]
     [SettingGroup("Local storage")]
     public string LocalPath { get; set; } = "";
 
+    /// <summary>The fewest days each set may be kept: enough for the next one to be built from it, or for a few of its own.</summary>
+    public const int LeastRaw = 2, LeastMinute = 7, LeastHour = 31, LeastDay = 62, LeastWeek = 31, LeastMonth = 366, LeastYear = 731;
+
     [DefaultValue(7)]
-    [Range(1, 3650)]
+    [Range(LeastRaw, 3650)]
     [Description("How many days of readings are kept at the rate they arrive. Older ones are still there a minute at a time.")]
     [Display(Name = "Raw retention (days)")]
     [SettingGroup("Retention")]
     public int LocalRawKeepDays { get; set; } = 7;
 
     [DefaultValue(90)]
-    [Range(1, 3650)]
+    [Range(LeastMinute, 3650)]
     [Description("How many days are kept a minute at a time.")]
     [Display(Name = "Minutely retention (days)")]
     [SettingGroup("Retention")]
     public int LocalMinuteKeepDays { get; set; } = 90;
 
     [DefaultValue(730)]
-    [Range(1, 36500)]
+    [Range(LeastHour, 36500)]
     [Description("How many days are kept an hour at a time. Two years of hourly readings for two hundred series is about 3 MB.")]
     [Display(Name = "Hourly retention (days)")]
     [SettingGroup("Retention")]
     public int LocalHourKeepDays { get; set; } = 730;
 
     [DefaultValue(36500)]
-    [Range(1, 36500)]
+    [Range(LeastDay, 36500)]
     [Description("How many days are kept a day at a time — the resolution a month or a year of history is drawn from. A century of them for two hundred series is about 60 MB, so there is little reason to drop any.")]
     [Display(Name = "Daily retention (days)")]
     [SettingGroup("Retention")]
     public int LocalDayKeepDays { get; set; } = 36500;
 
     [DefaultValue(36500)]
-    [Range(1, 36500)]
+    [Range(LeastWeek, 36500)]
     [Description("How many days weekly summaries are kept.")]
     [Display(Name = "Weekly retention (days)")]
     [SettingGroup("Retention")]
     public int LocalWeekKeepDays { get; set; } = 36500;
 
     [DefaultValue(36500)]
-    [Range(1, 36500)]
+    [Range(LeastMonth, 36500)]
     [Description("How many days monthly summaries are kept.")]
     [Display(Name = "Monthly retention (days)")]
     [SettingGroup("Retention")]
     public int LocalMonthKeepDays { get; set; } = 36500;
 
     [DefaultValue(36500)]
-    [Range(1, 36500)]
+    [Range(LeastYear, 36500)]
     [Description("How many days yearly summaries are kept.")]
     [Display(Name = "Yearly retention (days)")]
     [SettingGroup("Retention")]
     public int LocalYearKeepDays { get; set; } = 36500;
+
+    [DefaultValue(true)]
+    [Description("Store a reading an hour. Off deletes them, and with them any detail older than the minute readings.")]
+    [Display(Name = "Hourly readings")]
+    [SettingGroup("Summaries")]
+    public bool LocalHourReadings { get; set; } = true;
+
+    [DefaultValue(true)]
+    [Description("Store daily figures. Off deletes them; pages work days out from the readings still kept, so older days are lost.")]
+    [Display(Name = "Daily summaries")]
+    [SettingGroup("Summaries")]
+    public bool LocalDaySummaries { get; set; } = true;
 
     [DefaultValue(true)]
     [Description("Store weekly summaries. Off deletes them; pages work them out from days instead.")]

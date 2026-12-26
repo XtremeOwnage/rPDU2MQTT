@@ -257,6 +257,8 @@ public static class ConfigSchema
         if (prop.GetCustomAttribute<VisibleWhenAttribute>() is { } vis)
             node.VisibleWhen = new VisibleWhenRule { Key = vis.Key, Values = vis.Values };
 
+        if (prop.GetCustomAttribute<SettingGroupAttribute>() is { } box) node.Group = box.Group;
+
         // Dynamic, so the CRD does not reject plugin source types.
         if (type == typeof(string) && prop.DeclaringType == typeof(EnergyFlowSource)
             && prop.Name == nameof(EnergyFlowSource.Type)
@@ -310,7 +312,6 @@ public static class ConfigSchema
         }
 
         if (prop.GetCustomAttribute<NavGroupAttribute>() is { } nav) node.Group = nav.Group;
-        if (prop.GetCustomAttribute<SettingGroupAttribute>() is { } box) node.Group = box.Group;
 
         node.Type = ClassifyAndPopulate(type, prop.Name, node);
 

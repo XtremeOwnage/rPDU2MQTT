@@ -18,7 +18,7 @@ Turn on with `History.Enabled: true` in the config file.
 
 | Field | Setting | Default | Notes |
 | --- | --- | --- | --- |
-| Provider | `History.Provider` | `local` | `local`, `prometheus`, `emoncms`, `homeassistant` |
+| Provider | `History.Provider` | `local` | Where dashboards, charts and searches load past readings from. `local`, `prometheus`, `emoncms`, `homeassistant` |
 | Value Fallback | `History.ValueFallback` | off | Use the latest stored value for a node with no live reading |
 | Tolerance Seconds | `History.ToleranceSeconds` | `30` | Search window either side of the requested time. Range 1–600 |
 | Prometheus URL | `History.PrometheusUrl` | | Prometheus server that scrapes the bridge, e.g. `http://prometheus:9090`. Provider `prometheus` |
@@ -29,30 +29,36 @@ Provider `emoncms` uses the [EmonCMS](../destinations/emoncms.md) URL and key. P
 
 | Field | Setting | Default |
 | --- | --- | --- |
-| Keep a local copy of every reading | `History.LocalEnabled` | on |
+| Use Local Recording | `History.LocalEnabled` | on |
 | Local history directory | `History.LocalPath` | empty |
 
-- `LocalEnabled` records whatever the provider is.
-- Empty `LocalPath` uses `RPDU2MQTT_HISTORY_DIRECTORY`, else a directory beside the program.
+- Works alongside any provider. While it is off, nothing new is recorded and the Retention section is disabled.
+- Empty `LocalPath` uses `RPDU2MQTT_HISTORY_DIRECTORY`, else a directory beside the program. The box shows it in grey.
 - The page shows the directory in use, the oldest reading, the series count and the size.
 - Put the directory on a persistent volume. The Helm chart does this by default (`history.persistence.enabled`, mounted at `/data/history`).
 
 ### Retention
 
+Only used with the local recording.
+
 One row per resolution, with its settings, what it holds, and buttons to clear or rebuild it.
 
 | Resolution | Holds | Store | Keep (days) | Default | Range |
 | --- | --- | --- | --- | --- | --- |
-| Raw | every reading | always | `History.LocalRawKeepDays` | `7` | 1–3650 |
-| Minute | last reading | always | `History.LocalMinuteKeepDays` | `90` | 1–3650 |
-| Hour | last reading | always | `History.LocalHourKeepDays` | `730` | 1–36500 |
-| Day | min, max, average, last, p90, energy total | always | `History.LocalDayKeepDays` | `36500` | 1–36500 |
-| Week | same as day | `History.LocalWeekSummaries`, on | `History.LocalWeekKeepDays` | `36500` | 1–36500 |
-| Month | same as day | `History.LocalMonthSummaries`, on | `History.LocalMonthKeepDays` | `36500` | 1–36500 |
-| Year | same as day | `History.LocalYearSummaries`, on | `History.LocalYearKeepDays` | `36500` | 1–36500 |
+| Raw | every reading | always | `History.LocalRawKeepDays` | `7` | 2–3650 |
+| Minute | last reading | always | `History.LocalMinuteKeepDays` | `90` | 7–3650 |
+| Hour | last reading | `History.LocalHourReadings`, on | `History.LocalHourKeepDays` | `730` | 31–36500 |
+| Day | min, max, average, last, p90, energy total | `History.LocalDaySummaries`, on | `History.LocalDayKeepDays` | `36500` | 62–36500 |
+| Week | same as day | `History.LocalWeekSummaries`, on | `History.LocalWeekKeepDays` | `36500` | 31–36500 |
+| Month | same as day | `History.LocalMonthSummaries`, on | `History.LocalMonthKeepDays` | `36500` | 366–36500 |
+| Year | same as day | `History.LocalYearSummaries`, on | `History.LocalYearKeepDays` | `36500` | 731–36500 |
 
 - A day begins at `EnergyFlow.Aggregation.PeriodStartHour` in `EnergyFlow.Aggregation.PeriodTimeZone`.
-- Turning a summary off deletes the stored ones after the restart. Pages work the figures out from shorter summaries or readings, which takes longer.
+- Only finished weeks, months and years are stored. The current one is added up when a page asks for it.
+- Turning one off deletes what it stored after the restart. Pages work the figures out from shorter summaries or readings, which takes longer.
+- With hour off, detail older than the minute readings is gone, and a year has no p90.
+- With day off, days older than the hourly readings are gone, and a short peak can be missing from a week or month that ends after its raw readings are gone.
+- A shorter retention than the range allows is read as the least.
 - Weekly, monthly and yearly summaries are dropped a whole year at a time.
 - Records of raw to day count every slot, gaps included.
 
@@ -107,6 +113,8 @@ History:
   LocalWeekKeepDays: 36500
   LocalMonthKeepDays: 36500
   LocalYearKeepDays: 36500
+  LocalHourReadings: true
+  LocalDaySummaries: true
   LocalWeekSummaries: true
   LocalMonthSummaries: true
   LocalYearSummaries: true

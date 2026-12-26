@@ -37,7 +37,7 @@ public sealed class LocalHistoryWriterService(Config cfg, IFlowValueSource live,
 
         var every = TimeSpan.FromSeconds(Math.Max(1, cfg.EnergyFlow.Aggregation.SampleIntervalSeconds));
         Log.Information($"Local history: storing every node's readings in {store.Root} every {every.TotalSeconds:0}s "
-                      + $"(raw {store.Tiers[0].KeepDays}d, minute {store.Tiers[1].KeepDays}d, hour {store.Tiers[2].KeepDays}d).");
+                      + $"(raw {store.Tiers[0].KeepDays}d, minute {store.Tiers[1].KeepDays}d, hour {store.Tiers[2].KeepDays}d, day {store.Tiers[3].KeepDays}d; 0 is off).");
 
         using var timer = new PeriodicTimer(every);
         try

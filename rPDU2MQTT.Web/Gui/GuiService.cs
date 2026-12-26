@@ -2079,7 +2079,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
             {
                 ok = true,
                 path = root,
-                fromEnvironment = string.IsNullOrWhiteSpace(config.History.LocalPath),
+                fromEnvironment = string.IsNullOrWhiteSpace(config.History.LocalPath) && Environment.GetEnvironmentVariable("RPDU2MQTT_HISTORY_DIRECTORY") is { Length: > 0 },
                 recording = config.History.LocalEnabled,
                 series,
                 bytes,

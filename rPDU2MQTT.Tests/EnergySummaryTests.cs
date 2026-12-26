@@ -272,4 +272,22 @@ public class EnergySummaryTests : IDisposable
         var read = (await totals.ReadAsync(shape, nodes, [year], now, default))[0];
         Assert.Equal((8760, 365), (Math.Round(read.Values["a"], 6), read.Days["a"]));
     }
+
+    [Fact]
+    public async Task DailyFiguresOff_EnergyIsAddedUpFromTheHours()
+    {
+        var now = Local(2026, 7, 10, 15);
+        Fill(Store(), "a", Local(2025, 11, 1), now, _ => 1, Chicago);
+        var store = new LocalSeriesStore(root, zone: Chicago, dayKeepDays: 0);
+        store.Trim(now);
+        var (shape, nodes) = Flow("a");
+        var (totals, _) = Reader(store);
+        await new EnergySummaryBuilder(store, totals).BuildAsync(shape, nodes, now, default);
+        Assert.Equal(0, store.Measure(now).Tiers.Single(t => t.Name == "day").Records);
+        var december = EnergyPeriod.RecentPeriodEnds(Local(2026, 1, 1).AddSeconds(-1), Chicago, 0, 31);
+        var days = EnergyPeriod.RecentPeriodEnds(now, Chicago, 0, 20);
+        Assert.Equal(744, (await totals.ReadAsync(shape, nodes, [december], now, default))[0].Values["a"], 6);
+        Assert.Equal(19 * 24 + 15, (await totals.ReadAsync(shape, nodes, [days], now, default))[0].Values["a"], 6);
+        Assert.True(store.Measure(now).Tiers.Single(t => t.Name == "month").Records >= 8);
+    }
 }

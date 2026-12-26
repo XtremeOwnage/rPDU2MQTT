@@ -368,4 +368,42 @@ public class ReadingStatsTests : IDisposable
         store.Stats.Fill("n", "realpower", later);
         Assert.Equal(before, store.Stats.Read("n", "realpower", year, false, later)[0]);
     }
+
+    [Theory]
+    [InlineData(0, 36500)]
+    [InlineData(730, 0)]
+    [InlineData(0, 0)]
+    public void HourOrDayTurnedOff_IsDeleted_AndTheFiguresStay(int hours, int days)
+    {
+        var store = Filled();
+        (DateTime, DateTime)[] ranges = [(Local(2026, 10, 1), Local(2026, 11, 1)), (Local(2026, 10, 14), Local(2026, 10, 15)), (Local(2026, 9, 25), Local(2026, 11, 5))];
+        var before = store.Stats.Read("n", "realpower", ranges, false, now);
+        DateTime[] ends = [.. EnergyPeriod.RecentPeriodEnds(Local(2026, 11, 20).AddSeconds(-1), Chicago, 0, 40).Select(e => e.AtUtc)];
+        var series = store.Series("n", "realpower", ends, now);
+
+        store = new LocalSeriesStore(root, hourKeepDays: hours, dayKeepDays: days, zone: Chicago);
+        for (var pass = 0; pass < 2; pass++)
+        {
+            store.Rollup("n", "realpower", now);
+            store.Trim(now);
+            store.Stats.Fill("n", "realpower", now);
+        }
+        var tiers = Tiers(store);
+        Assert.Equal((hours > 0, days > 0, days > 0), (tiers["hour"].Records > 0, tiers["day"].Records > 0, tiers["daystats"].Records > 0));
+        Assert.Equal(2, tiers["month"].Records);
+        var held = new LocalSeriesStore(root, hourKeepDays: hours, dayKeepDays: days, zone: Chicago).Measure(now);
+        Assert.Equal(held.Series, held.UpToDate);
+        var after = store.Stats.Read("n", "realpower", ranges, false, now);
+        for (var i = 0; i < ranges.Length; i++)
+            Assert.Equal((before[i]!.Min, before[i]!.Max, before[i]!.MaxAt, before[i]!.Last), (after[i]!.Min, after[i]!.Max, after[i]!.MaxAt, after[i]!.Last));
+        Assert.Equal(series, store.Series("n", "realpower", ends, now));
+    }
+
+    [Fact]
+    public void ARetention_IsNeverShorterThanMakesSense()
+    {
+        var keep = SummaryKeep.From(new() { LocalDayKeepDays = 1, LocalWeekKeepDays = 1, LocalMonthKeepDays = 30, LocalYearKeepDays = 30 });
+        Assert.Equal((62, 31, 366, 731), (keep.Day, keep.Week, keep.Month, keep.Year));
+        Assert.Equal(0, SummaryKeep.From(new() { LocalDaySummaries = false }).Day);
+    }
 }
