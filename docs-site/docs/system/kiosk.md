@@ -8,11 +8,11 @@ Full-screen, read-only views for a wall display. No navigation or controls. Upda
 
 Set up under **System › Kiosk**.
 
-![Kiosk page](../assets/screenshots/kiosk-settings.webp)
+![Kiosk page, with Add view open](../assets/screenshots/kiosk-add.webp)
 
 Each row is a view with its address. **Copy** copies the address. The checkbox turns the view on or off. **Settings** opens its options. Press **Save** to apply changes; open displays pick them up within 30 seconds.
 
-**Add view** adds another view of any type, for example one per floor.
+**Add view** adds another view of any type, for example one per floor. Pick the type from the row of buttons.
 
 ## Addresses
 
@@ -31,11 +31,43 @@ Each row is a view with its address. **Copy** copies the address. The checkbox t
 | Solar Array | Panels by string and MPPT. Needs the **Tigo TAP** plugin |
 | Floor Plan | One floor, shaded by power or energy. Needs the **Locations** plugin |
 
-![Overview](../assets/screenshots/kiosk.webp)
+=== "Overview"
 
-![Map](../assets/screenshots/kiosk-map.webp)
+    ![Overview view](../assets/screenshots/kiosk.webp)
+
+=== "Sankey"
+
+    ![Sankey view](../assets/screenshots/kiosk-sankey.webp)
+
+=== "Sunburst"
+
+    ![Sunburst view](../assets/screenshots/kiosk-sunburst.webp)
+
+=== "Treemap"
+
+    ![Treemap view](../assets/screenshots/kiosk-treemap.webp)
+
+=== "Map"
+
+    ![Map view](../assets/screenshots/kiosk-map.webp)
+
+=== "Solar Array"
+
+    ![Solar Array view](../assets/screenshots/kiosk-solar.webp)
+
+=== "Floor Plan"
+
+    ![Floor Plan view](../assets/screenshots/kiosk-floor-plan.webp)
 
 ## Options
+
+=== "Map"
+
+    ![Settings of a Map view](../assets/screenshots/kiosk-settings.webp)
+
+=== "Floor Plan"
+
+    ![Settings of a Floor Plan view](../assets/screenshots/kiosk-settings-floor-plan.webp)
 
 | Option | Views | Effect |
 | --- | --- | --- |
@@ -55,6 +87,26 @@ Each row is a view with its address. **Copy** copies the address. The checkbox t
 | Reading | Solar Array | Power, volts, amps, temperature or deviation |
 | Floor, Shade by, Wiring, Sizes | Floor Plan | Same as the Floor Plans page |
 | Outdoor areas, Items | Floor Plan | Rooms and item types to draw. The plan is enlarged to what is left |
+
+## Examples
+
+### One panel
+
+Type **Map**, **Start at** Main Panel, **Hide under** Adaptive, **Direction** Horizontal, **Expanded groups** All.
+
+![Map view of the main panel](../assets/screenshots/kiosk-map-circuits.webp)
+
+### Loads only
+
+Type **Treemap**, **Start at** Main Panel, **Sources** off, **Expanded groups** All, **Text size** 160%.
+
+![Treemap view of the main panel loads](../assets/screenshots/kiosk-treemap-circuits.webp)
+
+### House wiring
+
+Type **Floor Plan**, **Wiring** on, **Outdoor areas** off, **Lights and fans** off.
+
+![Floor Plan view with wiring](../assets/screenshots/kiosk-floor-plan-wiring.webp)
 
 ## Without signing in
 

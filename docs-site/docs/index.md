@@ -17,7 +17,7 @@ Whole-house energy monitoring, from the solar array to the outlet. Configured in
 
 ## Energy flow
 
-Every node, every metric, live. Sankey, sunburst or treemap.
+Every node, every metric, live. Sankey, sunburst, treemap or map.
 
 ![Sankey diagram with a circuit's readings on hover](assets/screenshots/home-sankey.webp)
 
@@ -29,7 +29,19 @@ Every node, every metric, live. Sankey, sunburst or treemap.
 
     ![Sunburst of the house load](assets/screenshots/home-sunburst.webp)
 
+=== "Map"
+
+    ![Map of the house, from solar strings to rack outlets](assets/screenshots/flow-map.webp)
+
 [Energy flow](energy-flow/flow.md)
+
+## History
+
+Every reading kept locally, with day, week, month and year summaries.
+
+![Trends, last 12 months per week](assets/screenshots/trends-week.webp)
+
+[Trends](energy-flow/trends.md) · [History](system/history.md)
 
 ## Breaker panels
 
@@ -54,6 +66,14 @@ Draw rooms, place items and route wires in the editor.
 ![Floor plan editor](assets/screenshots/home-floor-plan-edit.webp)
 
 [Floor plans](energy-flow/floor-plans.md)
+
+## Kiosk
+
+Full-screen views for a wall display.
+
+![Kiosk overview](assets/screenshots/kiosk.webp)
+
+[Kiosk](system/kiosk.md)
 
 ## Vertiv / Geist rack PDUs
 
@@ -104,4 +124,4 @@ Docker, Docker Compose, Helm chart, Argo CD, optional `RpduConfig` custom resour
 - [GitHub issues](https://github.com/XtremeOwnage/rPDU2MQTT/issues/new/choose)
 
 !!! note "Screenshots"
-    Screenshots are rPDU2MQTT 2.0.0 running against simulated devices.
+    Screenshots are of simulated devices.

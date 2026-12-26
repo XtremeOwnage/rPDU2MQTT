@@ -78,7 +78,7 @@ Details: [Home Assistant](../destinations/home-assistant.md).
 
 ## 6. Energy flow
 
-**Energy Flow › Nodes**. Add nodes for grid, solar, battery, panels and circuits, and bind each to a source.
+**Energy Setup › Nodes**. Add nodes for grid, solar, battery, panels and circuits, and bind each to a source.
 
 ![Nodes page](../assets/screenshots/nodes.webp)
 
