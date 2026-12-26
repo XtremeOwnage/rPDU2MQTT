@@ -636,7 +636,7 @@ function historyStoredPanel(sec: any) {
     on.input?.setAttribute?.('aria-label', `Store ${set.label.toLowerCase()} ${set.summary ? 'summaries' : 'readings'}`);
     if (on.input) on.input.className = '';
     if (!set.on) {
-      const always = el('input', { type: 'checkbox', title: 'Always stored: the longer ones are built from it.' }) as HTMLInputElement;
+      const always = el('input', { type: 'checkbox', title: 'Always on. Longer resolutions are built from this one.' }) as HTMLInputElement;
       always.checked = always.disabled = true;
       on.cell.appendChild(always);
     }
@@ -1104,7 +1104,7 @@ function wireApiDocs(sec: any) {
 function wireOperatorCheck(sec: any) {
   const box = document.createElement('fieldset');
   const lg = document.createElement('legend'); lg.textContent = 'Update check'; box.appendChild(lg);
-  box.appendChild(el('div', { class: 'desc', text: 'Check the registry now and report whether a newer eligible version (bounded by Policy) is available. Read-only — this never changes the Deployment.' }));
+  box.appendChild(el('div', { class: 'desc', text: 'Look for a newer version now, within the limit set by Policy. Does not install anything.' }));
   const row = el('div', { class: 'sec-actions' });
   const check = btn('Check now', 'primary');
   const result = el('div', { class: 'desc', style: { margin: '4px 0 0', fontSize: '13px' } });
@@ -1140,7 +1140,7 @@ function wireOperatorSwitch(sec: any) {
   const sel = document.createElement('select'); sel.style.width = 'auto';
   const switchBtn = btn('Switch', 'primary');
   const forceBtn = btn('Force update');
-  forceBtn.title = 'Re-pull the current tag now (pins its current digest so it rolls even on IfNotPresent). Use for moving channels like edge/dev that changed underneath.';
+  forceBtn.title = 'Download the current tag again and restart. For tags like edge or dev that are updated in place.';
   const status = el('div', { class: 'desc' });
   row.append(sel, switchBtn, forceBtn); box.append(row, status);
   sec.appendChild(box);

@@ -14,16 +14,17 @@ Every setting in `config.yaml`, one page per top-level section, generated from `
 | [Overrides](overrides.md) | 38 |
 | [Debug](debug.md) | 3 |
 | [Prometheus](prometheus.md) | 13 |
-| [History](history.md) | 12 |
-| [EmonCMS](emoncms.md) | 36 |
+| [History](history.md) | 20 |
+| [EmonCMS](emoncms.md) | 44 |
 | [Logging](logging.md) | 21 |
-| [GUI](gui.md) | 17 |
+| [GUI](gui.md) | 20 |
 | [Health](health.md) | 3 |
-| [API](api.md) | 4 |
-| [Energy Flow](energyflow.md) | 114 |
+| [API](api.md) | 5 |
+| [Energy Flow](energyflow.md) | 118 |
 | [Plan Storage](planstorage.md) | 11 |
 | [Modbus](modbus.md) | 11 |
 | [Plugins](plugins.md) | 1 |
 | [Disabled Plugins](disabledplugins.md) | 1 |
+| [Enabled Plugins](enabledplugins.md) | 1 |
 | [Cache](cache.md) | 6 |
 | [Operator](operator.md) | 8 |

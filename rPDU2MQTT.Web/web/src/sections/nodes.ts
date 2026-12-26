@@ -28,7 +28,7 @@ export function renderAutoTagRules(flow: any, cand: Map<string, any>, rerender: 
   const rules = ensure(flow, 'AutoTags', []);
   const box = el('div', { style: { margin: '18px 0' } });
   box.appendChild(el('h3', { text: 'Tags for PDUs and outlets', style: { margin: '4px 0', fontSize: '15px' } }));
-  box.appendChild(el('div', { class: 'desc', text: 'Nodes the bridge derives from what it polls have no row of their own to tag. Match them by id, with * for any run of characters: “outlet:rack_pdu_1:*” tags every outlet on that PDU, “pdu:*” every PDU, and a full id one outlet. A tag never changes a reading — only what a view shows and what the exports may carry.' }));
+  box.appendChild(el('div', { class: 'desc', text: 'Tags for PDUs and outlets. Match by node id, with * for anything: “outlet:rack_pdu_1:*” is every outlet on that PDU, “pdu:*” is every PDU.' }));
 
   const ids = [...cand.keys()].filter(id => id.startsWith('pdu:') || id.startsWith('outlet:'));
 
@@ -299,8 +299,8 @@ export function renderNodeManager(flow: any, customNodes: any[], links: any[], c
     const th = el('th', { text: h });
     if (h === 'Tags') th.title = 'Free-form labels for filtering the views. A tag never changes a reading.';
     if (h === 'Fed by') th.title = 'What supplies this node. Change it with Edit, or by dragging on the Flow tab.';
-    if (h === 'Max') th.title = 'Full-scale value for this node’s gauge on the Energy page — a PV array’s peak output, an inverter’s rating, a breaker’s size. Blank shows the plain reading instead; no ceiling is ever guessed.';
-    if (h === 'Bindings') th.title = 'Live source bindings. ⚠ = bound, but no energy (kWh) metric — the node won’t appear on Home Assistant’s Energy Dashboard until you add an Energy source.';
+    if (h === 'Max') th.title = 'Top of the node’s gauge on the Energy page, e.g. a solar array’s peak watts. Blank shows the reading without a gauge.';
+    if (h === 'Bindings') th.title = 'Where the node’s live values come from. ⚠ = no energy (kWh) source, so it is not on Home Assistant’s Energy Dashboard.';
     head.appendChild(th);
   });
   tbl.appendChild(el('thead', {}, head));
@@ -334,7 +334,7 @@ export function renderNodeManager(flow: any, customNodes: any[], links: any[], c
     if (nb && !hasEnergy)
       bindCell.appendChild(el('span', {
         text: ' ⚠', style: { color: 'var(--warn)', fontWeight: '700', cursor: 'help' },
-        title: 'No energy (kWh) source bound — this node won’t appear on Home Assistant’s Energy Dashboard. Edit it and add a source with the “Energy” metric to include it.',
+        title: 'No energy (kWh) source, so this node is not on Home Assistant’s Energy Dashboard. Edit it and add an Energy source.',
       }));
     tr.appendChild(bindCell);
 
@@ -350,7 +350,7 @@ export function renderNodeManager(flow: any, customNodes: any[], links: any[], c
     };
 
     const copy = btn('Copy');
-    copy.title = 'Duplicate this node (kind, mode, value and bindings) under a new id — rename it, then wire it up.';
+    copy.title = 'Copy this node’s settings to a new node. Links are not copied.';
     copy.onclick = () => {
       const taken = (id: string) => allNodes.some((x: any) => x.Id === id);
       let id = `${n.Id}-copy`;
@@ -421,7 +421,7 @@ export function addNodesSection(nav: any, sections: any) {
   const sec = document.createElement('div'); sec.className = 'section'; sections.appendChild(sec);
   const h = document.createElement('h2'); h.textContent = 'Energy Nodes'; sec.appendChild(h);
   const d = document.createElement('div'); d.className = 'desc nd-intro';
-  d.textContent = 'Configure the virtual nodes in your energy hierarchy — panels, breakers, batteries, producers, a “Total”. Set each node’s kind, how it’s valued, its live-value bindings (MQTT / Modbus), and its feeders & children. The wiring also shows visually on the Flow tab.';
+  d.textContent = 'Panels, breakers, batteries, solar and other nodes: what each one is, where its readings come from, and what feeds it.';
   sec.appendChild(d);
 
   const bar = document.createElement('div'); bar.className = 'ld-toolbar';

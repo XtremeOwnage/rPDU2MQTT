@@ -9,22 +9,22 @@ Generated from `rPDU2MQTT --emit-schema`. Keys are case-insensitive. `[]` marks 
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
 | `History` | object |  |  |
-| `History.ValueFallback` | bool | `false` | Use the latest stored value for a node that has no live reading. The value can be out of date. |
-| `History.Enabled` | bool | `false` | Let the Flow and Energy pages show a past moment, read from Prometheus or EmonCMS. |
-| `History.Provider` | one of `local`, `prometheus`, `emoncms`, `homeassistant` | `local` | Where dashboards, charts and searches load past readings from. This does not change where readings are recorded. local: the bridge's own recording. prometheus: a Prometheus server. emoncms: feeds in EmonCMS. homeassistant: Home Assistant's history. |
-| `History.PrometheusUrl` | string |  | Prometheus base URL to query, e.g. http://prometheus:9090 . This is the server that scrapes this bridge, not the /metrics endpoint it exposes. |
-| `History.LocalEnabled` | bool | `true` | Record every reading to the local history directory. This works alongside any Provider. When off, nothing new is recorded and the Retention section is not available. |
-| `History.LocalPath` | string |  | Directory the local recording is written to. When empty, RPDU2MQTT_HISTORY_DIRECTORY is used, or a folder beside the program if that is not set. In a container, use a mounted volume so history survives a restart. |
-| `History.LocalRawKeepDays` | int | `7` | How many days of readings are kept at the rate they arrive. Older ones are still there a minute at a time. Range 2–3650. |
-| `History.LocalMinuteKeepDays` | int | `90` | How many days are kept a minute at a time. Range 7–3650. |
-| `History.LocalHourKeepDays` | int | `730` | How many days are kept an hour at a time. Two years of hourly readings for two hundred series is about 3 MB. Range 31–36500. |
-| `History.LocalDayKeepDays` | int | `36500` | How many days are kept a day at a time — the resolution a month or a year of history is drawn from. A century of them for two hundred series is about 60 MB, so there is little reason to drop any. Range 62–36500. |
-| `History.LocalWeekKeepDays` | int | `36500` | How many days weekly summaries are kept. Range 31–36500. |
-| `History.LocalMonthKeepDays` | int | `36500` | How many days monthly summaries are kept. Range 366–36500. |
-| `History.LocalYearKeepDays` | int | `36500` | How many days yearly summaries are kept. Range 731–36500. |
-| `History.LocalHourReadings` | bool | `true` | Store a reading an hour. Off deletes them, and with them any detail older than the minute readings. |
-| `History.LocalDaySummaries` | bool | `true` | Store daily figures. Off deletes them; pages work days out from the readings still kept, so older days are lost. |
-| `History.LocalWeekSummaries` | bool | `true` | Store weekly summaries. Off deletes them; pages work them out from days instead. |
-| `History.LocalMonthSummaries` | bool | `true` | Store monthly summaries. Off deletes them; pages work them out from days instead. |
-| `History.LocalYearSummaries` | bool | `true` | Store yearly summaries. Off deletes them; pages work them out from shorter summaries instead. |
-| `History.ToleranceSeconds` | int | `30` | How far either side of the requested moment to look for a sample, in seconds. A scrape or feed interval longer than this returns nothing rather than a value from a different time. Range 1–600. |
+| `History.Enabled` | bool | `false` | Turns on history: past moments on Flow and Energy, and the Trends, Node Trends and Node Data charts. |
+| `History.Provider` | one of `local`, `prometheus`, `emoncms`, `homeassistant` | `local` | The database that dashboards, charts and searches read past values from. local is this bridge's own recording, and the only one with min, max, average and p90. Switching does not move existing history. |
+| `History.PrometheusUrl` | string |  | Address of the Prometheus server that scrapes this bridge, e.g. http://prometheus:9090. Not this bridge's own /metrics address. |
+| `History.ValueFallback` | bool | `false` | For nodes this bridge has no live reading for, show the Provider's current value, checked once a minute. Leave off if this bridge also sends those readings there, or the last value repeats after a source stops. |
+| `History.LocalEnabled` | bool | `true` | Save every reading to this bridge's own disk, so history works without another database. It keeps recording while Provider is set to something else. Turning it off keeps what is already saved but adds nothing new. |
+| `History.LocalPath` | string |  | Folder the recording is saved in. Empty uses RPDU2MQTT_HISTORY_DIRECTORY, or a history folder beside the program. In a container this must be on a mounted volume, or all history is lost when the container is replaced. |
+| `History.LocalRawKeepDays` | int | `7` | Days to keep every reading. Older than this, one reading a minute is left. Range 2–3650. |
+| `History.LocalMinuteKeepDays` | int | `90` | Days to keep one reading a minute. Older than this, one reading an hour is left. Range 7–3650. |
+| `History.LocalHourKeepDays` | int | `730` | Days to keep one reading an hour. Older than this, only daily figures are left. Range 31–36500. |
+| `History.LocalDayKeepDays` | int | `36500` | Days to keep daily min, max, average, p90 and energy totals. Month and year charts are drawn from these. Range 62–36500. |
+| `History.LocalWeekKeepDays` | int | `36500` | Days to keep weekly min, max, average, p90 and energy totals. Range 31–36500. |
+| `History.LocalMonthKeepDays` | int | `36500` | Days to keep monthly min, max, average, p90 and energy totals. Range 366–36500. |
+| `History.LocalYearKeepDays` | int | `36500` | Days to keep yearly min, max, average, p90 and energy totals. Range 731–36500. |
+| `History.LocalHourReadings` | bool | `true` | Keep one reading an hour. Turning this off deletes them; anything older than the minute readings then has daily figures only. |
+| `History.LocalDaySummaries` | bool | `true` | Keep daily min, max, average, p90 and energy totals. Turning this off deletes them; days older than the hourly readings are lost and long charts load more slowly. |
+| `History.LocalWeekSummaries` | bool | `true` | Keep weekly totals ready-made. Turning this off deletes them; weekly charts are then added up from days each time. |
+| `History.LocalMonthSummaries` | bool | `true` | Keep monthly totals ready-made. Turning this off deletes them; monthly charts are then added up from days each time. |
+| `History.LocalYearSummaries` | bool | `true` | Keep yearly totals ready-made. Turning this off deletes them; yearly charts are then added up from months each time. |
+| `History.ToleranceSeconds` | int | `30` | When you open a past moment, how many seconds away from it a stored reading may be. Raise it if past moments come up empty because readings are stored less often than this. Not used by prometheus. Range 1–600. |

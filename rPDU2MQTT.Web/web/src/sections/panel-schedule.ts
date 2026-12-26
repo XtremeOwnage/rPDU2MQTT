@@ -69,7 +69,7 @@ export function addPanelScheduleSection(nav: any, sections: any) {
   printBtn.title = 'Print this directory for the inside of the panel door.';
   const exportBtn = btn('Export…');
   exportBtn.title = 'Save this directory as a PDF for the panel door, or as text the Import reads back.';
-  importBtn.title = 'Paste a directory you already keep — breaker numbers, wires, channels and what each feeds — and see what it reads as before anything is written.';
+  importBtn.title = 'Import breakers from a list you already have. You see a preview first.';
   const unitSel = el('select', { class: 'ps-unit' }) as HTMLSelectElement;
   [['W', 'watts'], ['A', 'amps']].forEach(([v, t]) => unitSel.appendChild(el('option', { value: v, text: t })));
   unitSel.title = 'Show what each breaker is drawing in watts, or in amps against its rating.';
@@ -90,7 +90,7 @@ export function addPanelScheduleSection(nav: any, sections: any) {
   const slotsIn = el('input', { type: 'number', min: '2', max: '200', step: '2', class: 'ps-slots' }) as HTMLInputElement;
   slotsIn.title = 'How many breaker positions the panel has, counting both columns. A 42-space panel has 42.';
   const nodeSel = el('select', { class: 'ps-panel-node' }) as HTMLSelectElement;
-  nodeSel.title = 'The energy-flow node that is this panel. Its reading is the power coming in, and a circuit mapped to one of its breakers is placed beneath it.';
+  nodeSel.title = 'The node that measures the power coming into this panel.';
   const feeders = el('span', { class: 'ps-feeders' });
   const feedAdd = el('select', { class: 'ps-feed-add' }) as HTMLSelectElement;
   feedAdd.title = 'Add a node that feeds this panel.';
@@ -716,7 +716,7 @@ export function addPanelScheduleSection(nav: any, sections: any) {
         + `${clashes ? `, ${clashes} left alone because their slot is taken` : ''}. Press Save to keep it.`, true);
       load();
     };
-    body.append(el('div', { class: 'desc', text: 'Paste the directory you already keep. Each line can carry the breaker number, the wire label, the monitor channel (one per leg for a double-pole) and what it feeds, in any order; “????” marks one nobody has identified and “Unused” an empty slot.' }),
+    body.append(el('div', { class: 'desc', text: 'One breaker per line: number, wire label, monitor channel and what it feeds, in any order. A double-pole breaker has two channels. “????” means unknown, “Unused” an empty slot.' }),
       text, el('div', { class: 'ld-toolbar', style: { gap: '8px' } }, pick, file), summary, out);
     openSheet({ title: `Import into ${panel.name || panel.id}`, body, wide: true, footer: [apply] });
   };
@@ -877,7 +877,7 @@ export function addPanelScheduleSection(nav: any, sections: any) {
     text.onclick = () => { saveFile(directoryText(p, slots), `${stem}.txt`, 'text/plain'); closeSheet(); };
     openSheet({
       title: `Export ${p.name || p.id}`,
-      body: el('div', { class: 'desc', text: 'PDF is the printed directory, for the panel door. Directory text is one line a breaker — number, wire, rating, channel and what it feeds — that Import… reads back.' }),
+      body: el('div', { class: 'desc', text: 'PDF prints a directory for the panel door. Directory text can be read back with Import….' }),
       footer: [text, pdf],
     });
   };

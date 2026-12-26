@@ -19,8 +19,8 @@ Turn on with `History.Enabled: true` in the config file.
 | Field | Setting | Default | Notes |
 | --- | --- | --- | --- |
 | Provider | `History.Provider` | `local` | Where dashboards, charts and searches load past readings from. `local`, `prometheus`, `emoncms`, `homeassistant` |
-| Value Fallback | `History.ValueFallback` | off | Use the latest stored value for a node with no live reading |
-| Tolerance Seconds | `History.ToleranceSeconds` | `30` | Search window either side of the requested time. Range 1–600 |
+| Fill Missing Live Readings | `History.ValueFallback` | off | Show the provider's current value for a node with no live reading. For nodes another system records. Not available with `local` |
+| Tolerance (seconds) | `History.ToleranceSeconds` | `30` | Search window either side of the requested time. Range 1–600 |
 | Prometheus URL | `History.PrometheusUrl` | | Prometheus server that scrapes the bridge, e.g. `http://prometheus:9090`. Provider `prometheus` |
 
 Provider `emoncms` uses the [EmonCMS](../destinations/emoncms.md) URL and key. Provider `homeassistant` uses the [Home Assistant](../destinations/home-assistant.md#energy-dashboard) URL and token.

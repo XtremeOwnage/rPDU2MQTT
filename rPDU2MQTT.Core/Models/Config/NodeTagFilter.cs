@@ -20,11 +20,11 @@ namespace rPDU2MQTT.Models.Config;
 public class NodeTagFilter
 {
     [TagChoices]
-    [Description("Only send nodes carrying at least one of these tags. Empty sends every node.")]
+    [Description("Send only nodes with at least one of these tags. Empty sends every node.")]
     public List<string> Include { get; set; } = new();
 
     [TagChoices]
-    [Description("Never send nodes carrying any of these tags. Takes precedence over Include.")]
+    [Description("Never send nodes with any of these tags, even if Include matches.")]
     public List<string> Exclude { get; set; } = new();
 
     /// <summary>Whether this filter is doing anything at all.</summary>

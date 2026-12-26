@@ -1278,7 +1278,7 @@ const SIGNED_METRICS = ['realpower', 'apparentpower', 'current'];
 const DIRECTIONAL_METRICS = [...SIGNED_METRICS, 'energy'];
 
 // Why a "Current" cell can sit empty — the thing every new binding trips over.
-const LIVE_HINT = 'Live value from the running ingest. It appears when the source next reports: an MQTT binding when the publisher sends, a Modbus one on the worker’s next poll — and a new or edited binding is not read at all until you Save. Nothing here is missing because the page needs reloading.';
+const LIVE_HINT = 'Latest live value. MQTT updates when the device sends, Modbus on the next poll. New or changed bindings are read after you save.';
 const MODBUS_REGISTER_TYPES = ['holding', 'input'];
 const MODBUS_DATATYPES = ['uint16', 'int16', 'uint32', 'int32', 'float32'];
 const MODBUS_WORDORDERS = ['big', 'little'];
@@ -1309,10 +1309,10 @@ function dcSide(kindOf                                    , links       )       
 
 // How an unmeasured node is valued — mirrors [AllowedValues] on EnergyFlowNode.Mode.
 const NODE_MODES                             = [
-  ['none', 'None (nothing inferred)', 'Never inferred — contributes nothing unless it has a real value or children, so an unmeasured node simply drops out instead of showing a fabricated figure. The default for a new node.'],
-  ['auto', 'Auto (aggregate)', 'Sums its children. As a feeder it carries a node’s unmet demand only when it is the single path into it — where conservation leaves no other answer. It never splits a load between several unmeasured feeders: that would be inventing a number. Mark one feeder “residual” to say where the remainder actually comes from.'],
+  ['none', 'None (nothing inferred)', 'No data unless it has its own reading or children. The default for a new node.'],
+  ['auto', 'Auto (aggregate)', 'The sum of its children. If it is the only feeder of a node, what that node uses. With several unmeasured feeders, set one of them to residual.'],
   ['static', 'Static (fixed value)', 'A fixed leaf valued at the number you enter (still superseded by a bound live source). Reveals the Fixed value field.'],
-  ['residual', 'Residual (untracked feeder)', 'The designated absorber on the feeder side: carries the demand still needed after every measured feeder has supplied its part. This is how you tell the diagram where unaccounted power comes from — without it, competing unmeasured feeders all read “no data”.'],
+  ['residual', 'Residual (untracked feeder)', 'Whatever the node it feeds still needs after its measured feeders. Use it for the feeder you cannot measure.'],
   ['untracked', 'Untracked (child of a measured parent)', 'Place under a parent that has a measured total (a bound source or fixed value): shows the slice of that total its tracked siblings don’t account for. Contributes nothing if the parent has no measured total.'],
 ];
 
@@ -3622,9 +3622,7 @@ function hideSmallSelect(onChange            )              {
   const lbl = el('label', {
     class: 'desc',
     style: { margin: '0', display: 'inline-flex', alignItems: 'center', gap: '4px' },
-    title: 'Hide branches carrying less than this share of everything entering the diagram — loads using next '
-      + 'to nothing. A small node that feeds a larger one stays, and a node with no data is never hidden by '
-      + 'this. How many were hidden is shown beside the node count. A view setting only; no total changes.',
+    title: 'Hide branches below this share of the total. Nodes with no data stay.',
   });
   const sel      = el('select', { style: { width: 'auto' } });
   HIDE_SMALL_CHOICES.forEach(([p, label]) => sel.appendChild(el('option', { value: String(p), text: label })));
@@ -3676,8 +3674,7 @@ function unmeasuredToggle(onToggle            )              {
   const lbl = el('label', {
     class: 'desc',
     style: { margin: '0', display: 'inline-flex', alignItems: 'center', gap: '4px', cursor: 'pointer' },
-    title: 'Show the gap between what a node passes and what its metered children draw, as its own node. '
-      + 'A view setting only — the figure is never published, and turning it off does not change any total.',
+    title: 'Add a node for power a parent uses that none of its metered children account for.',
   });
   const cb      = el('input', { type: 'checkbox' });
   cb.checked = showUnmeasured;
@@ -3712,7 +3709,7 @@ function ribbonStyleSelect(onChange            )              {
   const lbl = el('label', {
     class: 'desc',
     style: { margin: '0', display: 'inline-flex', alignItems: 'center', gap: '4px' },
-    title: 'How ribbons are routed between nodes. A view setting only — it changes nothing about the values.',
+    title: 'How the ribbons are drawn between nodes.',
   });
   const sel      = el('select', { style: { width: 'auto' } });
   RIBBON_STYLES.forEach(([id, label, why]) => {
@@ -3731,9 +3728,7 @@ function animateToggle(onToggle            )              {
   const lbl = el('label', {
     class: 'desc',
     style: { margin: '0', display: 'inline-flex', alignItems: 'center', gap: '4px', cursor: 'pointer' },
-    title: 'Draw a moving stream along each ribbon. Speed follows how dense the flow is — flow per unit of '
-      + 'ribbon width — so it says how hard something is moving, which width alone cannot. Links with no '
-      + 'data, and measured zeroes, never animate: nothing should look busier than its reading.',
+    title: 'Move dots along each ribbon. Faster means more power for the ribbon\u2019s width.',
   });
   const cb      = el('input', { type: 'checkbox' });
   cb.checked = localStorage.getItem('rpdu2mqtt.flow.animate') === '1';
@@ -3813,9 +3808,7 @@ function hideNoDataToggle(onToggle            )              {
   const lbl = el('label', {
     class: 'desc',
     style: { margin: '0', display: 'inline-flex', alignItems: 'center', gap: '4px', cursor: 'pointer' },
-    title: 'Hide nodes nothing measures, and the branches under them that have no data either. A node with no '
-      + 'data that feeds a measured one stays, so nothing measured is cut off. How many were hidden is shown '
-      + 'beside the node count. A view setting only; no total changes.',
+    title: 'Hide nodes that have no reading and feed nothing that does.',
   });
   const cb      = el('input', { type: 'checkbox' });
   cb.checked = hideNoData;
@@ -3829,9 +3822,7 @@ function hideEmptyToggle(onToggle            )              {
   const lbl = el('label', {
     class: 'desc',
     style: { margin: '0', display: 'inline-flex', alignItems: 'center', gap: '4px', cursor: 'pointer' },
-    title: 'Hide branches reading zero — switched-off outlets and anything they feed. Nodes with NO data '
-      + 'stay: nothing measures those, which is a gap in the model rather than an empty branch. A view '
-      + 'setting only; no total changes.',
+    title: 'Hide branches reading zero, such as outlets that are off. Nodes with no data stay.',
   });
   const cb      = el('input', { type: 'checkbox' });
   cb.checked = hideEmpty;
@@ -3884,7 +3875,7 @@ function instantiateTemplate(tpl     , prefix        , host        , unitId     
 
 function renderImportPanel(flow     , existingIds             , rerender            )              {
   const panel = el('div', { class: 'tpl-import' });
-  panel.appendChild(el('div', { class: 'desc', text: 'Import a known device to pre-fill its nodes and register bindings. Review and Save afterwards; addresses are community starting points — verify against your firmware.' }));
+  panel.appendChild(el('div', { class: 'desc', text: 'Fill in the nodes and registers of a known device. The addresses come from the community, so check them against your firmware.' }));
   const row = el('div', { class: 'ld-toolbar' });
   const sel = el('select', { style: { width: 'auto' } })                     ;
   const prefixIn = el('input', { type: 'text', placeholder: 'id prefix (e.g. eg4)' })                    ;
@@ -4928,7 +4919,7 @@ function addDiagnosticsSection(nav     , sections     ) {
   // here rather than on a page of their own.
   const debug = el('div', { class: 'diag-debug' });
   sec.appendChild(el('h3', { text: 'Debug', style: { margin: '18px 0 2px', fontSize: '15px' } }));
-  sec.appendChild(el('div', { class: 'desc', text: 'Settings for debugging and diagnostics.' }));
+  sec.appendChild(el('div', { class: 'desc', text: 'Options for troubleshooting.' }));
   sec.appendChild(debug);
   renderSettingsOf('Debug', debug);
 
@@ -8608,7 +8599,7 @@ function addFlowSection(nav     , sections     , fixed            ) {
       + (emptied.hidden ? ` · ${emptied.hidden} small hidden` : '')
       + (folded.hidden ? ` · ${folded.hidden} with no data hidden` : '');
     count.title = unknownCount
-      ? 'Nothing measures these nodes, and no single path determines them. Bind a source, or mark a feeder "residual" to say where the remainder comes from — values are never invented for them.'
+      ? 'These nodes have no source. Add one, or set a feeder to residual.'
       : '';
     const taggedById = new Map             (nodes.map((n     ) => [n.id, n]));
     const applyTag = (tag               ) => {
@@ -8757,7 +8748,7 @@ function addFlowSection(nav     , sections     , fixed            ) {
     inferChk.checked = flow.InferFromConservation !== false;   // defaults on
     inferChk.onchange = () => { flow.InferFromConservation = inferChk.checked ? undefined : false; refreshDirty(); };
     inferRow.append(el('label', {}, inferChk,
-      ' Infer from a single supply path — fill in an unmeasured node from what it feeds, when only one path could have supplied it. Results are labelled “inferred”; off shows “no data”.'));
+      ' Show what an unmeasured node must be supplying when it is the only feeder, labelled “inferred”'));
     body.appendChild(inferRow);
 
     const aggIntegrate = el('div', { class: 'desc' })               ;
@@ -8765,13 +8756,11 @@ function addFlowSection(nav     , sections     , fixed            ) {
     intChk.checked = !!agg.Enabled;
     intChk.onchange = () => { agg.Enabled = intChk.checked; refreshDirty(); };
     aggIntegrate.append(el('label', {}, intChk,
-      ' Derive kWh from power for nodes that report only watts (an estimate — a real energy source always wins)'));
+      ' Work out kWh for nodes that report only watts'));
     body.appendChild(aggIntegrate);
 
     body.appendChild(el('div', { class: 'desc', style: { marginTop: '14px' } },
-      'The “Hide empty”, “Hide small”, “Unmeasured load” and “Animate flow” switches stay on the Flow page: they change '
-      + 'what the diagram shows rather than what is configured, and they are per-browser — nothing here is '
-      + 'saved by them.'));
+      '“Hide empty”, “Hide small”, “Unmeasured load” and “Animate flow” are on the Flow page and saved per browser.'));
   };
 
   // --- Hierarchy editor: a layered, left→right arrow graph (energy flows source → target).
@@ -8786,7 +8775,7 @@ function addFlowSection(nav     , sections     , fixed            ) {
     const links = ensure(flow, 'Links', []);
     ed.innerHTML = '';
 
-    ed.appendChild(el('div', { class: 'desc', text: 'Drag a node onto another to set what feeds it — the one you drop on becomes its feeder, replacing what it had. Drag from a node’s right ● onto another node to add a feed alongside any it already has (source powers target); click ✕ on a link to remove it. Double-click a custom node to rename it. PDU → outlet links are auto-derived (dashed) until you wire an explicit feeder. Add and configure nodes on the Nodes tab.' }));
+    ed.appendChild(el('div', { class: 'desc', text: 'Drag a node onto another to make that one its only feeder. Drag a node’s right ● onto another to add a feed. Click ✕ on a link to remove it, double-click a node to rename it. Dashed PDU to outlet links are automatic.' }));
 
     const bar2 = el('div', { class: 'ld-toolbar' });
     const save = btn('Save', 'primary');
@@ -9170,7 +9159,7 @@ async function applyTopicHint(src     , topic        , fieldIn     , rerender   
 /// The topic browser
 function openTopicPicker(current        , onPick                         ) {
   const { body, close } = overlay('Browse broker topics');
-  body.appendChild(el('div', { class: 'desc', text: 'Live topics seen on the broker while this window is open. Nothing is indexed in the background — the subscription starts when you browse and stops when you stop.' }));
+  body.appendChild(el('div', { class: 'desc', text: 'Topics received since you opened this window.' }));
 
   // Which broker filter to subscribe to.
   const filterBar = el('div', { class: 'ld-toolbar' });
@@ -9242,7 +9231,7 @@ function emonCmsFeeds(force = false)                 {
 /// Pick a feed off the server rather than typing a name from another browser tab.
 function openEmonCmsPicker(current        , onPick                     ) {
   const { body, close } = overlay('Browse EmonCMS feeds');
-  body.appendChild(el('div', { class: 'desc', text: 'Feeds on the EmonCMS server this bridge is configured for, with their latest value. Picking one stores its name — or its id, when the name is not unique.' }));
+  body.appendChild(el('div', { class: 'desc', text: 'Feeds on your EmonCMS server, with their latest value.' }));
 
   const bar = el('div', { class: 'ld-toolbar' });
   const search = el('input', { type: 'search', value: current || '', placeholder: 'filter by name or tag…', style: { width: '320px' } })                    ;
@@ -9346,7 +9335,7 @@ function openModbusExplorer(src     , onPick            ) {
     return;
   }
 
-  body.appendChild(el('div', { class: 'desc', text: 'One read per click — a gateway usually accepts a single client, and the worker is already polling it. Each register is decoded every way that makes sense; click the value that matches what the device should be reporting.' }));
+  body.appendChild(el('div', { class: 'desc', text: 'Reads once per click. Click the value that matches what the device shows.' }));
 
   const bar = el('div', { class: 'ld-toolbar' });
   const startIn = el('input', { type: 'number', value: src.Register ?? 0, title: 'First register', style: { width: '90px' } })                    ;
@@ -9839,7 +9828,7 @@ function renderNodeEditor(node     , links       , cand                  , reren
     };
     const hasModbus = liveCells.some(lc => (lc.src.Type || 'mqtt') === 'modbus');
     const refreshBtn = btn(hasModbus ? 'Test device read' : 'Refresh values', 'small');
-    if (hasModbus) refreshBtn.title = 'Open a one-off connection to the device to test these bindings. The worker polls it anyway — avoid hammering a gateway that allows only one client.';
+    if (hasModbus) refreshBtn.title = 'Connect to the device now and test these bindings. Some gateways allow one client at a time, so this can interrupt normal polling.';
     refreshBtn.onclick = () => refresh(true);
     liveSlot.append(liveStatus, refreshBtn);
     refresh(false);
@@ -9991,7 +9980,7 @@ function renderAutoTagRules(flow     , cand                  , rerender         
   const rules = ensure(flow, 'AutoTags', []);
   const box = el('div', { style: { margin: '18px 0' } });
   box.appendChild(el('h3', { text: 'Tags for PDUs and outlets', style: { margin: '4px 0', fontSize: '15px' } }));
-  box.appendChild(el('div', { class: 'desc', text: 'Nodes the bridge derives from what it polls have no row of their own to tag. Match them by id, with * for any run of characters: “outlet:rack_pdu_1:*” tags every outlet on that PDU, “pdu:*” every PDU, and a full id one outlet. A tag never changes a reading — only what a view shows and what the exports may carry.' }));
+  box.appendChild(el('div', { class: 'desc', text: 'Tags for PDUs and outlets. Match by node id, with * for anything: “outlet:rack_pdu_1:*” is every outlet on that PDU, “pdu:*” is every PDU.' }));
 
   const ids = [...cand.keys()].filter(id => id.startsWith('pdu:') || id.startsWith('outlet:'));
 
@@ -10262,8 +10251,8 @@ function renderNodeManager(flow     , customNodes       , links       , cand    
     const th = el('th', { text: h });
     if (h === 'Tags') th.title = 'Free-form labels for filtering the views. A tag never changes a reading.';
     if (h === 'Fed by') th.title = 'What supplies this node. Change it with Edit, or by dragging on the Flow tab.';
-    if (h === 'Max') th.title = 'Full-scale value for this node’s gauge on the Energy page — a PV array’s peak output, an inverter’s rating, a breaker’s size. Blank shows the plain reading instead; no ceiling is ever guessed.';
-    if (h === 'Bindings') th.title = 'Live source bindings. ⚠ = bound, but no energy (kWh) metric — the node won’t appear on Home Assistant’s Energy Dashboard until you add an Energy source.';
+    if (h === 'Max') th.title = 'Top of the node’s gauge on the Energy page, e.g. a solar array’s peak watts. Blank shows the reading without a gauge.';
+    if (h === 'Bindings') th.title = 'Where the node’s live values come from. ⚠ = no energy (kWh) source, so it is not on Home Assistant’s Energy Dashboard.';
     head.appendChild(th);
   });
   tbl.appendChild(el('thead', {}, head));
@@ -10297,7 +10286,7 @@ function renderNodeManager(flow     , customNodes       , links       , cand    
     if (nb && !hasEnergy)
       bindCell.appendChild(el('span', {
         text: ' ⚠', style: { color: 'var(--warn)', fontWeight: '700', cursor: 'help' },
-        title: 'No energy (kWh) source bound — this node won’t appear on Home Assistant’s Energy Dashboard. Edit it and add a source with the “Energy” metric to include it.',
+        title: 'No energy (kWh) source, so this node is not on Home Assistant’s Energy Dashboard. Edit it and add an Energy source.',
       }));
     tr.appendChild(bindCell);
 
@@ -10313,7 +10302,7 @@ function renderNodeManager(flow     , customNodes       , links       , cand    
     };
 
     const copy = btn('Copy');
-    copy.title = 'Duplicate this node (kind, mode, value and bindings) under a new id — rename it, then wire it up.';
+    copy.title = 'Copy this node’s settings to a new node. Links are not copied.';
     copy.onclick = () => {
       const taken = (id        ) => allNodes.some((x     ) => x.Id === id);
       let id = `${n.Id}-copy`;
@@ -10384,7 +10373,7 @@ function addNodesSection(nav     , sections     ) {
   const sec = document.createElement('div'); sec.className = 'section'; sections.appendChild(sec);
   const h = document.createElement('h2'); h.textContent = 'Energy Nodes'; sec.appendChild(h);
   const d = document.createElement('div'); d.className = 'desc nd-intro';
-  d.textContent = 'Configure the virtual nodes in your energy hierarchy — panels, breakers, batteries, producers, a “Total”. Set each node’s kind, how it’s valued, its live-value bindings (MQTT / Modbus), and its feeders & children. The wiring also shows visually on the Flow tab.';
+  d.textContent = 'Panels, breakers, batteries, solar and other nodes: what each one is, where its readings come from, and what feeds it.';
   sec.appendChild(d);
 
   const bar = document.createElement('div'); bar.className = 'ld-toolbar';
@@ -10872,7 +10861,7 @@ function addMqttExplorerSection(nav     , sections     ) {
 
 /// The broker's live topics as a tree that fills in as they arrive; tick the ones to create a node from.
 function mountMqttExplorer(body     , close            , showing               ) {
-  body.appendChild(el('div', { class: 'desc', text: 'Topics appear as the broker sends them: retained ones at once, the rest when they next publish. Open a branch to drill in, ⌖ to browse only that branch, and tick readings to create a node from them.' }));
+  body.appendChild(el('div', { class: 'desc', text: 'Retained topics show at once, others when they are next sent. Click ⌖ to browse one branch. Tick readings to create a node from them.' }));
 
   let current = lastFilter();
   const filterBar = el('div', { class: 'ld-toolbar' });
@@ -11154,7 +11143,7 @@ function openRegisterExplorer() {
     body.appendChild(el('div', { class: 'desc', style: { color: 'var(--bad)' }, text: 'There are no Modbus connections. Add one on this page first.' }));
     return;
   }
-  body.appendChild(el('div', { class: 'desc', text: 'One read per click. A gateway usually accepts a single client, and the worker is already polling it. Each register is decoded every way that makes sense; tick the values that match what the device reports, then create a node with a binding for each.' }));
+  body.appendChild(el('div', { class: 'desc', text: 'Reads once per click. Tick the values that match what the device shows, then create a node from them.' }));
 
   const bar = el('div', { class: 'ld-toolbar' });
   const connSel = el('select', { style: { width: 'auto' } })                     ;
@@ -12766,7 +12755,7 @@ function addNodeDataSection(nav     , sections     ) {
   const link = navLink(nav, 'Node Data', '⊞');
   const sec = el('div', { class: 'section' }); sections.appendChild(sec);
   sec.appendChild(el('h2', { text: 'Node Data' }));
-  sec.appendChild(el('div', { class: 'desc', text: 'Every reading the energy flow is collecting — one row per node and bound metric, whatever the chart happens to be showing. “Updated” is the one to watch: a source that has stopped reporting still lists its last value, marked stale, so a dead publisher can be told apart from a binding that was never right.' }));
+  sec.appendChild(el('div', { class: 'desc', text: 'Every live reading by node. A stale row is one whose source has stopped sending.' }));
 
   const bar = el('div', { class: 'ld-toolbar' });
   const refresh = btn('Refresh');
@@ -12954,7 +12943,7 @@ function addNodeDataSection(nav     , sections     ) {
     count.textContent = `${list.length} reading(s)`
       + (stale ? ` · ${stale} stale` : '') + (missing ? ` · ${missing} never reported` : '');
     count.title = stale || missing
-      ? 'A stale row had a value that expired; a "never" row has a binding that has not delivered once — check the topic or register.'
+      ? 'Stale: the source stopped sending. Never: nothing received yet, so check the topic or register.'
       : '';
   };
 
@@ -14909,7 +14898,7 @@ function addPanelScheduleSection(nav     , sections     ) {
   printBtn.title = 'Print this directory for the inside of the panel door.';
   const exportBtn = btn('Export…');
   exportBtn.title = 'Save this directory as a PDF for the panel door, or as text the Import reads back.';
-  importBtn.title = 'Paste a directory you already keep — breaker numbers, wires, channels and what each feeds — and see what it reads as before anything is written.';
+  importBtn.title = 'Import breakers from a list you already have. You see a preview first.';
   const unitSel = el('select', { class: 'ps-unit' })                     ;
   [['W', 'watts'], ['A', 'amps']].forEach(([v, t]) => unitSel.appendChild(el('option', { value: v, text: t })));
   unitSel.title = 'Show what each breaker is drawing in watts, or in amps against its rating.';
@@ -14930,7 +14919,7 @@ function addPanelScheduleSection(nav     , sections     ) {
   const slotsIn = el('input', { type: 'number', min: '2', max: '200', step: '2', class: 'ps-slots' })                    ;
   slotsIn.title = 'How many breaker positions the panel has, counting both columns. A 42-space panel has 42.';
   const nodeSel = el('select', { class: 'ps-panel-node' })                     ;
-  nodeSel.title = 'The energy-flow node that is this panel. Its reading is the power coming in, and a circuit mapped to one of its breakers is placed beneath it.';
+  nodeSel.title = 'The node that measures the power coming into this panel.';
   const feeders = el('span', { class: 'ps-feeders' });
   const feedAdd = el('select', { class: 'ps-feed-add' })                     ;
   feedAdd.title = 'Add a node that feeds this panel.';
@@ -15556,7 +15545,7 @@ function addPanelScheduleSection(nav     , sections     ) {
         + `${clashes ? `, ${clashes} left alone because their slot is taken` : ''}. Press Save to keep it.`, true);
       load();
     };
-    body.append(el('div', { class: 'desc', text: 'Paste the directory you already keep. Each line can carry the breaker number, the wire label, the monitor channel (one per leg for a double-pole) and what it feeds, in any order; “????” marks one nobody has identified and “Unused” an empty slot.' }),
+    body.append(el('div', { class: 'desc', text: 'One breaker per line: number, wire label, monitor channel and what it feeds, in any order. A double-pole breaker has two channels. “????” means unknown, “Unused” an empty slot.' }),
       text, el('div', { class: 'ld-toolbar', style: { gap: '8px' } }, pick, file), summary, out);
     openSheet({ title: `Import into ${panel.name || panel.id}`, body, wide: true, footer: [apply] });
   };
@@ -15717,7 +15706,7 @@ function addPanelScheduleSection(nav     , sections     ) {
     text.onclick = () => { saveFile(directoryText(p, slots), `${stem}.txt`, 'text/plain'); closeSheet(); };
     openSheet({
       title: `Export ${p.name || p.id}`,
-      body: el('div', { class: 'desc', text: 'PDF is the printed directory, for the panel door. Directory text is one line a breaker — number, wire, rating, channel and what it feeds — that Import… reads back.' }),
+      body: el('div', { class: 'desc', text: 'PDF prints a directory for the panel door. Directory text can be read back with Import….' }),
       footer: [text, pdf],
     });
   };
@@ -15929,7 +15918,7 @@ function buildImport() {
   wrap.appendChild(el('h3', { text: 'Import', style: { margin: '4px 0', fontSize: '15px' } }));
   wrap.appendChild(el('div', {
     class: 'desc',
-    text: 'Paste a config.yaml or an RpduConfig manifest — a whole one, or just the sections you want. Nothing is saved: the result is loaded into the form for you to review, and you press Save as usual.',
+    text: 'Paste a config.yaml or an RpduConfig manifest, whole or in part. It loads into the form for you to review and save.',
   }));
 
   const bar = el('div', { class: 'sec-actions' });
@@ -15951,7 +15940,7 @@ function buildImport() {
   const describe = () => {
     note.textContent = mode.value === 'replace'
       ? 'Replace: any section the paste doesn’t mention goes back to its default — including PDUs, overrides and nodes you have here but not there.'
-      : 'Merge: only the keys present in the paste are applied; everything else keeps its current value. A list (nodes, links, labels) is applied whole rather than half-merged.';
+      : 'Merge: only settings in the paste change. Lists (nodes, links, labels) are replaced whole.';
   };
   mode.onchange = describe;
   describe();
@@ -16248,7 +16237,7 @@ function addHomeSection(nav     , sections     ) {
   const link = navLink(nav, "Status", "◈");
   const sec = document.createElement('div'); sec.className = 'section'; sections.appendChild(sec);
   sec.appendChild(el('h2', { text: 'Status' }));
-  sec.appendChild(el('div', { class: 'desc', text: 'Every hop your energy data takes — the meters it comes from, the broker it moves over, and the stores it lands in. Green = healthy, amber = degraded or waiting, red = broken, grey = not configured.' }));
+  sec.appendChild(el('div', { class: 'desc', text: 'Where your readings come from, the broker, and where they are sent. Green = healthy, amber = degraded or waiting, red = broken, grey = not configured.' }));
 
   const bar = el('div', { class: 'sec-actions' });
   const refresh = btn('Refresh');
@@ -17212,7 +17201,7 @@ function historyStoredPanel(sec     ) {
     on.input?.setAttribute?.('aria-label', `Store ${set.label.toLowerCase()} ${set.summary ? 'summaries' : 'readings'}`);
     if (on.input) on.input.className = '';
     if (!set.on) {
-      const always = el('input', { type: 'checkbox', title: 'Always stored: the longer ones are built from it.' })                    ;
+      const always = el('input', { type: 'checkbox', title: 'Always on. Longer resolutions are built from this one.' })                    ;
       always.checked = always.disabled = true;
       on.cell.appendChild(always);
     }
@@ -17680,7 +17669,7 @@ function wireApiDocs(sec     ) {
 function wireOperatorCheck(sec     ) {
   const box = document.createElement('fieldset');
   const lg = document.createElement('legend'); lg.textContent = 'Update check'; box.appendChild(lg);
-  box.appendChild(el('div', { class: 'desc', text: 'Check the registry now and report whether a newer eligible version (bounded by Policy) is available. Read-only — this never changes the Deployment.' }));
+  box.appendChild(el('div', { class: 'desc', text: 'Look for a newer version now, within the limit set by Policy. Does not install anything.' }));
   const row = el('div', { class: 'sec-actions' });
   const check = btn('Check now', 'primary');
   const result = el('div', { class: 'desc', style: { margin: '4px 0 0', fontSize: '13px' } });
@@ -17716,7 +17705,7 @@ function wireOperatorSwitch(sec     ) {
   const sel = document.createElement('select'); sel.style.width = 'auto';
   const switchBtn = btn('Switch', 'primary');
   const forceBtn = btn('Force update');
-  forceBtn.title = 'Re-pull the current tag now (pins its current digest so it rolls even on IfNotPresent). Use for moving channels like edge/dev that changed underneath.';
+  forceBtn.title = 'Download the current tag again and restart. For tags like edge or dev that are updated in place.';
   const status = el('div', { class: 'desc' });
   row.append(sel, switchBtn, forceBtn); box.append(row, status);
   sec.appendChild(box);

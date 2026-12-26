@@ -6,12 +6,12 @@ namespace rPDU2MQTT.Models.Config;
 /// <summary>Where floor plan images are kept: a directory, or an S3-compatible object store (#462). Never the configuration.</summary>
 public class PlanStorageConfig
 {
-    [Description("Directory floor plan images are written to. Put it on a persistent volume: a PVC on Kubernetes, a volume under Docker Compose, any directory for a plain binary. Blank uses 'plans' beside the program, which a container loses on restart. Ignored when an object store bucket is set.")]
+    [Description("Folder images are saved in. Blank uses 'plans' beside the program. In a container this must be on a mounted volume, or images are lost when the container is replaced. Not used when a bucket is set.")]
     public string Directory { get; set; } = "";
 
     [Range(1, 100, ErrorMessage = "The size limit must be between 1 and 100 MB.")]
     [DefaultValue(10)]
-    [Description("Largest image accepted, in megabytes. A phone photo is shrunk in the browser before it is sent, so this is rarely reached.")]
+    [Description("Largest image you can upload, in MB. Photos are shrunk in the browser first.")]
     public int MaxMegabytes { get; set; } = 10;
 
     [Description("An S3-compatible object store (AWS S3, MinIO, Ceph, Garage, R2) to keep images in instead of a directory.")]
@@ -39,11 +39,11 @@ public class PlanObjectStoreConfig
     public string? SecretAccessKey { get; set; }
 
     [DefaultValue("floorplans/")]
-    [Description("Prefix for every object this bridge writes, so it can share a bucket.")]
+    [Description("Put before every file name, so the bucket can be shared with other apps.")]
     public string Prefix { get; set; } = "floorplans/";
 
     [DefaultValue(true)]
-    [Description("Address the bucket as a path ('endpoint/bucket/key') rather than a subdomain. Self-hosted stores almost always need this on.")]
+    [Description("Use 'endpoint/bucket' addresses instead of 'bucket.endpoint'. Most self-hosted stores need this on.")]
     public bool PathStyle { get; set; } = true;
 
     /// <summary>A bucket and an endpoint are both set, so images go to the store rather than the directory.</summary>

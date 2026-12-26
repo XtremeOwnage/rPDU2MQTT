@@ -54,10 +54,10 @@ spec:
                       Password:
                         type: string
                         description: Password to login with
-                    description: Optional credentials to connect to MQTT
+                    description: Leave blank if the broker allows anonymous access.
                   ClientID:
                     type: string
-                    description: The client-id used when connecting to MQTT.
+                    description: Name this bridge connects to the broker with. Two clients with the same ID disconnect each other.
                   ImportProfiles:
                     type: array
                     items:
@@ -69,10 +69,10 @@ spec:
                           description: Name shown in the MQTT Import source list.
                         Filter:
                           type: string
-                          description: "Subscription filter to browse, e.g. 'tele/#'. Narrow it: a broker's ACL may refuse '#'."
+                          description: "Topics to search, e.g. 'tele/#'. Avoid a bare '#': some brokers refuse it."
                         Pattern:
                           type: string
-                          description: "Topic shape, with {device} and {measure} marking the parts to capture and '+' matching any single segment, e.g. 'tele/{device}/SENSOR/{measure}'. Both may share one segment where a publisher names its channel and its measure together: 'esphome/devices/+/sensor/{device}_{measure}/state' reads 'n30_2_1_current' as channel 'n30_2_1' measuring current. Where such a segment splits is decided by the Metrics map below, so a measure that itself contains the separator (apparent_power) still resolves."
+                          description: "Topic layout. {device} and {measure} mark the parts to read and '+' matches any one level, e.g. 'tele/{device}/SENSOR/{measure}'. Both can be in one level: 'esphome/devices/+/sensor/{device}_{measure}/state' reads 'n30_2_1_current' as device 'n30_2_1' and measure 'current'. The measure must be listed under Metrics."
                         JsonField:
                           type: string
                           description: Field holding the value when the payload is JSON — dotted for nesting. Leave blank when the payload is the bare number.
@@ -95,16 +95,16 @@ spec:
                             - percent
                             - temperature
                             - energy_d
-                          description: Which captured {measure} supplies which metric. A measure that is not listed is ignored, so this is also the filter for the readings worth importing. Choose 'energy_d' for a counter the device zeroes each day (e.g. ESPHome's energy_d); it is imported as energy with a daily-reset counter.
+                          description: What each {measure} is, e.g. Power is realpower. Measures not listed are ignored. Use 'energy_d' for an energy counter the device resets every day.
                         Tags:
                           type: array
                           items:
                             type: string
-                          description: Tags put on every node imported through this profile, on top of the tag typed on the MQTT Import page. Use them in a destination's tag filter to keep these readings from being exported back where they came from.
+                          description: Tags added to every node imported with this profile. Exclude one of them on a destination to avoid sending readings back where they came from.
                     description: How to read another publisher's topics on the MQTT Import page, for publishers with no built-in profile (ESPHome and Z-Wave JS are built in). A profile says which topics to look at and what each one measures, so the page can offer them as energy-flow nodes. For a publisher sending 'tele/kitchen/SENSOR/Power', the pattern 'tele/{device}/SENSOR/{measure}' captures device 'kitchen' and measure 'Power', and a Metrics entry of Power -> realpower says what that measure is.
                   ParentTopic:
                     type: string
-                    description: The parent topic for MQTT messages.
+                    description: First part of the topics readings are published to.
                   Connection:
                     type: object
                     x-kubernetes-preserve-unknown-fields: true
@@ -128,7 +128,7 @@ spec:
                         maximum: 65535
                       Timeout:
                         type: integer
-                        description: Default connection timeout.
+                        description: Seconds to wait for a connection.
                         minimum: 1
                         maximum: 3600
                       ValidateCertificate:
@@ -137,7 +137,7 @@ spec:
                     description: Connection details for MQTT Broker
                   PublishTimeoutSeconds:
                     type: integer
-                    description: Seconds to wait for the broker to acknowledge a publish before abandoning it and failing the pass loudly. Stops one unacknowledged message from silently wedging publishing altogether.
+                    description: Seconds to wait for the broker to confirm a message. After that the publish fails with an error in the log.
                     minimum: 1
                     maximum: 600
                   KeepAlive:
@@ -154,8 +154,8 @@ spec:
                     - None
                     - UserProperty
                     - Payload
-                    description: "Carry the time a measurement was read. 'None' (default) publishes exactly as before. 'UserProperty' adds an MQTT v5 'timestamp' property and leaves the payload alone — verify it against your broker first, since a broker or client that mishandles user properties on PUBLISH can drop the connection. 'Payload' publishes {\"value\": …, \"timestamp\": …} instead of a bare value (Home Assistant discovery adapts automatically)."
-                description: MQTT Configuration
+                    description: "Send the time each reading was taken. None sends the value only. UserProperty adds an MQTT v5 'timestamp' property; some brokers and clients disconnect when they see one, so test it first. Payload sends {\"value\": …, \"timestamp\": …} instead of the bare value; Home Assistant discovery is adjusted to match."
+                description: The broker readings are published to, and that MQTT sources are read from.
               Pdus:
                 type: object
                 x-kubernetes-preserve-unknown-fields: true
@@ -177,7 +177,7 @@ spec:
                           maximum: 65535
                         Timeout:
                           type: integer
-                          description: Default connection timeout.
+                          description: Seconds to wait for a connection.
                           minimum: 1
                           maximum: 3600
                         Scheme:
@@ -186,7 +186,7 @@ spec:
                           - ""
                           - http
                           - https
-                          description: Connection scheme used
+                          description: http or https.
                         ValidateCertificate:
                           type: boolean
                           description: Enables certificate validation
@@ -222,14 +222,14 @@ spec:
                     EmonCmsVirtualTag:
                       type: string
                       description: "EmonCMS tag this PDU's virtual feeds are filed under. Blank uses EmonCMS.Feeds.Virtual.Tag. Placeholders: {device}, {instance}, e.g. '{device}-virtual'."
-                description: PDU instances to bridge, keyed by instance name.
+                description: The PDUs to read, each under a name you choose.
               HomeAssistant:
                 type: object
                 x-kubernetes-preserve-unknown-fields: true
                 properties:
                   DiscoveryEnabled:
                     type: boolean
-                    description: Indicates whether Home Assistant discovery is enabled.
+                    description: Create this bridge's devices and entities in Home Assistant automatically, over MQTT.
                   Url:
                     type: string
                     description: "Home Assistant base URL, e.g. http://homeassistant.local:8123 . Used by everything that talks to Home Assistant's API: the Energy Dashboard sync, rooms as areas, entity bindings and history."
@@ -238,13 +238,13 @@ spec:
                     description: Home Assistant long-lived access token (or set RPDU2MQTT_HASS_TOKEN).
                   DiscoveryTopic:
                     type: string
-                    description: The discovery topic for Home Assistant.
+                    description: Must match the discovery prefix set in Home Assistant's MQTT integration.
                   DiscoveryInterval:
                     type: integer
                     description: How often (seconds) to republish discovery. 0 = run once at startup until restarted.
                   DiscoveryRetain:
                     type: boolean
-                    description: Whether discovery messages are retained on the broker.
+                    description: Keep discovery messages on the broker, so entities come back right after Home Assistant restarts.
                   SensorExpireAfterSeconds:
                     type: integer
                     description: expire_after (seconds) applied to sensors; after this long without an update Home Assistant marks them unavailable.
@@ -269,23 +269,23 @@ spec:
                             type: array
                             items:
                               type: string
-                            description: Only send nodes carrying at least one of these tags. Empty sends every node.
+                            description: Send only nodes with at least one of these tags. Empty sends every node.
                           Exclude:
                             type: array
                             items:
                               type: string
-                            description: Never send nodes carrying any of these tags. Takes precedence over Include.
-                        description: Limit the Energy Dashboard sync to nodes with particular tags. Empty syncs every node. Filtering changes only what is sent — never a value, and never any other destination.
+                            description: Never send nodes with any of these tags, even if Include matches.
+                        description: Choose which nodes go to the Energy Dashboard by their tags. Empty sends every node.
                       EnergyMeasurementType:
                         type: string
-                        description: Measurement type holding each entity's cumulative energy (kWh) — used to find the Energy Dashboard stat for each tier.
+                        description: The measurement that holds each entity's running kWh total, which the Energy Dashboard reads.
                       ExcludeDeviceKinds:
                         type: array
                         items:
                           type: string
-                        description: "Node kinds to leave OUT of the Energy Dashboard's individual-devices list (they're sources/storage/pass-through, shown as the dashboard's grid/solar/battery sources instead). Default: grid, solar, battery, inverter. Empty list = export every tier."
+                        description: Kinds of node to leave out of the dashboard's list of individual devices. Grid, solar, battery and inverter are left out by default because they are not loads. Empty lists every node.
                     description: Auto-configure Home Assistant's Energy Dashboard 'devices' (with upstream relationships) from the energy-flow hierarchy, via HA's WebSocket API.
-                description: Home Assistant Configuration
+                description: MQTT discovery, and the connection to Home Assistant's API.
               Overrides:
                 type: object
                 x-kubernetes-preserve-unknown-fields: true
@@ -296,20 +296,20 @@ spec:
                     properties:
                       ID:
                         type: string
-                        description: Overridden ID
+                        description: ID to use in topics and entity IDs instead of the PDU's own.
                       Name:
                         type: string
-                        description: Overridden Name
+                        description: Name to show instead of the PDU's own.
                       Enabled:
                         type: boolean
-                        description: Is this entity enabled?
+                        description: Turn off to stop publishing this one.
                       Make:
                         type: string
                         description: Manufacturer shown in Home Assistant (e.g. 'Dell'). Applies to devices, outlets and groups.
                       Model:
                         type: string
                         description: Model shown in Home Assistant (e.g. 'PowerEdge R730xd'). Applies to devices, outlets and groups.
-                    description: Allows overriding values for the rPDU2MQTT.
+                    description: Change how the PDU itself is named and shown.
                   Devices:
                     type: object
                     x-kubernetes-preserve-unknown-fields: true
@@ -326,36 +326,36 @@ spec:
                             properties:
                               ID:
                                 type: string
-                                description: Overridden ID
+                                description: ID to use in topics and entity IDs instead of the PDU's own.
                               Name:
                                 type: string
-                                description: Overridden Name
+                                description: Name to show instead of the PDU's own.
                               Enabled:
                                 type: boolean
-                                description: Is this entity enabled?
+                                description: Turn off to stop publishing this one.
                               Make:
                                 type: string
                                 description: Manufacturer shown in Home Assistant (e.g. 'Dell'). Applies to devices, outlets and groups.
                               Model:
                                 type: string
                                 description: Model shown in Home Assistant (e.g. 'PowerEdge R730xd'). Applies to devices, outlets and groups.
-                          description: Allows overriding values for individual outlets.
+                          description: Change how each outlet is named and shown.
                         ID:
                           type: string
-                          description: Overridden ID
+                          description: ID to use in topics and entity IDs instead of the PDU's own.
                         Name:
                           type: string
-                          description: Overridden Name
+                          description: Name to show instead of the PDU's own.
                         Enabled:
                           type: boolean
-                          description: Is this entity enabled?
+                          description: Turn off to stop publishing this one.
                         Make:
                           type: string
                           description: Manufacturer shown in Home Assistant (e.g. 'Dell'). Applies to devices, outlets and groups.
                         Model:
                           type: string
                           description: Model shown in Home Assistant (e.g. 'PowerEdge R730xd'). Applies to devices, outlets and groups.
-                    description: Allows overriding configuration for individual devices.
+                    description: Change how each device and its outlets are named and shown.
                   Measurements:
                     type: object
                     x-kubernetes-preserve-unknown-fields: true
@@ -365,20 +365,20 @@ spec:
                       properties:
                         ID:
                           type: string
-                          description: Overridden ID
+                          description: ID to use in topics and entity IDs instead of the PDU's own.
                         Name:
                           type: string
-                          description: Overridden Name
+                          description: Name to show instead of the PDU's own.
                         Enabled:
                           type: boolean
-                          description: Is this entity enabled?
+                          description: Turn off to stop publishing this one.
                         Make:
                           type: string
                           description: Manufacturer shown in Home Assistant (e.g. 'Dell'). Applies to devices, outlets and groups.
                         Model:
                           type: string
                           description: Model shown in Home Assistant (e.g. 'PowerEdge R730xd'). Applies to devices, outlets and groups.
-                    description: Allows overriding individual measurements
+                    description: Change how each measurement is named, or turn it off.
                   OneviewGroups:
                     type: object
                     x-kubernetes-preserve-unknown-fields: true
@@ -392,20 +392,20 @@ spec:
                           properties:
                             ID:
                               type: string
-                              description: Overridden ID
+                              description: ID to use in topics and entity IDs instead of the PDU's own.
                             Name:
                               type: string
-                              description: Overridden Name
+                              description: Name to show instead of the PDU's own.
                             Enabled:
                               type: boolean
-                              description: Is this entity enabled?
+                              description: Turn off to stop publishing this one.
                             Make:
                               type: string
                               description: Manufacturer shown in Home Assistant (e.g. 'Dell'). Applies to devices, outlets and groups.
                             Model:
                               type: string
                               description: Model shown in Home Assistant (e.g. 'PowerEdge R730xd'). Applies to devices, outlets and groups.
-                        description: Allows overriding individual measurements for groups
+                        description: Change how each group measurement is named, or turn it off.
                       Overrides:
                         type: object
                         x-kubernetes-preserve-unknown-fields: true
@@ -415,21 +415,21 @@ spec:
                           properties:
                             ID:
                               type: string
-                              description: Overridden ID
+                              description: ID to use in topics and entity IDs instead of the PDU's own.
                             Name:
                               type: string
-                              description: Overridden Name
+                              description: Name to show instead of the PDU's own.
                             Enabled:
                               type: boolean
-                              description: Is this entity enabled?
+                              description: Turn off to stop publishing this one.
                             Make:
                               type: string
                               description: Manufacturer shown in Home Assistant (e.g. 'Dell'). Applies to devices, outlets and groups.
                             Model:
                               type: string
                               description: Model shown in Home Assistant (e.g. 'PowerEdge R730xd'). Applies to devices, outlets and groups.
-                        description: Allows overriding group ID, Name, and enabled state.
-                    description: Overrides specific to Oneview groups
+                        description: Change each group's ID and name, or turn it off.
+                    description: Change how OneView groups are named and shown.
                 description: Overrides
               Debug:
                 type: object
@@ -437,11 +437,11 @@ spec:
                 properties:
                   PublishMessages:
                     type: boolean
-                    description: Actually publish messages to the broker. Turn off to dry-run the whole pipeline without sending anything.
+                    description: Turn off to run everything without sending any messages to the broker.
                   PrintDiscovery:
                     type: boolean
                     description: Log the Home Assistant discovery JSON to the console (verbose; for troubleshooting discovery).
-                description: Settings for debugging and diagnostics.
+                description: Options for troubleshooting.
               Prometheus:
                 type: object
                 x-kubernetes-preserve-unknown-fields: true
@@ -457,13 +457,13 @@ spec:
                         type: array
                         items:
                           type: string
-                        description: Only send nodes carrying at least one of these tags. Empty sends every node.
+                        description: Send only nodes with at least one of these tags. Empty sends every node.
                       Exclude:
                         type: array
                         items:
                           type: string
-                        description: Never send nodes carrying any of these tags. Takes precedence over Include.
-                    description: Limit the energy-flow metrics to nodes with particular tags. Empty exposes every node. Filtering changes only what is scraped — never a value, and never any other destination.
+                        description: Never send nodes with any of these tags, even if Include matches.
+                    description: Choose which energy-flow nodes appear in /metrics by their tags. Empty exposes every node.
                   Port:
                     type: integer
                     description: Port the /metrics endpoint listens on (Exporter).
@@ -503,17 +503,14 @@ spec:
                         type: integer
                         description: How often to push, in seconds. Falls back to the PDU poll interval when 0.
                     description: Push metrics to a Prometheus Pushgateway.
-                description: Prometheus metrics exporter
+                description: Make readings available to Prometheus.
               History:
                 type: object
                 x-kubernetes-preserve-unknown-fields: true
                 properties:
-                  ValueFallback:
-                    type: boolean
-                    description: Use the latest stored value for a node that has no live reading. The value can be out of date.
                   Enabled:
                     type: boolean
-                    description: Let the Flow and Energy pages show a past moment, read from Prometheus or EmonCMS.
+                    description: 'Turns on history: past moments on Flow and Energy, and the Trends, Node Trends and Node Data charts.'
                   Provider:
                     type: string
                     enum:
@@ -522,69 +519,72 @@ spec:
                     - prometheus
                     - emoncms
                     - homeassistant
-                    description: "Where dashboards, charts and searches load past readings from. This does not change where readings are recorded. local: the bridge's own recording. prometheus: a Prometheus server. emoncms: feeds in EmonCMS. homeassistant: Home Assistant's history."
+                    description: The database that dashboards, charts and searches read past values from. local is this bridge's own recording, and the only one with min, max, average and p90. Switching does not move existing history.
                   PrometheusUrl:
                     type: string
-                    description: Prometheus base URL to query, e.g. http://prometheus:9090 . This is the server that scrapes this bridge, not the /metrics endpoint it exposes.
+                    description: Address of the Prometheus server that scrapes this bridge, e.g. http://prometheus:9090. Not this bridge's own /metrics address.
+                  ValueFallback:
+                    type: boolean
+                    description: For nodes this bridge has no live reading for, show the Provider's current value, checked once a minute. Leave off if this bridge also sends those readings there, or the last value repeats after a source stops.
                   LocalEnabled:
                     type: boolean
-                    description: Record every reading to the local history directory. This works alongside any Provider. When off, nothing new is recorded and the Retention section is not available.
+                    description: Save every reading to this bridge's own disk, so history works without another database. It keeps recording while Provider is set to something else. Turning it off keeps what is already saved but adds nothing new.
                   LocalPath:
                     type: string
-                    description: Directory the local recording is written to. When empty, RPDU2MQTT_HISTORY_DIRECTORY is used, or a folder beside the program if that is not set. In a container, use a mounted volume so history survives a restart.
+                    description: Folder the recording is saved in. Empty uses RPDU2MQTT_HISTORY_DIRECTORY, or a history folder beside the program. In a container this must be on a mounted volume, or all history is lost when the container is replaced.
                   LocalRawKeepDays:
                     type: integer
-                    description: How many days of readings are kept at the rate they arrive. Older ones are still there a minute at a time.
+                    description: Days to keep every reading. Older than this, one reading a minute is left.
                     minimum: 2
                     maximum: 3650
                   LocalMinuteKeepDays:
                     type: integer
-                    description: How many days are kept a minute at a time.
+                    description: Days to keep one reading a minute. Older than this, one reading an hour is left.
                     minimum: 7
                     maximum: 3650
                   LocalHourKeepDays:
                     type: integer
-                    description: How many days are kept an hour at a time. Two years of hourly readings for two hundred series is about 3 MB.
+                    description: Days to keep one reading an hour. Older than this, only daily figures are left.
                     minimum: 31
                     maximum: 36500
                   LocalDayKeepDays:
                     type: integer
-                    description: How many days are kept a day at a time — the resolution a month or a year of history is drawn from. A century of them for two hundred series is about 60 MB, so there is little reason to drop any.
+                    description: Days to keep daily min, max, average, p90 and energy totals. Month and year charts are drawn from these.
                     minimum: 62
                     maximum: 36500
                   LocalWeekKeepDays:
                     type: integer
-                    description: How many days weekly summaries are kept.
+                    description: Days to keep weekly min, max, average, p90 and energy totals.
                     minimum: 31
                     maximum: 36500
                   LocalMonthKeepDays:
                     type: integer
-                    description: How many days monthly summaries are kept.
+                    description: Days to keep monthly min, max, average, p90 and energy totals.
                     minimum: 366
                     maximum: 36500
                   LocalYearKeepDays:
                     type: integer
-                    description: How many days yearly summaries are kept.
+                    description: Days to keep yearly min, max, average, p90 and energy totals.
                     minimum: 731
                     maximum: 36500
                   LocalHourReadings:
                     type: boolean
-                    description: Store a reading an hour. Off deletes them, and with them any detail older than the minute readings.
+                    description: Keep one reading an hour. Turning this off deletes them; anything older than the minute readings then has daily figures only.
                   LocalDaySummaries:
                     type: boolean
-                    description: Store daily figures. Off deletes them; pages work days out from the readings still kept, so older days are lost.
+                    description: Keep daily min, max, average, p90 and energy totals. Turning this off deletes them; days older than the hourly readings are lost and long charts load more slowly.
                   LocalWeekSummaries:
                     type: boolean
-                    description: Store weekly summaries. Off deletes them; pages work them out from days instead.
+                    description: Keep weekly totals ready-made. Turning this off deletes them; weekly charts are then added up from days each time.
                   LocalMonthSummaries:
                     type: boolean
-                    description: Store monthly summaries. Off deletes them; pages work them out from days instead.
+                    description: Keep monthly totals ready-made. Turning this off deletes them; monthly charts are then added up from days each time.
                   LocalYearSummaries:
                     type: boolean
-                    description: Store yearly summaries. Off deletes them; pages work them out from shorter summaries instead.
+                    description: Keep yearly totals ready-made. Turning this off deletes them; yearly charts are then added up from months each time.
                   ToleranceSeconds:
                     type: integer
-                    description: How far either side of the requested moment to look for a sample, in seconds. A scrape or feed interval longer than this returns nothing rather than a value from a different time.
+                    description: When you open a past moment, how many seconds away from it a stored reading may be. Raise it if past moments come up empty because readings are stored less often than this. Not used by prometheus.
                     minimum: 1
                     maximum: 600
               EmonCMS:
@@ -617,7 +617,7 @@ spec:
                     description: "Template for EmonCMS input keys. Placeholders: {device}, {source} (object-id form), {name} (formatted display name), {number} (outlet number), {type}, {units}. e.g. '{device}_{source}_{type}' -> rack_pdu_1_dell_md1200_realpower. Leave blank to use the full raw identifier."
                   ExportFlowNodes:
                     type: boolean
-                    description: Also send each energy-flow node (panels, inverters, batteries, the grid) as its own input, not just the PDU measurements. This is what gives those nodes history to read back.
+                    description: Also send every energy-flow node (panels, inverters, batteries, grid), not just PDU readings. Needed for those nodes to have history when the history Provider is emoncms.
                   NodeTags:
                     type: object
                     x-kubernetes-preserve-unknown-fields: true
@@ -626,13 +626,13 @@ spec:
                         type: array
                         items:
                           type: string
-                        description: Only send nodes carrying at least one of these tags. Empty sends every node.
+                        description: Send only nodes with at least one of these tags. Empty sends every node.
                       Exclude:
                         type: array
                         items:
                           type: string
-                        description: Never send nodes carrying any of these tags. Takes precedence over Include.
-                    description: Limit the exported energy-flow nodes to particular tags. Empty sends every node. Filtering changes only what is sent — never a value, and never any other destination.
+                        description: Never send nodes with any of these tags, even if Include matches.
+                    description: Choose which energy-flow nodes go to EmonCMS by their tags. Empty sends every node.
                   FlowInputNameTemplate:
                     type: string
                     description: "Template for an energy-flow node's EmonCMS input key. Placeholders: {node} (its id), {label}, {kind}, {metric}, {units}. e.g. '{node}_{metric}' -> solar_realpower. The history reader looks feeds up by this name."
@@ -700,7 +700,7 @@ spec:
                               description: Sample interval in seconds for this type's feed.
                               minimum: 1
                               maximum: 86400
-                        description: The supported measurement types. Each says whether it gets a feed, how that feed is named and stored, and whether EmonCMS derives it.
+                        description: 'For each measurement type: whether it gets a feed, how the feed is named and stored, and whether EmonCMS calculates it.'
                       Engine:
                         type: string
                         enum:
@@ -752,14 +752,14 @@ spec:
                         properties:
                           Enabled:
                             type: boolean
-                            description: Create a friendly-named virtual feed for each storage feed, sourced from it (source_feed process).
+                            description: Create a virtual feed with a readable name for each storage feed.
                           NameTemplate:
                             type: string
                             description: "Template for the friendly virtual-feed name. {name} is the source's display name, so these can change freely without touching the stable storage feeds. Placeholders: {device}, {source}, {name}, {number}, {type}, {units}."
                           Tag:
                             type: string
-                            description: The EmonCMS tag (group/node) virtual feeds are filed under — set this to keep the friendly virtual feeds separate from the storage feeds. Blank uses the main Feeds tag.
-                        description: Optionally create friendly-named virtual feeds that source from the stable storage feeds — so dashboards get nice names while the underlying feeds stay idempotent.
+                            description: EmonCMS tag to file virtual feeds under, to keep them apart from the storage feeds. Blank uses the main Feeds tag.
+                        description: Extra feeds with readable names for dashboards. Each one reads from a storage feed, whose own name never changes.
                     description: Automatically create and maintain EmonCMS feeds from the exported inputs. (Http transport; needs a read/write API key.)
                   Source:
                     type: object
@@ -767,11 +767,11 @@ spec:
                     properties:
                       PollIntervalSeconds:
                         type: integer
-                        description: How often to read the bound feeds' current values, in seconds. One request per poll however many feeds are bound.
+                        description: Seconds between reads of the feeds in use. All feeds are read in one request.
                         minimum: 5
                         maximum: 3600
                     description: Read EmonCMS feeds back as live values for energy-flow nodes (bind a node's source with Type 'emoncms').
-                description: EmonCMS exporter
+                description: Send readings to an EmonCMS server.
               Logging:
                 type: object
                 x-kubernetes-preserve-unknown-fields: true
@@ -881,7 +881,7 @@ spec:
                     description: "How temperatures are shown: celsius, fahrenheit, or auto to follow the browser's language."
                   EnergyPrice:
                     type: number
-                    description: What a kWh of energy costs, in your currency. When set, the Trends pages can chart energy as cost. Leave blank to not offer cost.
+                    description: What one kWh costs you. Set it to chart energy as cost on the Trends pages.
                   Currency:
                     type: string
                     description: The currency symbol cost is shown with, e.g. $, €, £.
@@ -934,7 +934,7 @@ spec:
                         type: string
                         description: Redirect/callback path registered with the identity provider.
                     description: OpenID Connect (SSO) settings (used when AuthType is Oidc).
-                description: Embedded configuration web GUI
+                description: This web interface.
               Health:
                 type: object
                 x-kubernetes-preserve-unknown-fields: true
@@ -952,13 +952,13 @@ spec:
                 properties:
                   Enabled:
                     type: boolean
-                    description: Expose a read-only REST API (/api/v1/*) with OpenAPI + Scalar docs on its own port. Place it on a trusted network — it is unauthenticated, like the health endpoints.
+                    description: Serve readings at /api/v1/ on its own port, with browsable docs. Reading needs no login, so keep the port on a trusted network.
                   Port:
                     type: integer
                     description: Port the REST API + docs listen on.
                   ApiKey:
                     type: string
-                    description: Optional API key enabling the write/control endpoints (or set RPDU2MQTT_API_KEY). When unset, the API is read-only; when set, control requests must send a matching 'X-Api-Key' header. Reads stay open (trusted-network).
+                    description: Set a key to allow control requests, which must send it in an 'X-Api-Key' header. Blank makes the API read-only. Reading never needs the key. Can also be set with RPDU2MQTT_API_KEY.
                   McpEnabled:
                     type: boolean
                     description: Serve a read-only MCP (Model Context Protocol) endpoint at /mcp on the API port, so AI assistants can query instances, readings, flow and history. Requires Api.ApiKey; clients send it as a Bearer token, an 'X-Api-Key' header, or a 'key' query parameter.
@@ -973,25 +973,25 @@ spec:
                     properties:
                       Enabled:
                         type: boolean
-                        description: Derive energy (kWh) by integrating each node's power over time. A real energy source on a node always takes precedence.
+                        description: Work out kWh from watts for nodes with no energy reading of their own. A node with a real energy reading keeps using it.
                       SampleIntervalSeconds:
                         type: integer
-                        description: How often to sample power, in seconds. Shorter samples track a spiky load more closely.
+                        description: Seconds between power samples, and between readings saved to local history. Shorter is more accurate for loads that switch on and off quickly.
                       MaxGapSeconds:
                         type: integer
-                        description: Longest gap between samples that still counts, in seconds. A longer gap is recorded as unmeasured rather than guessed.
+                        description: If power readings stop for longer than this many seconds, no kWh is counted for the gap.
                       TrackPeriods:
                         type: boolean
-                        description: Track a daily energy total per node and outlet, so the flow diagram compares figures that all start at the same moment. Lifetime totals are unaffected.
+                        description: Keep a daily kWh total for every node and outlet, all starting at the same time of day. Lifetime totals are kept separately.
                       PeriodTimeZone:
                         type: string
-                        description: IANA time zone the daily total rolls over in, e.g. "America/Chicago". Blank uses the host's local time zone — which in a container is usually UTC.
+                        description: Time zone that decides when a day starts, e.g. "America/Chicago". Blank uses the server's, which is usually UTC in a container.
                       PeriodStartHour:
                         type: integer
-                        description: Hour of the day the daily total rolls over, in the period time zone. 0 = midnight.
+                        description: Hour a new day starts, in the time zone above. 0 is midnight.
                         minimum: 0
                         maximum: 23
-                    description: Accumulate energy (kWh) from the power readings, for nodes that report power but not energy.
+                    description: Work out kWh for nodes that report only watts, and keep daily totals.
                   Nodes:
                     type: array
                     items:
@@ -1006,7 +1006,7 @@ spec:
                           description: Human-readable label shown in the flow diagram.
                         Description:
                           type: string
-                          description: "Optional free-text notes about this node: what it is, where it is, anything worth knowing. Shown in the editor and on the diagrams' hover cards; never affects a reading."
+                          description: Your own notes. Shown in the editor and when you hover over the node on a diagram.
                         Kind:
                           type: string
                           enum:
@@ -1025,12 +1025,12 @@ spec:
                           description: Optional fixed value for a leaf node. Used only when no live source has reported for it.
                         Max:
                           type: number
-                          description: Full-scale value for this node's gauge, in the metric's canonical unit (W for power). For example a PV array's peak output. Leave blank to show the plain reading instead — no ceiling is ever guessed.
+                          description: Top of this node's gauge, in watts for power, e.g. a solar array's peak output. Blank shows the reading without a gauge.
                         Tags:
                           type: array
                           items:
                             type: string
-                          description: Free-form tags for filtering the diagram and the energy views — e.g. 'critical', 'rack-1', 'upstairs'. A tag never changes a reading, only what a view shows.
+                          description: Labels to filter pages and exports by, e.g. 'critical', 'rack-1', 'upstairs'.
                         Circuit:
                           type: string
                           description: "The circuit this node is plugged into, as the panel id and breaker number: 'main_panel/B06'. A circuit then shows it among its metered devices and reports what is left unmetered."
@@ -1064,14 +1064,14 @@ spec:
                           - residual
                           - untracked
                           - none
-                          description: "How to value this node when it has no direct measurement: 'auto' (aggregate children; carries unmet demand only when it is the single path into a node — never splits a load between several unmeasured feeders), 'static' (a fixed leaf at Value), 'residual' (the designated absorber of what its target still needs — this is how you say where unaccounted power comes from), 'untracked' (show a measured parent's unaccounted consumption), or 'none' (never inferred). A live source always wins."
+                          description: "What to show when this node has no reading of its own. auto: the sum of its children, or what it must be supplying if it is the only feeder. static: the fixed Value. residual: whatever the node it feeds still needs after its other feeders. untracked: what its measured parent uses beyond the parent's other children. none: no data. A live reading is always used first."
                         InputWiring:
                           type: string
                           enum:
                           - ""
                           - series
                           - parallel
-                          description: "For a DC node (PV, battery, MPPT): how the nodes feeding it are wired, 'series' (volts add, amps are shared) or 'parallel' (amps add, volts are shared). Watts and energy add either way. Used for the metrics this node has no reading of its own for."
+                          description: 'For solar, battery and MPPT nodes: how the nodes feeding it are wired. series adds volts, parallel adds amps. Used only for values this node does not measure itself.'
                         Sources:
                           type: array
                           items:
@@ -1083,14 +1083,14 @@ spec:
                                 description: "Where this value comes from: 'mqtt' (subscribe to a broker topic), 'modbus' (read a register from a Modbus TCP connection), 'emoncms' (read an EmonCMS feed's current value), 'homeassistant' (read an entity's state), or 'derived' (work it out from this node's other readings — current as power ÷ voltage, for a meter that reports watts and volts but no amps)."
                               Metric:
                                 type: string
-                                description: Which measurement this source supplies. The power, energy and current of a node are rolled up through the hierarchy; the rest — voltage, frequency, power factor, state of charge, any other percentage, temperature — are read at the node and shown, never summed.
+                                description: What this source measures. Power, energy and current are added up through parent nodes. Voltage, frequency, power factor, charge and temperature are shown on this node only.
                               Accumulation:
                                 type: string
                                 enum:
                                 - ""
                                 - lifetime
                                 - period
-                                description: "Whether this counter runs forever or restarts each day: 'lifetime' (default — a cumulative total whose rise is measured) or 'period' (the device resets it daily, so the reading already is today's total). Only meaningful for energy. Check the topic before choosing: a publisher can offer both kinds, and firmware changes which. A daily counter tagged 'lifetime' is read as a meter running backwards every midnight and stops being published; a lifetime counter tagged 'period' is republished every poll as if that whole total were today's."
+                                description: "For energy only. lifetime: a counter that only goes up. period: a counter the device resets every day. Check which one your device sends: a daily counter set to lifetime stops publishing after midnight, and a lifetime counter set to period shows its whole total as today's."
                               Direction:
                                 type: string
                                 enum:
@@ -1098,10 +1098,10 @@ spec:
                                 - out
                                 - in
                                 - split
-                                description: "Which way energy flows for this source, relative to the node: 'out' (default — battery discharge, grid import, solar production), 'in' (battery charge, grid export), or 'split' — one signed value fanned into both directions, positive as out and the magnitude of negative as in (for a single ± power/current topic or register). Only meaningful for directional metrics (realpower, apparentpower, current, energy); ignored for voltage/frequency/powerfactor/soc."
+                                description: 'out: battery discharge, grid import, solar production. in: battery charge, grid export. split: one reading that is positive for out and negative for in. Only used for power, current and energy.'
                               Unit:
                                 type: string
-                                description: Unit the source publishes in (e.g. kW, Wh, mV). Converted to the metric's canonical unit (W, kWh, V, …) on ingest. Blank = already canonical.
+                                description: Unit the source sends, e.g. kW, Wh or mV, so it can be converted. Blank means it already sends W, kWh, V or A.
                               Topic:
                                 type: string
                                 description: "For Type 'mqtt': the topic carrying this value, e.g. 'solar_assistant/inverter_1/pv_power/state'. Subscribed on the configured broker."
@@ -1110,10 +1110,10 @@ spec:
                                 description: For JSON payloads, the field to read (dotted for nesting, e.g. 'battery.power'). Blank = the whole payload is the number.
                               Scale:
                                 type: number
-                                description: Multiplier applied to the received value — for unit conversion, e.g. 0.001 to turn W into kW, or -1 to flip a sign convention.
+                                description: Multiply the received value by this, e.g. -1 to swap import and export.
                               StaleAfterSeconds:
                                 type: integer
-                                description: Ignore the last value once it is this old, so a dead publisher stops silently propping up the flow. 0 disables the check (value never expires).
+                                description: Show no data once the last value is this many seconds old. 0 keeps showing the last value forever.
                                 minimum: 0
                                 maximum: 86400
                               Connection:
@@ -1167,14 +1167,14 @@ spec:
                                 description: "Where this value comes from: 'mqtt' (subscribe to a broker topic), 'modbus' (read a register from a Modbus TCP connection), 'emoncms' (read an EmonCMS feed's current value), 'homeassistant' (read an entity's state), or 'derived' (work it out from this node's other readings — current as power ÷ voltage, for a meter that reports watts and volts but no amps)."
                               Metric:
                                 type: string
-                                description: Which measurement this source supplies. The power, energy and current of a node are rolled up through the hierarchy; the rest — voltage, frequency, power factor, state of charge, any other percentage, temperature — are read at the node and shown, never summed.
+                                description: What this source measures. Power, energy and current are added up through parent nodes. Voltage, frequency, power factor, charge and temperature are shown on this node only.
                               Accumulation:
                                 type: string
                                 enum:
                                 - ""
                                 - lifetime
                                 - period
-                                description: "Whether this counter runs forever or restarts each day: 'lifetime' (default — a cumulative total whose rise is measured) or 'period' (the device resets it daily, so the reading already is today's total). Only meaningful for energy. Check the topic before choosing: a publisher can offer both kinds, and firmware changes which. A daily counter tagged 'lifetime' is read as a meter running backwards every midnight and stops being published; a lifetime counter tagged 'period' is republished every poll as if that whole total were today's."
+                                description: "For energy only. lifetime: a counter that only goes up. period: a counter the device resets every day. Check which one your device sends: a daily counter set to lifetime stops publishing after midnight, and a lifetime counter set to period shows its whole total as today's."
                               Direction:
                                 type: string
                                 enum:
@@ -1182,10 +1182,10 @@ spec:
                                 - out
                                 - in
                                 - split
-                                description: "Which way energy flows for this source, relative to the node: 'out' (default — battery discharge, grid import, solar production), 'in' (battery charge, grid export), or 'split' — one signed value fanned into both directions, positive as out and the magnitude of negative as in (for a single ± power/current topic or register). Only meaningful for directional metrics (realpower, apparentpower, current, energy); ignored for voltage/frequency/powerfactor/soc."
+                                description: 'out: battery discharge, grid import, solar production. in: battery charge, grid export. split: one reading that is positive for out and negative for in. Only used for power, current and energy.'
                               Unit:
                                 type: string
-                                description: Unit the source publishes in (e.g. kW, Wh, mV). Converted to the metric's canonical unit (W, kWh, V, …) on ingest. Blank = already canonical.
+                                description: Unit the source sends, e.g. kW, Wh or mV, so it can be converted. Blank means it already sends W, kWh, V or A.
                               Topic:
                                 type: string
                                 description: "For Type 'mqtt': the topic carrying this value, e.g. 'solar_assistant/inverter_1/pv_power/state'. Subscribed on the configured broker."
@@ -1194,10 +1194,10 @@ spec:
                                 description: For JSON payloads, the field to read (dotted for nesting, e.g. 'battery.power'). Blank = the whole payload is the number.
                               Scale:
                                 type: number
-                                description: Multiplier applied to the received value — for unit conversion, e.g. 0.001 to turn W into kW, or -1 to flip a sign convention.
+                                description: Multiply the received value by this, e.g. -1 to swap import and export.
                               StaleAfterSeconds:
                                 type: integer
-                                description: Ignore the last value once it is this old, so a dead publisher stops silently propping up the flow. 0 disables the check (value never expires).
+                                description: Show no data once the last value is this many seconds old. 0 keeps showing the last value forever.
                                 minimum: 0
                                 maximum: 86400
                               Connection:
@@ -1262,13 +1262,13 @@ spec:
                       properties:
                         Match:
                           type: string
-                          description: Node id to match, with '*' matching any run of characters. e.g. 'outlet:rack_pdu_1:*' for every outlet on that PDU, 'pdu:*' for every PDU, or a single outlet's full id.
+                          description: Which nodes to tag, with '*' for anything. 'outlet:rack_pdu_1:*' is every outlet on that PDU, 'pdu:*' is every PDU.
                         Tags:
                           type: array
                           items:
                             type: string
-                          description: Tags to apply to every node the pattern matches. A tag never changes a reading — only what a view shows and what the exports may carry.
-                    description: Tags for derived nodes (PDUs and outlets), which have no entry of their own to carry them. Matched by node id with '*' as a wildcard, e.g. 'outlet:rack_pdu_1:*'.
+                          description: Tags to add to every matching node.
+                    description: Tags for PDUs and outlets, which are not in the node list. Matched by node id, e.g. 'outlet:rack_pdu_1:*'.
                   Tags:
                     type: array
                     items:
@@ -1277,11 +1277,11 @@ spec:
                       properties:
                         Name:
                           type: string
-                          description: The tag itself, as it is written on a node, a rule or a destination filter.
+                          description: The tag, exactly as typed on nodes and filters.
                         Description:
                           type: string
-                          description: What this tag is for, in your own words. Shown wherever the tag is listed.
-                    description: Tags declared up front, each with what it is for. Optional — a tag typed onto a node works without being declared. Declaring one lets it exist before anything carries it, and gives it a description.
+                          description: What the tag is for. Shown in tag lists.
+                    description: 'Tags with a description. Optional: a tag typed on a node works without being listed here.'
                   Groups:
                     type: array
                     items:
@@ -1335,22 +1335,22 @@ spec:
                         type: array
                         items:
                           type: string
-                        description: Nodes whose output is solar production — a PV total, never the strings it is made of.
+                        description: Nodes that are your solar production. Pick the total or the strings, not both, or it is counted twice.
                       Grid:
                         type: array
                         items:
                           type: string
-                        description: 'Nodes metering the grid connection: import out, export in.'
+                        description: The grid meter. Out is import, in is export.
                       Battery:
                         type: array
                         items:
                           type: string
-                        description: 'Nodes metering battery banks: discharge out, charge in.'
+                        description: The battery meters. Out is discharge, in is charge.
                       Home:
                         type: array
                         items:
                           type: string
-                        description: Nodes whose reading is what the home used — an inverter's load output, a whole-house meter. Empty works it out from the other three.
+                        description: What the home uses, e.g. a whole-house meter or an inverter's load output. Empty works it out from solar, grid and battery.
                     description: Which nodes make up the site's Solar, Grid, Battery and Home totals on the energy pages, Trends and the Home Assistant Energy Dashboard. Each list is summed. Leave every list empty to total nodes by their kind instead.
                   Panels:
                     type: array
@@ -1406,17 +1406,17 @@ spec:
                                 description: The label on the wire leaving this breaker, for example 'W11'. What the wire carries is mapped separately.
                               Description:
                                 type: string
-                                description: What this breaker feeds, in the words the directory uses. For example 'Lights, Garage, Kitchen'.
+                                description: What this breaker feeds, e.g. 'Lights, Garage, Kitchen'.
                               Gauge:
                                 type: string
-                                description: "The wire's gauge, as written on the cable — for example '12 AWG THWN' or '6 AWG'. Free text: the rating that matters is the breaker's, and the gauge is what says whether the wire can carry it."
+                                description: Wire size as printed on the cable, e.g. '12 AWG THWN'. For your records only.
                               Conductor:
                                 type: string
                                 enum:
                                 - ""
                                 - copper
                                 - aluminium
-                                description: What the wire is made of. Aluminium carries less for the same gauge, so a run sized in copper is not the same run in aluminium.
+                                description: Copper or aluminium. Aluminium carries less current at the same size.
                               Tags:
                                 type: array
                                 items:
@@ -1432,7 +1432,7 @@ spec:
                                 - identified
                                 - unknown
                                 - unused
-                                description: Whether this breaker is identified, not yet identified (the '????' rows of a paper directory), or an unused slot. A new breaker starts unknown, so a blank row claims nothing.
+                                description: Whether you know what this breaker feeds, do not know yet, or the slot is unused.
                               Ext:
                                 type: object
                                 x-kubernetes-preserve-unknown-fields: true
@@ -1446,7 +1446,7 @@ spec:
                           additionalProperties:
                             x-kubernetes-preserve-unknown-fields: true
                           description: Settings plugins keep on this panel, keyed by plugin id. Kept as they are while the plugin is not loaded.
-                    description: 'Electrical panels and the breakers in their slots: breaker number, rating, wire label and what each one feeds, including the circuits nobody has identified yet.'
+                    description: Your electrical panels and their breakers.
                   Clamps:
                     type: array
                     items:
@@ -1480,10 +1480,10 @@ spec:
                           description: The monitor channel this clamp is plugged into, given as the node id the bridge already reads — for example 'n30_1_5'.
                         Whole:
                           type: boolean
-                          description: Tick when this single clamp measures the whole breaker rather than one leg — one CT on a 240 V circuit, where the monitor already accounts for both legs. Without it, a double-pole breaker needs a clamp on each leg before its power is known.
+                          description: Tick if this one clamp covers both legs of a 240 V breaker. Otherwise a double-pole breaker shows no power until both legs have a clamp.
                         Reversed:
                           type: boolean
-                          description: Tick when the clamp is on the wire backwards, so it reads negative. Its reading is flipped rather than taken as a negative load.
+                          description: Tick if the clamp is on backwards and reads negative. The sign is flipped.
                     description: "CT clamps: which breaker's wire each one is on, the monitor channel it is plugged into, its rating, and whether it is on backwards."
                   Parents:
                     type: object
@@ -1493,10 +1493,10 @@ spec:
                     description: Legacy single-feeder map (child id -> parent id). Prefer Links; still honored for back-compat.
                   InferFromConservation:
                     type: boolean
-                    description: Work out an unmeasured node's value from what it feeds, when exactly one path could have supplied it. Sound arithmetic, but it describes the hierarchy you drew rather than anything measured — so results are always labelled 'inferred'. Turn it off to show 'no data' instead.
+                    description: When a node has no reading and is the only thing feeding another, show what it must be supplying, labelled 'inferred'. Off shows 'no data'.
                   MqttExport:
                     type: boolean
-                    description: Publish each energy-hierarchy tier's rolled-up value to MQTT every poll.
+                    description: Publish every node's value to MQTT on each poll.
                   MqttExportTags:
                     type: object
                     x-kubernetes-preserve-unknown-fields: true
@@ -1505,27 +1505,27 @@ spec:
                         type: array
                         items:
                           type: string
-                        description: Only send nodes carrying at least one of these tags. Empty sends every node.
+                        description: Send only nodes with at least one of these tags. Empty sends every node.
                       Exclude:
                         type: array
                         items:
                           type: string
-                        description: Never send nodes carrying any of these tags. Takes precedence over Include.
-                    description: Limit the MQTT export to nodes with particular tags. Empty exports every node. Filtering changes only what is sent — never a value, and never any other destination.
+                        description: Never send nodes with any of these tags, even if Include matches.
+                    description: Choose which nodes are published to MQTT by their tags. Empty publishes every node.
                   MqttTopicTemplate:
                     type: string
                     description: "Template for each tier's MQTT topic. Placeholders: {parent} (MQTT parent topic), {id}, {label}, {kind}, {metric}, {units}. e.g. '{parent}/energyflow/{id}'."
-                description: Virtual upstream nodes (breakers, transfer switches, a “Total”) and their feeder wiring for the energy-flow hierarchy. Edited visually on the Flow tab.
+                description: Panels, breakers, inverters and other nodes, and what feeds what.
               PlanStorage:
                 type: object
                 x-kubernetes-preserve-unknown-fields: true
                 properties:
                   Directory:
                     type: string
-                    description: "Directory floor plan images are written to. Put it on a persistent volume: a PVC on Kubernetes, a volume under Docker Compose, any directory for a plain binary. Blank uses 'plans' beside the program, which a container loses on restart. Ignored when an object store bucket is set."
+                    description: Folder images are saved in. Blank uses 'plans' beside the program. In a container this must be on a mounted volume, or images are lost when the container is replaced. Not used when a bucket is set.
                   MaxMegabytes:
                     type: integer
-                    description: Largest image accepted, in megabytes. A phone photo is shrunk in the browser before it is sent, so this is rarely reached.
+                    description: Largest image you can upload, in MB. Photos are shrunk in the browser first.
                     minimum: 1
                     maximum: 100
                   ObjectStore:
@@ -1549,12 +1549,12 @@ spec:
                         description: Secret access key.
                       Prefix:
                         type: string
-                        description: Prefix for every object this bridge writes, so it can share a bucket.
+                        description: Put before every file name, so the bucket can be shared with other apps.
                       PathStyle:
                         type: boolean
-                        description: Address the bucket as a path ('endpoint/bucket/key') rather than a subdomain. Self-hosted stores almost always need this on.
+                        description: Use 'endpoint/bucket' addresses instead of 'bucket.endpoint'. Most self-hosted stores need this on.
                     description: An S3-compatible object store (AWS S3, MinIO, Ceph, Garage, R2) to keep images in instead of a directory.
-                description: 'Where floor plan images are kept: a directory on a persistent volume, or an S3-compatible bucket. Never the configuration itself.'
+                description: 'Where floor plan images are saved: a folder or an S3-compatible bucket.'
               Modbus:
                 type: object
                 x-kubernetes-preserve-unknown-fields: true
@@ -1625,7 +1625,7 @@ spec:
                 properties:
                   Enabled:
                     type: boolean
-                    description: 'Use a Redis/Valkey instance for shared, durable state (today: the energy accumulator).'
+                    description: Keep energy totals in Redis or Valkey, so they survive restarts and are shared between instances.
                   Connection:
                     type: string
                     description: Redis/Valkey endpoint, host:port. A full StackExchange.Redis connection string also works, e.g. "valkey:6379,ssl=false".
@@ -1634,7 +1634,7 @@ spec:
                     description: Password, if the instance requires one. Leave blank for an unauthenticated instance on a trusted network.
                   KeyPrefix:
                     type: string
-                    description: Prefix for every key written, so the instance can be shared with other applications.
+                    description: Put before every key, so the server can be shared with other apps.
                   ConnectTimeoutSeconds:
                     type: integer
                     description: Seconds to wait when connecting before falling back to local state.
@@ -1644,10 +1644,10 @@ spec:
                 properties:
                   Enabled:
                     type: boolean
-                    description: "Enable the Kubernetes operator: let this release manage its own Deployment (registry update checks, optional self-update). Requires the Kubernetes config source and the 'operator' role. No effect otherwise."
+                    description: Let this app check for and install its own updates on Kubernetes. Only works with the Kubernetes config source and the 'operator' role.
                   CheckForUpdates:
                     type: boolean
-                    description: Periodically check the container registry for a newer image and report it (in the CR status and the GUI Diagnostics page). Read-only — never changes the Deployment on its own.
+                    description: Look for newer versions and show them on the Diagnostics page. Does not install anything.
                   CheckIntervalHours:
                     type: integer
                     description: How often to check the registry for updates, in hours.
@@ -1660,14 +1660,14 @@ spec:
                     description: 'How far an update may move the deployed version: Patch (same major.minor), Minor (same major, no breaking changes), or Major (any newer release).'
                   AutoUpdate:
                     type: boolean
-                    description: Automatically roll the Deployment to the newest eligible release (bounded by Policy). Off by default — checking is safe, but applying an update restarts the workload.
+                    description: Install new versions as they appear, within the limit set by Policy. Each update restarts the app.
                   Registry:
                     type: string
                     description: Override the registry host to query (e.g. ghcr.io). Defaults to the registry of the currently-deployed image.
                   Repository:
                     type: string
                     description: Override the repository to query (e.g. xtremeownage/rpdu2mqtt). Defaults to the repository of the currently-deployed image.
-                description: 'Kubernetes operator: let this release manage its own Deployment (registry update checks, optional self-update).'
+                description: Check for new versions on Kubernetes, and optionally install them.
           status:
             type: object
             x-kubernetes-preserve-unknown-fields: true

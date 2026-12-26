@@ -13,7 +13,7 @@ namespace rPDU2MQTT.Models.Config;
 public class EnergyFlowConfig
 {
     /// <summary>Deriving energy (kWh) from the power readings already being collected.</summary>
-    [Description("Accumulate energy (kWh) from the power readings, for nodes that report power but not energy.")]
+    [Description("Work out kWh for nodes that report only watts, and keep daily totals.")]
     public EnergyAggregationConfig Aggregation { get; set; } = new();
 
     /// <summary>
@@ -51,7 +51,7 @@ public class EnergyFlowConfig
     /// what a view shows and what the exports are allowed to carry.
     /// </para>
     /// </summary>
-    [Description("Tags for derived nodes (PDUs and outlets), which have no entry of their own to carry them. Matched by node id with '*' as a wildcard, e.g. 'outlet:rack_pdu_1:*'.")]
+    [Description("Tags for PDUs and outlets, which are not in the node list. Matched by node id, e.g. 'outlet:rack_pdu_1:*'.")]
     public List<AutoTagRule> AutoTags { get; set; } = new();
 
     /// <summary>
@@ -60,7 +60,7 @@ public class EnergyFlowConfig
     /// so a filter can be set up ahead of the nodes it will select — and gives it a description, which is
     /// the only place the intent behind "local-only" can be written down rather than remembered.
     /// </summary>
-    [Description("Tags declared up front, each with what it is for. Optional — a tag typed onto a node works without being declared. Declaring one lets it exist before anything carries it, and gives it a description.")]
+    [Description("Tags with a description. Optional: a tag typed on a node works without being listed here.")]
     public List<TagDefinition> Tags { get; set; } = new();
 
     [Description("Named groups of nodes shown as one collapsible node on the flow graphs (e.g. three MPPTs as one 'Incoming PV'). Members keep their own links/exports; the group also exports its summed total.")]
@@ -79,7 +79,7 @@ public class EnergyFlowConfig
     /// Electrical panels and the breakers in their slots (#452) — the panel directory that otherwise lives on
     /// paper. Which channel a breaker is measured by is mapped separately (#454).
     /// </summary>
-    [Description("Electrical panels and the breakers in their slots: breaker number, rating, wire label and what each one feeds, including the circuits nobody has identified yet.")]
+    [Description("Your electrical panels and their breakers.")]
     public List<PanelConfig> Panels { get; set; } = new();
 
     /// <summary>
@@ -136,16 +136,16 @@ public class EnergyFlowConfig
     /// </para>
     /// </summary>
     [DefaultValue(true)]
-    [Description("Work out an unmeasured node's value from what it feeds, when exactly one path could have supplied it. Sound arithmetic, but it describes the hierarchy you drew rather than anything measured — so results are always labelled 'inferred'. Turn it off to show 'no data' instead.")]
+    [Description("When a node has no reading and is the only thing feeding another, show what it must be supplying, labelled 'inferred'. Off shows 'no data'.")]
     public bool InferFromConservation { get; set; } = true;
 
     /// <summary>Publish each hierarchy tier's rolled-up value to MQTT every poll (#164).</summary>
     [DefaultValue(false)]
-    [Description("Publish each energy-hierarchy tier's rolled-up value to MQTT every poll.")]
+    [Description("Publish every node's value to MQTT on each poll.")]
     public bool MqttExport { get; set; }
 
     /// <summary>Which nodes the MQTT export (and the Home Assistant discovery built from it) receives (#342).</summary>
-    [Description("Limit the MQTT export to nodes with particular tags. Empty exports every node. Filtering changes only what is sent — never a value, and never any other destination.")]
+    [Description("Choose which nodes are published to MQTT by their tags. Empty publishes every node.")]
     public NodeTagFilter MqttExportTags { get; set; } = new();
 
     /// <summary>Template for the per-node MQTT topic. Placeholders: {parent} {id} {label} {kind} {metric} {units}.</summary>
@@ -165,36 +165,36 @@ public class EnergyFlowConfig
 /// <summary>The nodes each headline total is made of (see <see cref="EnergyFlowConfig.Balance"/>).</summary>
 public class EnergyBalanceConfig
 {
-    [Description("Nodes whose output is solar production — a PV total, never the strings it is made of.")]
+    [Description("Nodes that are your solar production. Pick the total or the strings, not both, or it is counted twice.")]
     public List<string> Solar { get; set; } = new();
 
-    [Description("Nodes metering the grid connection: import out, export in.")]
+    [Description("The grid meter. Out is import, in is export.")]
     public List<string> Grid { get; set; } = new();
 
-    [Description("Nodes metering battery banks: discharge out, charge in.")]
+    [Description("The battery meters. Out is discharge, in is charge.")]
     public List<string> Battery { get; set; } = new();
 
-    [Description("Nodes whose reading is what the home used — an inverter's load output, a whole-house meter. Empty works it out from the other three.")]
+    [Description("What the home uses, e.g. a whole-house meter or an inverter's load output. Empty works it out from solar, grid and battery.")]
     public List<string> Home { get; set; } = new();
 }
 
 /// <summary>A tag the configuration declares, and what it is for.</summary>
 public class TagDefinition
 {
-    [Description("The tag itself, as it is written on a node, a rule or a destination filter.")]
+    [Description("The tag, exactly as typed on nodes and filters.")]
     public string Name { get; set; } = "";
 
-    [Description("What this tag is for, in your own words. Shown wherever the tag is listed.")]
+    [Description("What the tag is for. Shown in tag lists.")]
     public string Description { get; set; } = "";
 }
 
 /// <summary>Tags applied to every derived node whose id matches a pattern.</summary>
 public class AutoTagRule
 {
-    [Description("Node id to match, with '*' matching any run of characters. e.g. 'outlet:rack_pdu_1:*' for every outlet on that PDU, 'pdu:*' for every PDU, or a single outlet's full id.")]
+    [Description("Which nodes to tag, with '*' for anything. 'outlet:rack_pdu_1:*' is every outlet on that PDU, 'pdu:*' is every PDU.")]
     public string Match { get; set; } = "";
 
-    [Description("Tags to apply to every node the pattern matches. A tag never changes a reading — only what a view shows and what the exports may carry.")]
+    [Description("Tags to add to every matching node.")]
     public List<string> Tags { get; set; } = new();
 }
 
@@ -253,7 +253,7 @@ public class EnergyFlowNode : IExtensible
     [Description("Human-readable label shown in the flow diagram.")]
     public string Label { get; set; } = "";
 
-    [Description("Optional free-text notes about this node: what it is, where it is, anything worth knowing. Shown in the editor and on the diagrams' hover cards; never affects a reading.")]
+    [Description("Your own notes. Shown in the editor and when you hover over the node on a diagram.")]
     public string? Description { get; set; }
 
     /// <summary>
@@ -287,7 +287,7 @@ public class EnergyFlowNode : IExtensible
     /// day and would quietly redefine "full" on the first spike.
     /// </para>
     /// </summary>
-    [Description("Full-scale value for this node's gauge, in the metric's canonical unit (W for power). For example a PV array's peak output. Leave blank to show the plain reading instead — no ceiling is ever guessed.")]
+    [Description("Top of this node's gauge, in watts for power, e.g. a solar array's peak output. Blank shows the reading without a gauge.")]
     public double? Max { get; set; }
 
     /// <summary>
@@ -299,7 +299,7 @@ public class EnergyFlowNode : IExtensible
     /// affects a value or a roll-up; it only decides what a view shows.
     /// </para>
     /// </summary>
-    [Description("Free-form tags for filtering the diagram and the energy views — e.g. 'critical', 'rack-1', 'upstairs'. A tag never changes a reading, only what a view shows.")]
+    [Description("Labels to filter pages and exports by, e.g. 'critical', 'rack-1', 'upstairs'.")]
     public List<string> Tags { get; set; } = new();
 
     /// <summary>Legacy; migrated by LegacyLocations.</summary>
@@ -364,11 +364,11 @@ public class EnergyFlowNode : IExtensible
     /// </list>
     /// </summary>
     [DefaultValue("auto")]
-    [Description("How to value this node when it has no direct measurement: 'auto' (aggregate children; carries unmet demand only when it is the single path into a node — never splits a load between several unmeasured feeders), 'static' (a fixed leaf at Value), 'residual' (the designated absorber of what its target still needs — this is how you say where unaccounted power comes from), 'untracked' (show a measured parent's unaccounted consumption), or 'none' (never inferred). A live source always wins.")]
+    [Description("What to show when this node has no reading of its own. auto: the sum of its children, or what it must be supplying if it is the only feeder. static: the fixed Value. residual: whatever the node it feeds still needs after its other feeders. untracked: what its measured parent uses beyond the parent's other children. none: no data. A live reading is always used first.")]
     [AllowedValues("auto", "static", "residual", "untracked", "none")]
     public string Mode { get; set; } = "auto";
 
-    [Description("For a DC node (PV, battery, MPPT): how the nodes feeding it are wired, 'series' (volts add, amps are shared) or 'parallel' (amps add, volts are shared). Watts and energy add either way. Used for the metrics this node has no reading of its own for.")]
+    [Description("For solar, battery and MPPT nodes: how the nodes feeding it are wired. series adds volts, parallel adds amps. Used only for values this node does not measure itself.")]
     [AllowedValues("series", "parallel")]
     public string? InputWiring { get; set; }
 
@@ -407,7 +407,7 @@ public class EnergyFlowSource
     public string Type { get; set; } = "mqtt";
 
     [DefaultValue("realpower")]
-    [Description("Which measurement this source supplies. The power, energy and current of a node are rolled up through the hierarchy; the rest — voltage, frequency, power factor, state of charge, any other percentage, temperature — are read at the node and shown, never summed.")]
+    [Description("What this source measures. Power, energy and current are added up through parent nodes. Voltage, frequency, power factor, charge and temperature are shown on this node only.")]
     [MetricChoices]
     public string Metric { get; set; } = "realpower";
 
@@ -445,12 +445,12 @@ public class EnergyFlowSource
     /// </para>
     /// </summary>
     [DefaultValue("lifetime")]
-    [Description("Whether this counter runs forever or restarts each day: 'lifetime' (default — a cumulative total whose rise is measured) or 'period' (the device resets it daily, so the reading already is today's total). Only meaningful for energy. Check the topic before choosing: a publisher can offer both kinds, and firmware changes which. A daily counter tagged 'lifetime' is read as a meter running backwards every midnight and stops being published; a lifetime counter tagged 'period' is republished every poll as if that whole total were today's.")]
+    [Description("For energy only. lifetime: a counter that only goes up. period: a counter the device resets every day. Check which one your device sends: a daily counter set to lifetime stops publishing after midnight, and a lifetime counter set to period shows its whole total as today's.")]
     [AllowedValues("lifetime", "period")]
     public string Accumulation { get; set; } = "lifetime";
 
     [DefaultValue("out")]
-    [Description("Which way energy flows for this source, relative to the node: 'out' (default — battery discharge, grid import, solar production), 'in' (battery charge, grid export), or 'split' — one signed value fanned into both directions, positive as out and the magnitude of negative as in (for a single ± power/current topic or register). Only meaningful for directional metrics (realpower, apparentpower, current, energy); ignored for voltage/frequency/powerfactor/soc.")]
+    [Description("out: battery discharge, grid import, solar production. in: battery charge, grid export. split: one reading that is positive for out and negative for in. Only used for power, current and energy.")]
     [AllowedValues("out", "in", "split")]
     public string Direction { get; set; } = "out";
 
@@ -459,7 +459,7 @@ public class EnergyFlowSource
     /// the metric's canonical unit (W, kWh, V, …) on ingest so every export stays consistent. Blank assumes
     /// the value is already canonical. See <see cref="rPDU2MQTT.Core.Flow.FlowUnits"/>.
     /// </summary>
-    [Description("Unit the source publishes in (e.g. kW, Wh, mV). Converted to the metric's canonical unit (W, kWh, V, …) on ingest. Blank = already canonical.")]
+    [Description("Unit the source sends, e.g. kW, Wh or mV, so it can be converted. Blank means it already sends W, kWh, V or A.")]
     public string? Unit { get; set; }
 
     [Description("For Type 'mqtt': the topic carrying this value, e.g. 'solar_assistant/inverter_1/pv_power/state'. Subscribed on the configured broker.")]
@@ -473,12 +473,12 @@ public class EnergyFlowSource
     public string? JsonField { get; set; }
 
     [DefaultValue(1.0)]
-    [Description("Multiplier applied to the received value — for unit conversion, e.g. 0.001 to turn W into kW, or -1 to flip a sign convention.")]
+    [Description("Multiply the received value by this, e.g. -1 to swap import and export.")]
     public double Scale { get; set; } = 1.0;
 
     [DefaultValue(900)]
     [Range(0, 86400, ErrorMessage = "StaleAfterSeconds must be between 0 and 86400.")]
-    [Description("Ignore the last value once it is this old, so a dead publisher stops silently propping up the flow. 0 disables the check (value never expires).")]
+    [Description("Show no data once the last value is this many seconds old. 0 keeps showing the last value forever.")]
     public int StaleAfterSeconds { get; set; } = 900;
 
     // --- Type 'modbus' -----------------------------------------------------------------------------

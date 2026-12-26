@@ -9,7 +9,7 @@ namespace rPDU2MQTT.Classes;
 /// </summary>
 public class Config
 {
-    [YamlMember(Alias = "MQTT", DefaultValuesHandling = DefaultValuesHandling.OmitDefaults, Description = "MQTT Configuration")]
+    [YamlMember(Alias = "MQTT", DefaultValuesHandling = DefaultValuesHandling.OmitDefaults, Description = "The broker readings are published to, and that MQTT sources are read from.")]
     [NavGroup("Integrations")]
     public MQTTConfig MQTT { get; set; } = new MQTTConfig();
 
@@ -17,7 +17,7 @@ public class Config
     /// The PDU instances to bridge, keyed by instance name. Each is polled independently and its data
     /// published to MQTT/exporters. (v2 replaced the single <c>PDU</c> section with this map.)
     /// </summary>
-    [YamlMember(Alias = "Pdus", DefaultValuesHandling = DefaultValuesHandling.OmitDefaults, Description = "PDU instances to bridge, keyed by instance name.")]
+    [YamlMember(Alias = "Pdus", DefaultValuesHandling = DefaultValuesHandling.OmitDefaults, Description = "The PDUs to read, each under a name you choose.")]
     [NavGroup("Sources")]
     public Dictionary<string, PduConfig> Pdus { get; set; } = new();
 
@@ -49,7 +49,7 @@ public class Config
     public IEnumerable<KeyValuePair<string, PduConfig>> ConfiguredPdus =>
         Pdus.Where(kv => !string.IsNullOrWhiteSpace(kv.Value.Connection?.Host));
 
-    [YamlMember(Alias = "HomeAssistant", DefaultValuesHandling = DefaultValuesHandling.OmitDefaults, Description = "Home Assistant Configuration")]
+    [YamlMember(Alias = "HomeAssistant", DefaultValuesHandling = DefaultValuesHandling.OmitDefaults, Description = "MQTT discovery, and the connection to Home Assistant's API.")]
     [JsonPropertyName("HomeAssistant")]
     [NavGroup("Destinations")]
     public HomeAssistantConfig HASS { get; set; } = new HomeAssistantConfig();
@@ -58,10 +58,10 @@ public class Config
     [NavGroup("Sources")]
     public Overrides Overrides { get; set; } = new Overrides();
 
-    [YamlMember(Alias = "Debug", DefaultValuesHandling = DefaultValuesHandling.OmitDefaults, Description = "Settings for debugging and diagnostics.")]
+    [YamlMember(Alias = "Debug", DefaultValuesHandling = DefaultValuesHandling.OmitDefaults, Description = "Options for troubleshooting.")]
     public DebugConfig Debug { get; set; } = new DebugConfig();
 
-    [YamlMember(Alias = "Prometheus", DefaultValuesHandling = DefaultValuesHandling.OmitDefaults, Description = "Prometheus metrics exporter")]
+    [YamlMember(Alias = "Prometheus", DefaultValuesHandling = DefaultValuesHandling.OmitDefaults, Description = "Make readings available to Prometheus.")]
     [NavGroup("Destinations")]
     public PrometheusConfig Prometheus { get; set; } = new PrometheusConfig();
 
@@ -69,14 +69,14 @@ public class Config
     public HistoryConfig History { get; set; } = new HistoryConfig();
 
     [System.ComponentModel.DataAnnotations.Display(Name = "EmonCMS")]
-    [YamlMember(Alias = "EmonCMS", DefaultValuesHandling = DefaultValuesHandling.OmitDefaults, Description = "EmonCMS exporter")]
+    [YamlMember(Alias = "EmonCMS", DefaultValuesHandling = DefaultValuesHandling.OmitDefaults, Description = "Send readings to an EmonCMS server.")]
     [NavGroup("Destinations")]
     public EmonCMSConfig EmonCMS { get; set; } = new EmonCMSConfig();
 
     [YamlMember(Alias = "Logging")]
     public LoggingConfig Logging { get; set; } = new LoggingConfig();
 
-    [YamlMember(Alias = "Gui", DefaultValuesHandling = DefaultValuesHandling.OmitDefaults, Description = "Embedded configuration web GUI")]
+    [YamlMember(Alias = "Gui", DefaultValuesHandling = DefaultValuesHandling.OmitDefaults, Description = "This web interface.")]
     public GuiConfig Gui { get; set; } = new GuiConfig();
 
     [YamlMember(Alias = "Health", DefaultValuesHandling = DefaultValuesHandling.OmitDefaults, Description = "HTTP health-check endpoints")]
@@ -85,10 +85,10 @@ public class Config
     [YamlMember(Alias = "Api", DefaultValuesHandling = DefaultValuesHandling.OmitDefaults, Description = "Read-only REST API + OpenAPI/Scalar docs")]
     public ApiConfig Api { get; set; } = new ApiConfig();
 
-    [YamlMember(Alias = "EnergyFlow", DefaultValuesHandling = DefaultValuesHandling.OmitDefaults, Description = "Virtual upstream nodes (breakers, transfer switches, a “Total”) and their feeder wiring for the energy-flow hierarchy. Edited visually on the Flow tab.")]
+    [YamlMember(Alias = "EnergyFlow", DefaultValuesHandling = DefaultValuesHandling.OmitDefaults, Description = "Panels, breakers, inverters and other nodes, and what feeds what.")]
     public EnergyFlowConfig EnergyFlow { get; set; } = new EnergyFlowConfig();
 
-    [YamlMember(Alias = "PlanStorage", DefaultValuesHandling = DefaultValuesHandling.OmitDefaults, Description = "Where floor plan images are kept: a directory on a persistent volume, or an S3-compatible bucket. Never the configuration itself.")]
+    [YamlMember(Alias = "PlanStorage", DefaultValuesHandling = DefaultValuesHandling.OmitDefaults, Description = "Where floor plan images are saved: a folder or an S3-compatible bucket.")]
     public PlanStorageConfig PlanStorage { get; set; } = new PlanStorageConfig();
 
     [YamlMember(Alias = "Modbus", DefaultValuesHandling = DefaultValuesHandling.OmitDefaults, Description = "Modbus TCP connections that energy-flow nodes can be bound to (inverters, meters, PLCs).")]
@@ -111,7 +111,7 @@ public class Config
     /// <summary>Shared Redis/Valkey cache — durable state that survives restarts and is shared by replicas.</summary>
     public CacheConfig Cache { get; set; } = new CacheConfig();
 
-    [YamlMember(Alias = "Operator", DefaultValuesHandling = DefaultValuesHandling.OmitDefaults, Description = "Kubernetes operator: let this release manage its own Deployment (registry update checks, optional self-update).")]
+    [YamlMember(Alias = "Operator", DefaultValuesHandling = DefaultValuesHandling.OmitDefaults, Description = "Check for new versions on Kubernetes, and optionally install them.")]
     public OperatorConfig Operator { get; set; } = new OperatorConfig();
 
     /// <summary>

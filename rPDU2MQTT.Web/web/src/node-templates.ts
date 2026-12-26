@@ -43,7 +43,7 @@ function instantiateTemplate(tpl: any, prefix: string, host: string, unitId: num
 
 function renderImportPanel(flow: any, existingIds: Set<string>, rerender: () => void): HTMLElement {
   const panel = el('div', { class: 'tpl-import' });
-  panel.appendChild(el('div', { class: 'desc', text: 'Import a known device to pre-fill its nodes and register bindings. Review and Save afterwards; addresses are community starting points — verify against your firmware.' }));
+  panel.appendChild(el('div', { class: 'desc', text: 'Fill in the nodes and registers of a known device. The addresses come from the community, so check them against your firmware.' }));
   const row = el('div', { class: 'ld-toolbar' });
   const sel = el('select', { style: { width: 'auto' } }) as HTMLSelectElement;
   const prefixIn = el('input', { type: 'text', placeholder: 'id prefix (e.g. eg4)' }) as HTMLInputElement;

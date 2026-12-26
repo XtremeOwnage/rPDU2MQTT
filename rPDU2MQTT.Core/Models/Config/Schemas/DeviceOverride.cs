@@ -7,6 +7,6 @@ namespace rPDU2MQTT.Models.Config.Schemas;
 public class DeviceOverride : EntityOverride
 {
 
-    [YamlMember(Alias = "Outlets", DefaultValuesHandling = DefaultValuesHandling.OmitNull, Description = "Allows overriding values for individual outlets.")]
+    [YamlMember(Alias = "Outlets", DefaultValuesHandling = DefaultValuesHandling.OmitNull, Description = "Change how each outlet is named and shown.")]
     public Dictionary<int, EntityOverride?> Outlets { get; set; } = new();
 }

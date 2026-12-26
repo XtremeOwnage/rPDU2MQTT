@@ -16,7 +16,7 @@ public class DebugConfig
     /// Intended usage, is to allow the entire process to be tested, and debugged, without actually publishing the mwssages.
     /// </remarks>
     [YamlMember(Alias = "PublishMessages")]
-    [Display(Name = "Publish to MQTT", Description = "Actually publish messages to the broker. Turn off to dry-run the whole pipeline without sending anything.")]
+    [Display(Name = "Publish to MQTT", Description = "Turn off to run everything without sending any messages to the broker.")]
     [DefaultValue(true)]
     public bool PublishMessages { get; set; } = true;
 

@@ -2,22 +2,7 @@ using rPDU2MQTT.Classes;
 
 namespace rPDU2MQTT.Core.Flow;
 
-/// <summary>
-/// A history backend read as a live source: whatever it stored most recently is offered as the current
-/// value for a node that has nothing fresher.
-///
-/// <para>
-/// This is what makes "EmonCMS as a source" and "Prometheus as a source" the existing history providers
-/// rather than new implementations. A destination writes a series; the same integration can read it back;
-/// and a node with no direct binding can therefore be valued from what was last recorded about it —
-/// useful when the thing that measures a node publishes somewhere this bridge already reads.
-/// </para>
-/// <para>
-/// Placed LAST in the composite, always. It is a fallback for a node nothing live reports, never a
-/// substitute for one: a value read back from storage is by definition older than one from an ingest, and
-/// preferring it would quietly replace live readings with their own echo.
-/// </para>
-/// </summary>
+/// <summary>The history backend's current value for a node with no live reading. Goes last in the composite.</summary>
 public sealed class HistoryValueSource : IFlowValueSource, IDisposable
 {
     private readonly IMeasurementHistory history;
@@ -25,18 +10,13 @@ public sealed class HistoryValueSource : IFlowValueSource, IDisposable
     private readonly Func<IReadOnlyCollection<string>> nodesToRead;
     private readonly TimeSpan refresh;
 
-    // metric -> node -> value, refreshed on a timer. Reads are synchronous (the graph builder asks a
-    // question and expects an answer), so the fetching cannot happen inline.
+    // metric -> node -> value, refreshed on a timer.
     private readonly Dictionary<string, IReadOnlyDictionary<string, double>> byMetric = new(StringComparer.OrdinalIgnoreCase);
     private readonly SemaphoreSlim gate = new(1, 1);
     private DateTime fetchedAt = DateTime.MinValue;
     private Timer? timer;
 
-    /// <param name="nodesToRead">
-    /// Which nodes to ask about. A function rather than a list so it follows configuration changes, and so
-    /// a caller can narrow it — asking a backend about every node on every refresh is a query per node on
-    /// some of them.
-    /// </param>
+    /// <param name="nodesToRead">The nodes to ask about, read on every refresh.</param>
     public HistoryValueSource(
         IMeasurementHistory history, Config cfg, Func<IReadOnlyCollection<string>> nodesToRead, TimeSpan? refresh = null)
     {
@@ -53,8 +33,9 @@ public sealed class HistoryValueSource : IFlowValueSource, IDisposable
     public bool TryGetValue(string nodeId, string metric, out double value)
     {
         value = 0;
-        // Nothing fetched yet, or the last fetch is older than two refreshes: report nothing rather than a
-        // stale number. Unknown is not a value, and an old one presented as current is worse than none.
+        // The local store only holds what was read live, so it would feed itself a stopped reading forever.
+        if (history.Id == "local") return false;
+        // Nothing fetched in the last two refreshes.
         if (byMetric.Count == 0 || DateTime.UtcNow - fetchedAt > refresh * 2) return false;
         return byMetric.TryGetValue(metric, out var nodes) && nodes.TryGetValue(nodeId, out value);
     }
@@ -78,8 +59,7 @@ public sealed class HistoryValueSource : IFlowValueSource, IDisposable
         }
         catch (Exception ex)
         {
-            // A backend that cannot be read leaves the previous values to age out of TryGetValue above,
-            // rather than clearing them mid-poll and making every node blink to unknown.
+            // The previous values stay until they age out.
             Serilog.Log.Debug($"History value source refresh failed: {ex.Message}");
         }
         finally { gate.Release(); }

@@ -1110,7 +1110,7 @@ export function addFlowSection(nav: any, sections: any, fixed?: FixedFlow) {
       + (emptied.hidden ? ` · ${emptied.hidden} small hidden` : '')
       + (folded.hidden ? ` · ${folded.hidden} with no data hidden` : '');
     count.title = unknownCount
-      ? 'Nothing measures these nodes, and no single path determines them. Bind a source, or mark a feeder "residual" to say where the remainder comes from — values are never invented for them.'
+      ? 'These nodes have no source. Add one, or set a feeder to residual.'
       : '';
     const taggedById = new Map<string, any>(nodes.map((n: any) => [n.id, n]));
     const applyTag = (tag: string | null) => {
@@ -1259,7 +1259,7 @@ export function addFlowSection(nav: any, sections: any, fixed?: FixedFlow) {
     inferChk.checked = flow.InferFromConservation !== false;   // defaults on
     inferChk.onchange = () => { flow.InferFromConservation = inferChk.checked ? undefined : false; refreshDirty(); };
     inferRow.append(el('label', {}, inferChk,
-      ' Infer from a single supply path — fill in an unmeasured node from what it feeds, when only one path could have supplied it. Results are labelled “inferred”; off shows “no data”.'));
+      ' Show what an unmeasured node must be supplying when it is the only feeder, labelled “inferred”'));
     body.appendChild(inferRow);
 
     const aggIntegrate = el('div', { class: 'desc' }) as HTMLElement;
@@ -1267,13 +1267,11 @@ export function addFlowSection(nav: any, sections: any, fixed?: FixedFlow) {
     intChk.checked = !!agg.Enabled;
     intChk.onchange = () => { agg.Enabled = intChk.checked; refreshDirty(); };
     aggIntegrate.append(el('label', {}, intChk,
-      ' Derive kWh from power for nodes that report only watts (an estimate — a real energy source always wins)'));
+      ' Work out kWh for nodes that report only watts'));
     body.appendChild(aggIntegrate);
 
     body.appendChild(el('div', { class: 'desc', style: { marginTop: '14px' } },
-      'The “Hide empty”, “Hide small”, “Unmeasured load” and “Animate flow” switches stay on the Flow page: they change '
-      + 'what the diagram shows rather than what is configured, and they are per-browser — nothing here is '
-      + 'saved by them.'));
+      '“Hide empty”, “Hide small”, “Unmeasured load” and “Animate flow” are on the Flow page and saved per browser.'));
   };
 
   // --- Hierarchy editor: a layered, left→right arrow graph (energy flows source → target).
@@ -1288,7 +1286,7 @@ export function addFlowSection(nav: any, sections: any, fixed?: FixedFlow) {
     const links = ensure(flow, 'Links', []);
     ed.innerHTML = '';
 
-    ed.appendChild(el('div', { class: 'desc', text: 'Drag a node onto another to set what feeds it — the one you drop on becomes its feeder, replacing what it had. Drag from a node’s right ● onto another node to add a feed alongside any it already has (source powers target); click ✕ on a link to remove it. Double-click a custom node to rename it. PDU → outlet links are auto-derived (dashed) until you wire an explicit feeder. Add and configure nodes on the Nodes tab.' }));
+    ed.appendChild(el('div', { class: 'desc', text: 'Drag a node onto another to make that one its only feeder. Drag a node’s right ● onto another to add a feed. Click ✕ on a link to remove it, double-click a node to rename it. Dashed PDU to outlet links are automatic.' }));
 
     const bar2 = el('div', { class: 'ld-toolbar' });
     const save = btn('Save', 'primary');
