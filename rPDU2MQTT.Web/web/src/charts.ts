@@ -85,6 +85,37 @@ export function logAxis(values: number[]): { at: (v: number) => number; top: num
   };
 }
 
+/// A donut with its total in the middle and a legend of amounts and shares.
+export function pieChart(opts: { slices: { label: string; color: string; value: number }[]; units: string; size?: number }): any {
+  const size = opts.size || 180, r = size / 2 - 2, hole = r * 0.6, c = size / 2;
+  const total = opts.slices.reduce((a, s) => a + s.value, 0);
+  const text = (v: number) => formatMeasure(Number(v.toFixed(1)), opts.units);
+  const share = (v: number) => `${formatNum(Number((v / total * 100).toFixed(1)))}%`;
+  const svg = svgTag('svg', { viewBox: `0 0 ${size} ${size}`, width: size, height: size, class: 'trend-pie-svg' });
+  const pt = (rad: number, turn: number) => `${(c + rad * Math.sin(turn * 2 * Math.PI)).toFixed(2)},${(c - rad * Math.cos(turn * 2 * Math.PI)).toFixed(2)}`;
+  let from = 0;
+  opts.slices.forEach(s => {
+    // A full circle has no arc of its own.
+    const to = from + Math.min(s.value / total, 0.99999);
+    const wide = to - from > 0.5 ? 1 : 0;
+    const path = svgTag('path', {
+      d: `M${pt(r, from)} A${r},${r} 0 ${wide} 1 ${pt(r, to)} L${pt(hole, to)} A${hole},${hole} 0 ${wide} 0 ${pt(hole, from)} Z`,
+      fill: s.color, stroke: 'var(--bg)', 'stroke-width': 2, class: 'trend-slice',
+    });
+    const title = svgTag('title', {});
+    title.textContent = `${s.label}: ${text(s.value)} (${share(s.value)})`;
+    path.appendChild(title);
+    svg.appendChild(path);
+    from = to;
+  });
+  const mid = svgTag('text', { x: c, y: c + 5, 'text-anchor': 'middle', fill: 'var(--fg)', 'font-size': 16, 'font-weight': 650 });
+  mid.textContent = text(total);
+  svg.appendChild(mid);
+  return el('div', { class: 'trend-pie-row' }, svg, el('div', { class: 'trend-pie-legend' }, ...opts.slices.map(s =>
+    el('div', {}, el('span', { class: 'trend-swatch', style: { background: s.color } }), el('span', { text: s.label }),
+      el('b', { text: share(s.value) }), el('span', { class: 'desc', text: text(s.value) })))));
+}
+
 /// The ticks that fit `gap` pixels apart, earlier ones first.
 export function spaced(ticks: number[], y: (v: number) => number, gap = 14): number[] {
   const kept: number[] = [];

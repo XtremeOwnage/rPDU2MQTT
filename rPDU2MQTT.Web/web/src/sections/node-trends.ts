@@ -225,7 +225,7 @@ export function addNodeTrendsSection(nav: any, sections: any) {
   overlaySel.onchange = () => { overlayId = overlaySel.value; page.draw(); };
 
   const byNodeTitle = (p: TrendsPage) => p.perDay()
-    ? `Daily ${p.metricName()} by node`
+    ? `${p.period() === 'week' ? 'Weekly' : 'Daily'} ${p.metricName()} by node`
     : `${p.metricName().charAt(0).toUpperCase()}${p.metricName().slice(1)} by node`;
 
   const drawTable = (p: TrendsPage, series: any[], days: string[], units: string, partial: string | null) => {
@@ -260,18 +260,18 @@ export function addNodeTrendsSection(nav: any, sections: any) {
         text: (r: any) => r.kwh == null ? '—' : formatAmount(r.kwh, 3),
         sort: (r: any) => r.kwh ?? -Infinity,
         title: `Each sample held for its ${step}s step and added up. An estimate covering only the samples that exist.` }] : []),
-      { head: `Mean per ${perDay ? 'day' : 'sample'} (${units})`, num: true,
+      { head: `Mean per ${perDay ? p.period() : 'sample'} (${units})`, num: true,
         text: r => r.mean == null ? '—' : formatAmount(r.mean), sort: r => r.mean ?? -Infinity,
         title: !perDay || !partial ? undefined
           : `Over the days that reported. ${partial} is one of them and is only part-way through, so the mean reads low until it ends.` },
-      { head: `${perDay ? 'Days' : 'Samples'} with data`, num: true,
+      { head: `${!perDay ? 'Samples' : p.period() === 'week' ? 'Weeks' : 'Days'} with data`, num: true,
         text: r => `${r.covered} of ${days.length}`, sort: r => r.covered,
         cls: rows.every((r: any) => r.covered === days.length) ? 'col-full' : '' },
       p.summable() ? { head: `Peak (${units})`, num: true,
         text: r => r.peakValue == null ? '—' : formatAmount(r.peakValue),
         sub: r => r.peakAt ? r.peakAt + (r.peakAt === partial ? ' · so far' : '') : '',
         sort: r => r.peakValue ?? -Infinity,
-        title: perDay ? 'The highest day in the window, and which day it was.' : 'The highest reading in the window, and when it was.' }
+        title: perDay ? `The highest ${p.period()} in the window, and which it was.` : 'The highest reading in the window, and when it was.' }
         : { head: 'Peak at', num: false, text: r => r.peakAt || '—', sort: r => r.peakAt },
     ];
 

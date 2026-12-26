@@ -8,7 +8,7 @@ History is read from the backend set in [History](../system/history.md).
 
 ## Trends
 
-**Energy Flow › Trends**. Site totals from the [Balance](index.md#balance): grid import and export, solar, battery, home, self-sufficiency, net solar coverage, and a per-day table.
+**Energy Flow › Trends**. Site totals from the [Balance](index.md#balance): grid import and export, solar, battery, home, self-sufficiency, net self-production, source and use pies, and a table.
 
 ![Trends page](../assets/screenshots/trends.webp)
 
@@ -16,7 +16,7 @@ History is read from the backend set in [History](../system/history.md).
 | --- | --- |
 | Period | Today, Yesterday, This week, This month, This year, Last hour, Last 6 hours, Last 24 hours |
 | Show | Today so far through last 90 days |
-| Every | auto, 1 min to 12 hours, per day |
+| Every | auto, 1 min to 12 hours, per day, per week (Sunday to Saturday) |
 | Of | power (W), energy (kWh), cost ($) |
 | As | bars, lines, areas |
 | Log scale | Logarithmic value axis. Series are not stacked. The percentage chart stays linear. |

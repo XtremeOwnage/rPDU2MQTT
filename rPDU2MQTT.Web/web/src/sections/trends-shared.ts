@@ -4,6 +4,7 @@ import { hideCard, type Line } from '../charts.js';
 import { followRange, periodWindow, rangeSpan } from '../history-control.js';
 import { timelineStrip, type Span } from './timeline.js';
 import { energyPrice, currency, toCost } from '../cost.js';
+import { sumKnown } from '../energy.js';
 
 export type Metric = { metric: string; units: string; epoch?: string };
 
@@ -30,7 +31,7 @@ export const RECENT: [string, string][] = [['minutes=60', 'Last hour'], ['minute
 /// Auto fits the samples to the chart; per day is one total for each day.
 export const INTERVALS: [string, string][] = [
   ['auto', 'auto'], ['60', '1 min'], ['300', '5 min'], ['900', '15 min'], ['1800', '30 min'],
-  ['3600', '1 hour'], ['10800', '3 hours'], ['21600', '6 hours'], ['43200', '12 hours'], ['day', 'per day'],
+  ['3600', '1 hour'], ['10800', '3 hours'], ['21600', '6 hours'], ['43200', '12 hours'], ['day', 'per day'], ['week', 'per week'],
 ];
 
 /// The steps a fitted interval snaps to.
@@ -58,6 +59,28 @@ export function durationText(seconds: number) {
   return seconds >= 3600 ? `${Math.round(seconds / 3600)} hours` : `${Math.round(seconds / 60)} min`;
 }
 
+/// The Sunday a day's week starts on.
+export function weekOf(day: string): string {
+  const d = new Date(`${day}T12:00:00`);
+  d.setDate(d.getDate() - d.getDay());
+  return d.toLocaleDateString('en-CA');
+}
+
+/// Daily totals added up by week, Sunday to Saturday.
+export function byWeek(b: any): any {
+  const weeks: string[] = [...new Set((b.days as string[]).map(weekOf))];
+  const at = b.days.map((day: string) => weeks.indexOf(weekOf(day)));
+  return {
+    ...b,
+    days: weeks,
+    at: b.at && weeks.map((_, w) => b.at[at.lastIndexOf(w)]),
+    partial: b.partial ? weekOf(b.partial) : b.partial,
+    series: (b.series || []).map((s: any) => ({
+      ...s, values: weeks.map((_, w) => sumKnown(s.values.filter((_v: any, d: number) => at[d] === w))),
+    })),
+  };
+}
+
 /// The return lanes: battery charge and grid export.
 export const isReturn = (s: any) => String(s.node || '').endsWith('#in');
 
@@ -72,6 +95,8 @@ export type TrendsPage = {
   draw: () => void;
   days: () => string[];
   perDay: () => boolean;
+  /// What one bar covers when it holds daily totals.
+  period: () => 'day' | 'week';
   summable: () => boolean;
   rate: () => boolean;
   metricName: () => string;
@@ -121,7 +146,7 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
   let whole: any = null;
   let picked: Span | null = null;
   const strip = spec.timeline
-    ? timelineStrip(span => { picked = span; if (span) loadPicked(); else { body = whole; draw(); } }, {
+    ? timelineStrip(span => { picked = span; if (span) loadPicked(); else { body = grouped(whole); draw(); } }, {
       // Zooming out past the header's window would leave it.
       can: () => !fromHeader && (!!spanOfRange(rangeSel.value) || !!wider()),
       go: () => { const r = wider(); if (r) useRange(r); },
@@ -180,11 +205,12 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
   const intervalSel = el('select', { title: 'Sample spacing. Auto fits the chart width.' }) as HTMLSelectElement;
   INTERVALS.forEach(([v, t]) => intervalSel.appendChild(el('option', { value: v, text: t })));
   intervalSel.value = 'auto';
-  // Per day only exists across days.
+  const daily = (choice: string) => choice === 'day' || choice === 'week';
+  const grouped = (b: any) => intervalSel.value === 'week' && b?.ok && b.days ? byWeek(b) : b;
+  // Per day and per week only exist across days.
   const syncIntervals = () => {
-    const perDayOpt: any = Array.from(intervalSel.children).find((o: any) => o.value === 'day');
-    if (perDayOpt) perDayOpt.disabled = !multiDay();
-    if (!multiDay() && intervalSel.value === 'day') intervalSel.value = 'auto';
+    Array.from(intervalSel.children).filter((o: any) => daily(o.value)).forEach((o: any) => { o.disabled = !multiDay(); });
+    if (!multiDay() && daily(intervalSel.value)) intervalSel.value = 'auto';
   };
   intervalSel.onchange = () => load();
 
@@ -193,7 +219,7 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
   // The step asked for and the step used once the window is fitted to what the chart can draw; null is per day.
   const plan = (): { asked: number | null; used: number | null } => {
     const choice = intervalSel.value;
-    if (choice === 'day' || (choice === 'auto' && rangeSel.value.startsWith('days='))) return { asked: null, used: null };
+    if (daily(choice) || (choice === 'auto' && rangeSel.value.startsWith('days='))) return { asked: null, used: null };
     const fit = stepToFit(rangeOf().seconds, maxPoints());
     if (choice === 'auto') return { asked: null, used: fit };
     const asked = Number(choice);
@@ -211,7 +237,7 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
   const rate = () => RATES.includes(unitsOf(metricSel.value));
   const metricName = () => LABELS[metricSel.value] || metricSel.value;
   const cost = () => metricSel.value === 'cost';
-  // Only power and the energy counter are offered; a per-day bar is the counter's rise across that day.
+  // Only power and the energy counter are offered; per day is read from its daily totals.
   const measured = () => METRICS.filter(m => m.metric !== 'cost' && (m.epoch || '') !== 'period');
   const energyFor = (_range: string) => measured().find(m => !RATES.includes(m.units));
   // Cost is the energy counter priced, offered once a price is set.
@@ -220,7 +246,10 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
     return energy && price ? [...measured(), { metric: 'cost', units: currency(), epoch: energy.epoch }] : measured();
   };
   // What the history backend is asked for: cost is read as the energy it prices.
-  const asked = () => cost() ? (energyFor('')?.metric || 'energy') : metricSel.value;
+  const asked = (perDay = false) => {
+    const metric = cost() ? (energyFor('')?.metric || 'energy') : metricSel.value;
+    return perDay && epochOf(metric) === 'lifetime' ? `${metric}_d` : metric;
+  };
   const priced = (b: any) => { const price = energyPrice(); if (cost() && b?.ok && price) toCost(b, price); };
   const impliedMetric = () => {
     const found = rangeOf().wants === 'power' ? chartable().find(m => RATES.includes(m.units)) : energyFor(rangeSel.value);
@@ -332,6 +361,7 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
   };
 
   const perDay = () => !!body?.days;
+  const period = () => intervalSel.value === 'week' ? 'week' as const : 'day' as const;
   const summable = () => (perDay() || !!body?.deltas) && !rate();
   const running = () => !rangeSel.value.includes('back=') && !rangeSel.value.includes('at=');
   const leadHeight = () => Math.max(240, Math.min(Math.round((window.innerHeight || 900) * 0.34), 420));
@@ -355,7 +385,7 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
   };
 
   const describe = () => {
-    if (perDay()) { desc.textContent = `Daily ${metricName()} totals.`; return; }
+    if (perDay()) { desc.textContent = `${period() === 'week' ? 'Weekly' : 'Daily'} ${metricName()} totals.`; return; }
     const every = body?.stepSeconds ? `every ${durationText(body.stepSeconds)}` : 'sampled';
     desc.textContent = `${metricName().charAt(0).toUpperCase()}${metricName().slice(1)}${body?.deltas ? ' change' : ''}, ${every}.`;
   };
@@ -386,7 +416,7 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
       ? ` · interval widened from ${durationText(p.asked)} to ${durationText(p.used)} to fit the chart` : '';
     const capped = body?.requestedStepSeconds && body?.stepSeconds > body.requestedStepSeconds
       ? ` · sampled every ${durationText(body.stepSeconds)}, the finest this window allows` : '';
-    return `${days().length} ${perDay() ? 'day(s)' : 'sample(s)'} from ${body.source}`
+    return `${days().length} ${perDay() ? `${period()}(s)` : 'sample(s)'} from ${body.source}`
       + windowNote(body.at)
       + (gaps ? ` · ${gaps} with no reading` : '')
       + (body.resets ? ` · ${body.resets} counted from a counter reset` : '')
@@ -429,7 +459,7 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
     const seconds = Math.max(60, (span.to - span.from) / 1000);
     const fit = stepToFit(seconds, maxPoints());
     const choice = intervalSel.value;
-    const step = choice === 'auto' || choice === 'day' ? fit : Math.max(Number(choice), fit);
+    const step = choice === 'auto' || daily(choice) ? fit : Math.max(Number(choice), fit);
     const query = `from=${encodeURIComponent(new Date(span.from).toISOString())}`
       + `&to=${encodeURIComponent(new Date(span.to).toISOString())}`
       + `&step=${step}&metric=${encodeURIComponent(asked())}`;
@@ -442,7 +472,7 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
     const epoch = epochOf(metricSel.value);
     if (b?.ok && (epoch === 'lifetime' || epoch === 'period')) toDeltas(b);
     priced(b);
-    body = b?.ok ? b : whole;
+    body = b?.ok ? b : grouped(whole);
     draw();
     if (!b?.ok) status.textContent = b?.message || 'Could not load that stretch of time.';
   };
@@ -456,27 +486,16 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
     status.textContent = 'loading…';
     const p = plan();
     const counterEpoch = epochOf(metricSel.value);
-    // A counter's first day needs the reading before it, so one more day-end is asked for and dropped after differencing.
-    const lead = p.used == null && counterEpoch === 'lifetime';
     // Per day over a custom range: the days ending on its last one.
     const span = spanOfRange(rangeSel.value);
-    const base = p.used == null && span ? `days=${customDays()}&at=${encodeURIComponent(new Date(span.to).toISOString())}` : rangeSel.value;
-    const range = lead ? base.replace(/days=(\d+)/, (_, n) => `days=${Number(n) + 1}`) : base;
-    const query = range + (p.used != null ? `&step=${p.used}` : '') + '&metric=' + encodeURIComponent(asked());
+    const range = p.used == null && span ? `days=${customDays()}&at=${encodeURIComponent(new Date(span.to).toISOString())}` : rangeSel.value;
+    const query = range + (p.used != null ? `&step=${p.used}` : '') + '&metric=' + encodeURIComponent(asked(p.used == null));
     let r: any;
     try { r = await api(withInstance('/api/flow/series?' + query, instSel)); }
     catch (e: any) { r = { body: { ok: false, message: 'Could not reach the bridge: ' + (e?.message || 'the request failed') } }; }
     body = r.body;
-    if (body?.ok && (counterEpoch === 'lifetime' || (!body.days && counterEpoch === 'period'))) toDeltas(body);
+    if (body?.ok && !body.days && (counterEpoch === 'lifetime' || counterEpoch === 'period')) toDeltas(body);
     priced(body);
-    if (body?.ok && lead && body.days?.length > 1) {
-      body.days = body.days.slice(1);
-      if (body.at) body.at = body.at.slice(1);
-      (body.series || []).forEach((x: any) => {
-        x.values = x.values.slice(1);
-        if (x.reset) x.reset = x.reset.slice(1);
-      });
-    }
     if (!body?.ok) {
       whole = null;
       draw();
@@ -487,11 +506,12 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
     whole = body;
     spec.loaded?.(page);
     if (picked) { await loadPicked(); return; }
+    body = grouped(whole);
     draw();
   };
 
   const page: TrendsPage = {
-    sec, charts, status, body: () => body, load, draw, days, perDay, summable, rate, metricName, cost,
+    sec, charts, status, body: () => body, load, draw, days, perDay, period, summable, rate, metricName, cost,
     stacked: () => stackBox.checked && chartSel.value !== 'line' && !logBox.checked,
     log: () => logBox.checked,
     kind: () => chartSel.value as 'bar' | 'line' | 'area', fitTo, leadHeight, section, statusLine, showRange,

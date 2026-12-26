@@ -8,13 +8,13 @@ const schema = JSON.parse(await readFile(new URL('./schema.fixture.json', import
   .filter(n => n.key !== '_README');
 const fail = (m) => { console.error('cost check FAILED: ' + m); process.exit(1); };
 
-// Day-end readings of the energy counter: one before the window, then three days.
+// Three daily totals.
 const series = {
-  ok: true, metric: 'energy', units: 'kWh', source: 'prometheus',
-  days: ['2026-08-01', '2026-08-02', '2026-08-03', '2026-08-04'],
+  ok: true, metric: 'energy_d', units: 'kWh', source: 'prometheus',
+  days: ['2026-08-02', '2026-08-03', '2026-08-04'],
   series: [
-    { node: 'solar', label: 'Solar', kind: 'solar', balance: 'solar', values: [100, 110, 125, 130] },
-    { node: 'grid', label: 'Grid', kind: 'grid', balance: 'grid', values: [50, 60, 62, 70] },
+    { node: 'solar', label: 'Solar', kind: 'solar', balance: 'solar', values: [10, 15, 5] },
+    { node: 'grid', label: 'Grid', kind: 'grid', balance: 'grid', values: [10, 2, 8] },
   ],
 };
 
@@ -52,7 +52,7 @@ const open = async (gui) => {
   if (metricSel.children.some(o => o.value === 'cost')) fail('cost is offered with no price set');
 }
 
-// A price set: cost is offered in the currency, read as the energy counter, and every figure is priced.
+// A price set: cost is offered in the currency, read as daily energy, and every figure is priced.
 {
   const { sec, metricSel, asked } = await open({ EnergyPrice: 0.25, Currency: '€' });
   const opt = metricSel.children.find(o => o.value === 'cost');
@@ -61,7 +61,7 @@ const open = async (gui) => {
   metricSel.value = 'cost';
   metricSel.onchange({});
   await new Promise(r => setTimeout(r, 300));
-  if (!/metric=energy(&|$)/.test(asked.at(-1))) fail(`cost was not read as the energy counter: ${asked.at(-1)}`);
+  if (!/metric=energy_d(&|$)/.test(asked.at(-1))) fail(`cost was not read as daily energy: ${asked.at(-1)}`);
   const table = query(sec, '.trend-table');
   if (!table) fail('no table for cost');
   const heads = query(query(table, 'thead'), 'th', true).map(h => h.textContent);
