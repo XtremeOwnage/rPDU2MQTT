@@ -7824,7 +7824,7 @@ function addFlowSection(nav     , sections     , fixed            ) {
     }
     const share = ()         => {
       if (!fixed?.adaptive) return hideSmallPercent;
-      const half = paneW >= 900 ? paneW / 2 : paneW;
+      const half = paneW >= 900 && fixed.halves === 'both' ? paneW / 2 : paneW;
       if (modeSel.value === 'treemap') return Math.min(5, 100 * ADAPTIVE_BOX / Math.max(1, half * paneH));
       if (modeSel.value === 'sunburst') return Math.min(5, 100 * ADAPTIVE_ARC / (Math.PI * Math.max(1, Math.min(half, paneH))));
       return ADAPTIVE_STEPS[adaptiveStep];
@@ -7865,7 +7865,8 @@ function addFlowSection(nav     , sections     , fixed            ) {
       };
       const sunburst = modeSel.value === 'sunburst';
       const paneWidth = wrap.clientWidth || sec.clientWidth || 1000;
-      const pair = !!findHub(nodes, links).hub;
+      const hub = !!findHub(nodes, links).hub, only = hub && fixed && fixed.halves !== 'both' ? fixed.halves : null;
+      const pair = hub && !only;
       const side = pair && paneWidth >= 900;
       const half = side ? Math.floor((paneWidth - 6) / 2) : paneWidth;
       const zooms        = [];
@@ -7889,7 +7890,7 @@ function addFlowSection(nav     , sections     , fixed            ) {
         ? el('div', { class: 'flow-tree-pair' + (side ? ' is-side' : '') + (sunburst ? '' : ' is-tight') },
             el('div', { class: 'flow-tree-half' }, el('div', { class: 'flow-tree-title', text: 'Sources' }), one('in')),
             el('div', { class: 'flow-tree-half' }, el('div', { class: 'flow-tree-title', text: 'Destinations' }), one('out')))
-        : one('out');
+        : one(only || 'out');
       stage = el('div', { class: 'flow-stage ' + (sunburst ? 'sunburst-stage' : 'treemap-stage') }, view, menu.el);
       wrap.appendChild(stage);
       treeZooms = zooms;

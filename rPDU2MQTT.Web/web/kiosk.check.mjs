@@ -95,6 +95,17 @@ run('fixFlowView(kkFlowSettings({})); state.data.EnergyFlow.Groups.push({ Id: "g
 if (!run('collapsedGroups.has("gc")')) fail('a group does not start collapsed');
 run('state.data = kept;');
 
+// Either half can be drawn alone.
+flow.nodes.push({ id: 'pump', label: 'Pump', kind: 'node', value: 200 }); flow.links.push({ source: 'panel', target: 'pump', value: 200 });
+for (const type of ['sunburst', 'treemap']) for (const [off, there, gone] of [['Destinations', 'Grid', 'Rack'], ['Sources', 'Rack', 'Grid']]) {
+  run(`globalThis.box = el('div'); globalThis.shown = flowView(box, kkFlowSettings({ Type: '${type}', ${off}: false }));`);
+  await run('shown.show()');
+  await new Promise(r => setTimeout(r, 20));
+  const drawn = run('[...box.querySelectorAll(".sunburst-svg, .treemap")].map(e => e.textContent).join()');
+  if (!drawn.includes(there) || drawn.includes(gone)) fail(`${type} without ${off}: ${drawn}`);
+}
+flow.nodes.pop(); flow.links.pop();
+
 // Adaptive hides small nodes on a small display and none on a large one.
 for (const [w, h, all] of [[2600, 1500, true], [320, 60, false]]) {
   run(`globalThis.box = el('div'); globalThis.shown = flowView(box, kkFlowSettings({ Type: 'treemap', HideAdaptive: true })); shown.sec.clientWidth = ${w}; shown.sec.clientHeight = ${h};`);

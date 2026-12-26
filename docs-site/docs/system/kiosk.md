@@ -46,6 +46,7 @@ Each row is a view with its address. **Copy** copies the address. The checkbox t
 | Measurement | Diagrams | Power, energy today, cost today, apparent power or current |
 | Start at | Diagrams | Draws one node and what it feeds |
 | Unmeasured load, Moving flow | Diagrams | Same as Flow's **View** menu |
+| Sources, Destinations | Sunburst, Treemap | Draws both halves, or one filling the screen |
 | Hide, Hide under | Diagrams | Leaves out empty, no-data or small nodes. **Adaptive** leaves out the smallest nodes, up to 5% of the total, only when the text would not fit at its set size |
 | Routing | Sankey | Curved or wiring |
 | Direction | Map | Down, across, or auto for whichever is larger on the display |

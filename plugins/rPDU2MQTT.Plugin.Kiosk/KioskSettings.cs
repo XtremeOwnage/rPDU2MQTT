@@ -83,6 +83,10 @@ public sealed class KioskView
     /// <summary>Text size, in percent.</summary>
     public int TextSize { get; set; } = 140;
 
+    // Treemap and sunburst.
+    public bool Sources { get; set; } = true;
+    public bool Destinations { get; set; } = true;
+
     /// <summary>Solar array: power, vin, iin, temp or dev.</summary>
     public string Reading { get; set; } = "power";
 

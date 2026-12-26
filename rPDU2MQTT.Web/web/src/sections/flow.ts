@@ -61,7 +61,9 @@ const FIXED_TITLE = 26;
 /// A diagram with its settings given and no controls.
 export type FixedFlow = FlowView & { mode: string; metric: string; node: string | null; animate: boolean; direction: PmDirection;
   /// Hide only as much as it takes to keep the text at its set size.
-  adaptive: boolean };
+  adaptive: boolean;
+  /// The halves of a treemap or sunburst to draw.
+  halves: 'both' | 'in' | 'out' };
 /// Shares of the total tried in turn, in percent.
 const ADAPTIVE_STEPS = [0, 0.25, 0.5, 1, 1.5, 2, 3, 4, 5];
 /// The least a treemap box and a sunburst arc need for a name, in pixels.
@@ -404,7 +406,7 @@ export function addFlowSection(nav: any, sections: any, fixed?: FixedFlow) {
     }
     const share = (): number => {
       if (!fixed?.adaptive) return hideSmallPercent;
-      const half = paneW >= 900 ? paneW / 2 : paneW;
+      const half = paneW >= 900 && fixed.halves === 'both' ? paneW / 2 : paneW;
       if (modeSel.value === 'treemap') return Math.min(5, 100 * ADAPTIVE_BOX / Math.max(1, half * paneH));
       if (modeSel.value === 'sunburst') return Math.min(5, 100 * ADAPTIVE_ARC / (Math.PI * Math.max(1, Math.min(half, paneH))));
       return ADAPTIVE_STEPS[adaptiveStep];
@@ -445,7 +447,8 @@ export function addFlowSection(nav: any, sections: any, fixed?: FixedFlow) {
       };
       const sunburst = modeSel.value === 'sunburst';
       const paneWidth = wrap.clientWidth || sec.clientWidth || 1000;
-      const pair = !!findHub(nodes, links).hub;
+      const hub = !!findHub(nodes, links).hub, only = hub && fixed && fixed.halves !== 'both' ? fixed.halves : null;
+      const pair = hub && !only;
       const side = pair && paneWidth >= 900;
       const half = side ? Math.floor((paneWidth - 6) / 2) : paneWidth;
       const zooms: any[] = [];
@@ -469,7 +472,7 @@ export function addFlowSection(nav: any, sections: any, fixed?: FixedFlow) {
         ? el('div', { class: 'flow-tree-pair' + (side ? ' is-side' : '') + (sunburst ? '' : ' is-tight') },
             el('div', { class: 'flow-tree-half' }, el('div', { class: 'flow-tree-title', text: 'Sources' }), one('in')),
             el('div', { class: 'flow-tree-half' }, el('div', { class: 'flow-tree-title', text: 'Destinations' }), one('out')))
-        : one('out');
+        : one(only || 'out');
       stage = el('div', { class: 'flow-stage ' + (sunburst ? 'sunburst-stage' : 'treemap-stage') }, view, menu.el);
       wrap.appendChild(stage);
       treeZooms = zooms;

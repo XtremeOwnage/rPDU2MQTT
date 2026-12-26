@@ -94,11 +94,13 @@ function mount(sec     , host     ) {
     const choices = [{ value: '', label: 'Everything' }, ...nodes.filter(n => feeds.has(n.Id) || n.Id === v.Node).map(n => ({ value: n.Id, label: n.Label || n.Id, hint: n.Id }))];
     const groups        = (state.data?.EnergyFlow?.Groups || []).filter((g     ) => g?.Id);
     const expand           = v.Expand || [];
+    // One of the two always stays on.
+    const half = (key        , other        ) => check(key, v[key] !== false, on => { v[key] = on; if (!on) v[other] = true; });
     const priced = Number(state.data?.Gui?.EnergyPrice) > 0;
     return [
       field('Measurement', ...radios(KV_METRICS.filter(([k]) => k !== 'cost_d' || priced || v.Metric === k), v.Metric || 'realpower', m => { v.Metric = m; })),
       field('Start at', searchSelect(choices, v.Node || '', (id        ) => edit(() => { v.Node = id || null; }))),
-      field('Show', check('Unmeasured load', v.Unmeasured !== false, on => { v.Unmeasured = on; }),
+      field('Show', ...(v.Type === 'sunburst' || v.Type === 'treemap' ? [half('Sources', 'Destinations'), half('Destinations', 'Sources')] : []), check('Unmeasured load', v.Unmeasured !== false, on => { v.Unmeasured = on; }),
         ...(v.Type === 'sankey' || v.Type === 'map' ? [check('Moving flow', v.Animate !== false, on => { v.Animate = on; })] : [])),
       field('Hide', check('Empty', v.HideEmpty !== false, on => { v.HideEmpty = on; }), check('No data', !!v.HideNoData, on => { v.HideNoData = on; })),
       field('Hide under', ...radios(KV_SMALL, v.HideAdaptive ? 'adaptive' : String(Number(v.HideSmall) || 0), p => { v.HideAdaptive = p === 'adaptive'; v.HideSmall = Number(p) || 0; })),

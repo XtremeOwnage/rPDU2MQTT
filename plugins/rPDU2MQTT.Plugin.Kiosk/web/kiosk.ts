@@ -519,6 +519,7 @@ export const kkFlowSettings = (v: any) => ({
   mode: v.Type, metric: v.Metric || 'realpower', node: v.Node || null, animate: v.Animate !== false, routing: v.Routing || 'curved',
   hideEmpty: v.HideEmpty !== false, hideNoData: !!v.HideNoData, hideSmall: Number(v.HideSmall) || 0, unmeasured: v.Unmeasured !== false, expand: v.Expand || [],
   expandAll: !!v.ExpandAll, adaptive: !!v.HideAdaptive, direction: v.Direction || 'auto',
+  halves: v.Sources === false && v.Destinations !== false ? 'out' : v.Destinations === false && v.Sources !== false ? 'in' : 'both',
 });
 
 /// What the floor plan page is told to draw for a view.
