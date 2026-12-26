@@ -304,6 +304,10 @@
   .field > label { display:block; font-weight:600; margin-bottom:3px; font-size:13px; }
   .field .desc { margin-bottom:6px; max-width:64ch; }
   /* Marks an edited-but-unsaved field. */
+  .field.invalid.invalid input { border-color:var(--bad); }
+  .field-error { color:var(--bad); font-size:12px; margin-top:4px; }
+  .savebar.invalid .savebar-count { color:var(--bad); }
+  .savebar.invalid .savebar-count::before { background:var(--bad); }
   .field.dirty > label::after {
     content:'edited'; margin-left:8px; padding:1px 7px; border-radius:var(--r-pill); vertical-align:1px;
     font-size:9.5px; font-weight:700; letter-spacing:.06em; text-transform:uppercase;

@@ -709,11 +709,45 @@ function holdWhileBusy(sec     , handler                     , maxHoldMs = 60_00
   };
 }
 
+// ── ranges.ts ───────────────────────────────────────────────────
+// Settings outside the range their schema allows.
+
+const NO_LIMIT = 2_147_483_647;
+
+/// What is wrong with a number setting's value, or '' when nothing is.
+function rangeMessage(node     , value     )         {
+  if ((node.type !== 'int' && node.type !== 'double') || value === null || value === undefined || value === '') return '';
+  const n = Number(value);
+  if (!Number.isFinite(n)) return 'Must be a number';
+  if (node.type === 'int' && !Number.isInteger(n)) return 'Must be a whole number';
+  if (node.min != null && n < node.min) return `Must be at least ${Number(node.min).toLocaleString()}`;
+  if (node.max != null && node.max < NO_LIMIT && n > node.max) return `Must be ${Number(node.max).toLocaleString()} or less`;
+  return '';
+}
+
+/// Every setting in the document that is out of range.
+function rangeErrors(schema       , data     )               {
+  const found               = [];
+  const walk = (node     , value     , path          , label        ) => {
+    if (value === null || value === undefined) return;
+    if (node.type === 'object') (node.properties || []).forEach((p     ) => walk(p, value[p.key], [...path, p.key], p.label || p.key));
+    else if ((node.type === 'list' || node.type === 'dictionary') && node.valueSchema && typeof value === 'object')
+      Object.keys(value).forEach(k => walk(node.valueSchema, value[k], [...path, k], node.valueSchema.label || label));
+    else {
+      const message = rangeMessage(node, value);
+      if (message) found.push({ path, label, message });
+    }
+  };
+  (schema || []).forEach(n => n.isPlugin ? walk(n, data?.Plugins?.[n.key], ['Plugins', n.key], n.label) : walk(n, data?.[n.key], [n.key], n.label));
+  return found;
+}
+
 // ── dirty.ts ────────────────────────────────────────────────────
 // Unsaved-change tracking.
 
 let dirtyBaseline      = {};
 let dirtyChanges        = [];
+let outOfRange               = [];
 const dirtyWatchers = new Set                          ();
 // path.join('.') -> the .field element, so an edited setting can be marked where it lives.
 const dirtyFields = new Map             ();
@@ -751,6 +785,12 @@ function registerField(path          , fieldEl     , secret          ) {
 function clearFieldRegistry() { dirtyFields.clear(); dirtySecrets.clear(); }
 
 function changes() { return dirtyChanges; }
+const invalidSettings = () => outOfRange;
+/// "Yearly retention (days): must be at least 731", with how many more there are.
+function invalidText() {
+  const [first, ...more] = outOfRange;
+  return first ? `${first.label}: ${first.message.toLowerCase()}${more.length ? ` (and ${more.length} more)` : ''}` : '';
+}
 function isDirty() { return dirtyChanges.length > 0; }
 
 function onDirty(fn                          ) {
@@ -761,16 +801,36 @@ function onDirty(fn                          ) {
 
 // Recompute the diff and tell everyone. Called after any edit, and after load/save/discard.
 function refreshDirty() {
-  dirtyChanges = diffConfig(dirtyBaseline, exportData());
+  const now = exportData();
+  dirtyChanges = diffConfig(dirtyBaseline, now);
+  outOfRange = rangeErrors(state.schema, now);
+  const wrong = new Map(outOfRange.map(e => [pathKey(e.path), e.message]));
 
   const changed = new Set(dirtyChanges.map(c => pathKey(c.path)));
   dirtyFields.forEach((fieldEl, key) => {
     // A container's field is marked when anything under it changed, so a nested edit isn't invisible.
     const hit = changed.has(key) || [...changed].some(c => c.startsWith(key + '.'));
     if (fieldEl.classList) fieldEl.classList[hit ? 'add' : 'remove']('dirty');
+    markInvalid(fieldEl, wrong.get(key) || '');
   });
 
   dirtyWatchers.forEach(fn => { try { fn(dirtyChanges); } catch { /* one bad watcher must not block the rest */ } });
+}
+
+// The message under a field that is out of range.
+function markInvalid(fieldEl     , message        ) {
+  let note = fieldEl.rangeNote;
+  if (!note && !message) return;
+  if (!note) {
+    note = fieldEl.rangeNote = document.createElement('div');
+    note.className = 'field-error';
+    note.setAttribute('role', 'alert');
+    fieldEl.appendChild(note);
+  }
+  note.textContent = message;
+  note.hidden = !message;
+  fieldEl.classList[message ? 'add' : 'remove']('invalid');
+  fieldEl.querySelector('input')?.setAttribute('aria-invalid', String(!!message));
 }
 
 // Throw the edits away and go back to the last saved document. The caller rebuilds the form from it.
@@ -7538,6 +7598,8 @@ function migrateEnergyFlow(flow     ) {
 }
 
 async function saveConfig(onSaved            ) {
+  refreshDirty();
+  if (invalidText()) { toast(`${invalidText()}.`, false); return; }
   const payload = exportData();
   const r = await api(configSaveUrl(), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
   const ok = r.ok && r.body.ok;
@@ -16658,12 +16720,11 @@ function scalarInput(node     , obj     )      {
     if (node.min != null) el.min = node.min; if (node.max != null) el.max = node.max;
     if (obj[node.key] != null) el.value = obj[node.key];
     else if (node.default != null) el.value = node.default;
-    el.onchange = () => {
-      const n = Number(el.value);
-      const bad = el.value !== '' && (!Number.isFinite(n) || (node.min != null && n < node.min) || (node.max != null && n > node.max));
-      el.setCustomValidity(bad ? `Between ${node.min ?? '…'} and ${node.max ?? '…'}.` : '');
-      if (bad) { el.reportValidity(); return; }
-      obj[node.key] = el.value === '' ? null : n; touched();
+    if (node.default != null) el.placeholder = node.default;
+    // Checked as it is typed; an emptied setting goes back to its default.
+    el.oninput = el.onchange = () => {
+      obj[node.key] = el.value !== '' ? Number(el.value) : node.default != null ? undefined : null;
+      touched();
     };
   } else {
     el = document.createElement('input'); el.type = node.type === 'password' ? 'password' : 'text';
@@ -17208,7 +17269,9 @@ function historyStoredPanel(sec     ) {
     const locked = [on.input, keep.input].map(i => !!i?.disabled);
     const sync = () => {
       if (on.input) on.input.disabled = locked[0] || !local();
-      if (keep.input) keep.input.disabled = locked[1] || !local() || on.input?.checked === false;
+      // One out of range stays editable, so it can be put right.
+      const wrong = !!keep.input && keep.input.value !== '' && Number(keep.input.value) < Number(keep.input.min);
+      if (keep.input) keep.input.disabled = locked[1] || (!wrong && (!local() || on.input?.checked === false));
     };
     if (on.input) {
       const prior = on.input.onchange;
@@ -18382,17 +18445,20 @@ function renderSaveBar() {
 
   const n = changes().length;
   bar.classList[n ? 'remove' : 'add']('is-hidden');
-  if (count) count.textContent = n === 1 ? '1 unsaved change' : n + ' unsaved changes';
+  const wrong = invalidText();
+  if (count) count.textContent = wrong || (n === 1 ? '1 unsaved change' : n + ' unsaved changes');
+  bar.classList[wrong ? 'add' : 'remove']('invalid');
   reserveForSaveBar();
   if (note) note.classList[configWritable ? 'add' : 'remove']('is-hidden');
   if (save) {
-    save.disabled = saving || !configWritable;
-    save.title = configWritable ? 'Write these changes to the configuration source' : 'The configuration source is read-only and cannot be saved.';
+    save.disabled = saving || !configWritable || !!wrong;
+    save.title = wrong ? `Fix this first. ${wrong}.` : configWritable ? 'Write these changes to the configuration source' : 'The configuration source is read-only and cannot be saved.';
   }
 }
 
 async function saveConfigChanges() {
   if (saving || !isDirty() || !configWritable) return;
+  if (invalidSettings().length) { toast(`${invalidText()}.`, false); return; }
   const save      = document.getElementById('btn-save');
   const payload = exportData();
   saving = true; renderSaveBar();

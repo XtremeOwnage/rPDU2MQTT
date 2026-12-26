@@ -284,6 +284,15 @@ for (const [name, keep, on] of [['Raw', 'LocalRawKeepDays'], ['Hour', 'LocalHour
   if (on && !rowOf(name).contains(fieldFor(on))) fail(`${on} is not in the ${name} row`);
   if (!['Raw', 'Hour'].includes(name) && !rowOf(name).textContent.includes(holds)) fail(`the ${name} row does not say what it holds`);
 }
+const yearKeep = query(fieldFor('LocalYearKeepDays'), 'input'), saveBtn = getEl('btn-save');
+yearKeep.value = '30'; yearKeep.oninput({});
+const yearError = query(fieldFor('LocalYearKeepDays'), '.field-error');
+if (!/at least 731/.test(yearError?.textContent || '') || hidden(yearError) || !saveBtn.disabled) fail(`30 days of yearly summaries is accepted: ${yearError?.textContent}`);
+if (!/Yearly retention.*at least 731/.test(getEl('save-count').textContent)) fail(`the save bar does not name the setting to fix: ${getEl('save-count').textContent}`);
+yearKeep.value = '731'; yearKeep.oninput({});
+if (yearError.textContent || saveBtn.disabled) fail('the error stays after the value is put right');
+yearKeep.value = '36500'; yearKeep.oninput({});
+
 const press = (row, text) => query(row, 'button', true).find(b => b.textContent === text);
 const weekSwitch = query(fieldFor('LocalWeekSummaries'), 'input'), weekKeep = query(fieldFor('LocalWeekKeepDays'), 'input');
 weekSwitch.checked = false; weekSwitch.onchange({});

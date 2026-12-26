@@ -91,12 +91,11 @@ function scalarInput(node: any, obj: any): any {
     if (node.min != null) el.min = node.min; if (node.max != null) el.max = node.max;
     if (obj[node.key] != null) el.value = obj[node.key];
     else if (node.default != null) el.value = node.default;
-    el.onchange = () => {
-      const n = Number(el.value);
-      const bad = el.value !== '' && (!Number.isFinite(n) || (node.min != null && n < node.min) || (node.max != null && n > node.max));
-      el.setCustomValidity(bad ? `Between ${node.min ?? '…'} and ${node.max ?? '…'}.` : '');
-      if (bad) { el.reportValidity(); return; }
-      obj[node.key] = el.value === '' ? null : n; touched();
+    if (node.default != null) el.placeholder = node.default;
+    // Checked as it is typed; an emptied setting goes back to its default.
+    el.oninput = el.onchange = () => {
+      obj[node.key] = el.value !== '' ? Number(el.value) : node.default != null ? undefined : null;
+      touched();
     };
   } else {
     el = document.createElement('input'); el.type = node.type === 'password' ? 'password' : 'text';
@@ -643,7 +642,9 @@ function historyStoredPanel(sec: any) {
     const locked = [on.input, keep.input].map(i => !!i?.disabled);
     const sync = () => {
       if (on.input) on.input.disabled = locked[0] || !local();
-      if (keep.input) keep.input.disabled = locked[1] || !local() || on.input?.checked === false;
+      // One out of range stays editable, so it can be put right.
+      const wrong = !!keep.input && keep.input.value !== '' && Number(keep.input.value) < Number(keep.input.min);
+      if (keep.input) keep.input.disabled = locked[1] || (!wrong && (!local() || on.input?.checked === false));
     };
     if (on.input) {
       const prior = on.input.onchange;

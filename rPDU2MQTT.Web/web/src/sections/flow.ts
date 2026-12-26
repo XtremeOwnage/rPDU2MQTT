@@ -1,7 +1,7 @@
 // The Sankey: the energy hierarchy drawn as ribbons for one metric at one moment.
 import { activate, api, attachZoom, btn, closeSheet, el, ensure, formatMeasure, formatNum, instanceSelector, navLink, svgEl, toast, withInstance } from '../helpers.js';
 import { busyInSection, liveWhileActive, realtimeLive } from '../realtime.js';
-import { configSaveUrl, setBaseline, refreshDirty } from '../dirty.js';
+import { configSaveUrl, setBaseline, refreshDirty, invalidText } from '../dirty.js';
 import { state } from '../state.js';
 import { exportData } from '../overrides.js';
 import { isAdditiveMetric, metricLabel, feedsNothing } from '../flow-vocabulary.js';
@@ -47,6 +47,8 @@ export function migrateEnergyFlow(flow: any) {
 }
 
 export async function saveConfig(onSaved: () => void) {
+  refreshDirty();
+  if (invalidText()) { toast(`${invalidText()}.`, false); return; }
   const payload = exportData();
   const r = await api(configSaveUrl(), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
   const ok = r.ok && r.body.ok;

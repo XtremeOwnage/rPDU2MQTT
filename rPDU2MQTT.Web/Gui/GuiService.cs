@@ -1019,6 +1019,10 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                 return Results.BadRequest(new { ok = false, message = $"Invalid configuration: {ex.Message}" });
             }
 
+            var wrong = ConfigSchema.RangeErrors(ConfigSchema.Build(pluginSections?.Sections ?? [], pluginSections?.Extensions ?? []), json);
+            if (wrong.Count > 0)
+                return Results.BadRequest(new { ok = false, message = "Not saved. " + string.Join(" ", wrong.Take(5)) });
+
             if (!configSource.CanWrite)
                 return Results.Json(new { ok = false, message = "Configuration is read-only (e.g. a ConfigMap or ':ro' mount); cannot save. Use a writable source to edit from the GUI." }, statusCode: 409);
 

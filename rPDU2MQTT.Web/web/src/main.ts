@@ -3,7 +3,7 @@ import { api, toast, slug, navMatches, el, openSheet, closeSheet, sheetIsOpen } 
 import { state } from './state.js';
 import { build } from './config-form.js';
 import { exportData } from './overrides.js';
-import { configSaveUrl, setBaseline, refreshDirty, discardChanges, isDirty, changes, formatValue, onDirty } from './dirty.js';
+import { configSaveUrl, setBaseline, refreshDirty, discardChanges, invalidSettings, invalidText, isDirty, changes, formatValue, onDirty } from './dirty.js';
 import { subscribeLive, onRealtimeState, expectedRestart, restartFinished, expectRestart, onExpectRestart } from './realtime.js';
 import { initTheme } from './theme.js';
 import { initPalette } from './palette.js';
@@ -344,17 +344,20 @@ function renderSaveBar() {
 
   const n = changes().length;
   bar.classList[n ? 'remove' : 'add']('is-hidden');
-  if (count) count.textContent = n === 1 ? '1 unsaved change' : n + ' unsaved changes';
+  const wrong = invalidText();
+  if (count) count.textContent = wrong || (n === 1 ? '1 unsaved change' : n + ' unsaved changes');
+  bar.classList[wrong ? 'add' : 'remove']('invalid');
   reserveForSaveBar();
   if (note) note.classList[configWritable ? 'add' : 'remove']('is-hidden');
   if (save) {
-    save.disabled = saving || !configWritable;
-    save.title = configWritable ? 'Write these changes to the configuration source' : 'The configuration source is read-only and cannot be saved.';
+    save.disabled = saving || !configWritable || !!wrong;
+    save.title = wrong ? `Fix this first. ${wrong}.` : configWritable ? 'Write these changes to the configuration source' : 'The configuration source is read-only and cannot be saved.';
   }
 }
 
 async function saveConfigChanges() {
   if (saving || !isDirty() || !configWritable) return;
+  if (invalidSettings().length) { toast(`${invalidText()}.`, false); return; }
   const save: any = document.getElementById('btn-save');
   const payload = exportData();
   saving = true; renderSaveBar();
