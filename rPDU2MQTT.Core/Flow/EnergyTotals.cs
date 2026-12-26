@@ -92,7 +92,7 @@ public sealed class EnergyTotals(IMeasurementHistory history, DailyEnergy daily)
             {
                 var start = Date(groups[g][d]);
                 var span = EnergySpans.All.Reverse().Select(s => (EnergySpan?)s).FirstOrDefault(s =>
-                    EnergySpans.StartOf(s!.Value, start) == start
+                    EnergySpans.StartOf(s!.Value, start) == start && summaries.Keeps(s.Value, start)
                     && EnergySpans.Next(s.Value, start).AddDays(-1) is var end && end <= summaries.Through && end <= Date(groups[g][^1])
                     && Ended(groups[g][d + end.DayNumber - start.DayNumber]));
                 if (span is not { } s) { loose.Add((g, groups[g][d++])); continue; }

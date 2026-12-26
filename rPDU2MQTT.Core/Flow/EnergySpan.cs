@@ -38,6 +38,9 @@ public interface IEnergySummaries
 
     bool Covers(string node);
 
+    /// <summary>Are totals of this period stored? One that is not has to be added up from shorter ones.</summary>
+    bool Keeps(EnergySpan span, DateOnly start) => true;
+
     /// <summary>A node's stored totals, by period and its first day: the total, and the days that had one. Null for a period without any.</summary>
     Func<EnergySpan, DateOnly, (double Total, int Days)?> Read(string node);
 }

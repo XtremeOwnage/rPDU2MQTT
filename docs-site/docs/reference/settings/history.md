@@ -19,4 +19,10 @@ Generated from `rPDU2MQTT --emit-schema`. Keys are case-insensitive. `[]` marks 
 | `History.LocalMinuteKeepDays` | int | `90` | How many days are kept a minute at a time. Range 1–3650. |
 | `History.LocalHourKeepDays` | int | `730` | How many days are kept an hour at a time. Two years of hourly readings for two hundred series is about 3 MB. Range 1–36500. |
 | `History.LocalDayKeepDays` | int | `36500` | How many days are kept a day at a time — the resolution a month or a year of history is drawn from. A century of them for two hundred series is about 60 MB, so there is little reason to drop any. Range 1–36500. |
+| `History.LocalWeekKeepDays` | int | `36500` | How many days weekly summaries are kept. Range 1–36500. |
+| `History.LocalMonthKeepDays` | int | `36500` | How many days monthly summaries are kept. Range 1–36500. |
+| `History.LocalYearKeepDays` | int | `36500` | How many days yearly summaries are kept. Range 1–36500. |
+| `History.LocalWeekSummaries` | bool | `true` | Store weekly summaries. Off deletes them; pages work them out from days instead. |
+| `History.LocalMonthSummaries` | bool | `true` | Store monthly summaries. Off deletes them; pages work them out from days instead. |
+| `History.LocalYearSummaries` | bool | `true` | Store yearly summaries. Off deletes them; pages work them out from shorter summaries instead. |
 | `History.ToleranceSeconds` | int | `30` | How far either side of the requested moment to look for a sample, in seconds. A scrape or feed interval longer than this returns nothing rather than a value from a different time. Range 1–600. |

@@ -9,16 +9,18 @@ public sealed class ReadingStatsStore
     // Min, when, max, when, average, last, p90, seconds covered. Covered is 0 where there was nothing to read, and empty until worked out.
     private const int Fields = 8;
     private const int Covered = 7;
-    private const int Weeks = 366, Months = Weeks + 53, Year = Months + 12, Slots = Year + 1;
+    private const int Weeks = 366, Months = Weeks + 53, Year = Months + 12;
 
     private readonly LocalSeriesStore store;
     private readonly LocalDays days;
     private readonly string folder;
+    private readonly SummaryKeep keep;
     // The last day worked out for each series.
     private readonly ConcurrentDictionary<string, DateOnly> done = new();
 
-    internal ReadingStatsStore(LocalSeriesStore store, LocalDays days)
+    internal ReadingStatsStore(LocalSeriesStore store, LocalDays days, SummaryKeep keep)
     {
+        this.keep = keep;
         this.store = store;
         this.days = days;
         folder = "stats" + days.Folder["day".Length..];
@@ -28,6 +30,15 @@ public sealed class ReadingStatsStore
     public static bool Holds(string metric) => FlowUnits.Epoch(metric) == "instant";
 
     private string Directory(string node, string metric) => Path.Combine(store.Root, LocalSeriesStore.FolderFor(node, metric), folder);
+    private static readonly EnergySpan?[] Spans = [null, EnergySpan.Week, EnergySpan.Month, EnergySpan.Year];
+    private static (int First, int Count) Range(EnergySpan? span) => span switch
+    {
+        null => (0, Weeks),
+        EnergySpan.Week => (Weeks, Months - Weeks),
+        EnergySpan.Month => (Months, Year - Months),
+        _ => (Year, 1),
+    };
+
     private string PathFor(string node, string metric, int year) => Path.Combine(Directory(node, metric), $"{year:0000}.rts");
 
     private DateOnly DayOf(DateTime utc) => DateOnly.FromDateTime(days.Stamp(utc));
@@ -65,6 +76,7 @@ public sealed class ReadingStatsStore
         var key = LocalSeriesStore.FolderFor(node, metric);
         var last = DayOf(nowUtc).AddDays(-1);
         if (done.TryGetValue(key, out var upTo) && upTo >= last) return 0;
+        Drop(Directory(node, metric), DayOf(nowUtc));
         if (store.FirstReading(node, metric) is not { } began || DayOf(began) > last) return 0;
 
         var files = new Dictionary<int, double[]>();
@@ -73,9 +85,13 @@ public sealed class ReadingStatsStore
         void Put(DateOnly start, EnergySpan? span, ReadingStats? stats)
             => (writes.TryGetValue(start.Year, out var list) ? list : writes[start.Year] = []).AddRange(Encode(Slot(span, start), stats));
 
+        bool Keeps(EnergySpan? span, DateOnly start) => keep.Keeps(span, start.Year, last.AddDays(1));
+        // A day that is not kept is still worked out for a longer period that needs it.
+        bool Needed(DateOnly day) => Keeps(null, day) || EnergySpans.All.Any(s => EnergySpans.StartOf(s, day) is var start
+            && Keeps(s, start) && EnergySpans.Next(s, start).AddDays(-1) <= last && !Known(Of(start.Year), Slot(s, start)));
         var missing = new List<DateOnly>();
         for (var day = DayOf(began); day <= last; day = day.AddDays(1))
-            if (!Known(Of(day.Year), Slot(null, day))) missing.Add(day);
+            if (!Known(Of(day.Year), Slot(null, day)) && Needed(day)) missing.Add(day);
         var found = new Dictionary<DateOnly, ReadingStats?>();
         for (var i = 0; i < missing.Count;)
         {
@@ -90,13 +106,14 @@ public sealed class ReadingStatsStore
                     ? Work(points[missing[i]], tier.IntervalSeconds)
                     : Compute(node, metric, StartOf(missing[i]), StartOf(missing[i].AddDays(1)), nowUtc);
         }
-        foreach (var (day, stats) in found) Put(day, null, stats);
+        foreach (var (day, stats) in found.Where(f => Keeps(null, f.Key))) Put(day, null, stats);
 
         ReadingStats? Day(DateOnly day) => found.TryGetValue(day, out var s) ? s : Decode(Of(day.Year), Slot(null, day));
         foreach (var span in EnergySpans.All)
             for (var start = EnergySpans.StartOf(span, DayOf(began)); EnergySpans.Next(span, start).AddDays(-1) <= last; start = EnergySpans.Next(span, start))
             {
                 var next = EnergySpans.Next(span, start);
+                if (!Keeps(span, start)) continue;
                 if (Known(Of(start.Year), Slot(span, start)) && !missing.Any(d => d >= start && d < next)) continue;
                 var stats = ReadingStats.Merge(Each(start, next).Select(Day).OfType<ReadingStats>());
                 Put(start, span, stats is null ? null : stats with { P90 = P90(node, metric, StartOf(start), StartOf(next), nowUtc) });
@@ -203,15 +220,15 @@ public sealed class ReadingStatsStore
             {
                 var day = DayOf(at);
                 var end = StartOf(day.AddDays(1));
-                if (at > StartOf(day) || end > to || day >= today || !Known(Of(day.Year), Slot(null, day)))
+                var span = at > StartOf(day) || day >= today ? null : EnergySpans.All.Reverse().Select(s => (EnergySpan?)s).FirstOrDefault(s =>
+                    EnergySpans.StartOf(s!.Value, day) == day && StartOf(EnergySpans.Next(s.Value, day)) <= to && Known(Of(day.Year), Slot(s, day)));
+                if (at > StartOf(day) || end > to || day >= today || (span is null && !Known(Of(day.Year), Slot(null, day))))
                 {
                     var until = end < to ? end : to;
                     parts.Add(Compute(node, metric, at, until, nowUtc));
                     at = until;
                     continue;
                 }
-                var span = EnergySpans.All.Reverse().Select(s => (EnergySpan?)s).FirstOrDefault(s =>
-                    EnergySpans.StartOf(s!.Value, day) == day && StartOf(EnergySpans.Next(s.Value, day)) <= to && Known(Of(day.Year), Slot(s, day)));
                 parts.Add(Decode(Of(day.Year), Slot(span, day)));
                 at = span is { } whole ? StartOf(EnergySpans.Next(whole, day)) : end;
             }
@@ -219,18 +236,106 @@ public sealed class ReadingStatsStore
         };
     }
 
-    /// <summary>Forget the days readings were changed on, and every longer period. They are worked out again by <see cref="Fill"/>.</summary>
-    internal void Reset(string node, string metric, IEnumerable<DateTime> changed)
+    /// <summary>Forget the days readings were changed on and the longer periods they fall in, or every longer period when null. <see cref="Fill"/> works them out again.</summary>
+    internal void Reset(string node, string metric, IEnumerable<DateTime>? changed = null)
     {
         done.TryRemove(LocalSeriesStore.FolderFor(node, metric), out _);
-        if (!Holds(metric) || !System.IO.Directory.Exists(Directory(node, metric))) return;
-        var byYear = changed.Select(DayOf).Distinct().ToLookup(d => d.Year);
-        foreach (var path in System.IO.Directory.GetFiles(Directory(node, metric), "*.rts"))
+        if (!Holds(metric)) return;
+        var touched = changed?.Select(DayOf).ToHashSet();
+        Clear(Directory(node, metric), (span, start, daysKnown) => touched is null
+            ? span is not null && daysKnown
+            : span is { } s ? touched.Any(d => EnergySpans.StartOf(s, d) == start) : touched.Contains(start));
+    }
+
+    /// <summary>Forget every period the readings still kept replace without losing detail.</summary>
+    internal void Forget(DateTime nowUtc)
+    {
+        foreach (var name in store.Folders())
+        {
+            done.TryRemove(name, out _);
+            Clear(Path.Combine(store.Root, name, folder), (span, start, daysKnown) =>
+                StartOf(start) >= nowUtc.AddDays(-store.Tiers[span switch { null => 0, EnergySpan.Year => 2, _ => 1 }].KeepDays) && (span is null || daysKnown));
+        }
+    }
+
+    private void Clear(string directory, Func<EnergySpan?, DateOnly, bool, bool> forget)
+    {
+        if (!System.IO.Directory.Exists(directory)) return;
+        var files = System.IO.Directory.GetFiles(directory, "*.rts").Where(p => int.TryParse(Path.GetFileNameWithoutExtension(p), out _))
+            .ToDictionary(p => int.Parse(Path.GetFileNameWithoutExtension(p)), p => (Path: p, Values: SeriesFile.Load(p)));
+        bool DayKnown(DateOnly day) => files.TryGetValue(day.Year, out var f) && Known(f.Values, Slot(null, day));
+        // Decided before anything is cleared: a week can reach into the next year.
+        var clear = files.Select(f => (f.Value.Path, Slots: Spans.SelectMany(span => Starts(span, f.Key).Select(start => (span, start)))
+            .Where(p => Known(f.Value.Values, Slot(p.span, p.start))
+                && forget(p.span, p.start, p.span is not { } s || Each(p.start, EnergySpans.Next(s, p.start)).All(DayKnown)))
+            .Select(p => ((long)Slot(p.span, p.start) * Fields + Covered, double.NaN)).ToList())).ToList();
+        foreach (var (path, slots) in clear)
+            if (slots.Count > 0) SeriesFile.Open(path)?.WriteMany(slots);
+    }
+
+    // The first days of the periods beginning in a year.
+    private static IEnumerable<DateOnly> Starts(EnergySpan? span, int year)
+    {
+        var start = span is { } s ? EnergySpans.StartOf(s, new DateOnly(year, 1, 1)) : new DateOnly(year, 1, 1);
+        DateOnly After(DateOnly at) => span is { } p ? EnergySpans.Next(p, at) : at.AddDays(1);
+        if (start.Year < year) start = After(start);
+        for (; start.Year == year; start = After(start)) yield return start;
+    }
+
+    // Clear what is no longer kept, and delete a year with nothing left.
+    private void Drop(string directory, DateOnly today)
+    {
+        if (!System.IO.Directory.Exists(directory)) return;
+        foreach (var path in System.IO.Directory.GetFiles(directory, "*.rts"))
         {
             if (!int.TryParse(Path.GetFileNameWithoutExtension(path), out var year)) continue;
-            var held = SeriesFile.Load(path).Length / Fields;
-            var slots = byYear[year].Select(d => Slot(null, d)).Concat(Enumerable.Range(Weeks, Slots - Weeks)).Where(s => s < held).ToList();
-            SeriesFile.Open(path)?.WriteMany(slots.Select(s => ((long)s * Fields + Covered, double.NaN)));
+            var gone = Spans.Where(s => !keep.Keeps(s, year, today)).ToList();
+            if (gone.Count == Spans.Length) { File.Delete(path); continue; }
+            if (gone.Count == 0) continue;
+            var values = SeriesFile.Load(path);
+            var clear = gone.SelectMany(s => Enumerable.Range(Range(s).First, Range(s).Count)).Where(slot => Known(values, slot))
+                .SelectMany(slot => Enumerable.Range(0, Fields).Select(f => ((long)slot * Fields + f, double.NaN))).ToList();
+            if (clear.Count > 0) SeriesFile.Open(path)?.WriteMany(clear);
         }
+    }
+
+    /// <summary>What is stored per day, week, month and year, and how many of the series being recorded are filled up to yesterday.</summary>
+    internal (IReadOnlyList<StoredTier> Tiers, int Due, int UpToDate) Measure(IReadOnlyList<string> folders, DateTime nowUtc)
+    {
+        var series = new int[4];
+        var records = new long[4];
+        var oldest = new DateOnly?[4];
+        int files = 0, due = 0, upToDate = 0;
+        var yesterday = DayOf(nowUtc).AddDays(-1);
+        var endings = FlowUnits.Metrics.Where(Holds).Select(m => $"_{m}").ToList();
+        foreach (var name in folders)
+        {
+            if (!endings.Any(e => Path.GetFileNameWithoutExtension(name).EndsWith(e, StringComparison.OrdinalIgnoreCase))) continue;
+            var directory = Path.Combine(store.Root, name, folder);
+            var found = System.IO.Directory.Exists(directory) ? System.IO.Directory.GetFiles(directory, "*.rts").Order(StringComparer.Ordinal).ToList() : [];
+            var held = new bool[4];
+            var filled = false;
+            foreach (var path in found)
+            {
+                if (!int.TryParse(Path.GetFileNameWithoutExtension(path), out var year)) continue;
+                files++;
+                var values = SeriesFile.Load(path);
+                if (year == yesterday.Year) filled = Known(values, Slot(null, yesterday));
+                for (var i = 0; i < 4; i++)
+                {
+                    var starts = Starts(Spans[i], year).Where(d => Slot(Spans[i], d) is var s && Known(values, s) && values[s * Fields + Covered] > 0).ToList();
+                    if (starts.Count == 0) continue;
+                    held[i] = true;
+                    records[i] += starts.Count;
+                    if (oldest[i] is null || starts[0] < oldest[i]) oldest[i] = starts[0];
+                }
+            }
+            for (var i = 0; i < 4; i++) if (held[i]) series[i]++;
+            if (!store.Recording(name, nowUtc)) continue;
+            due++;
+            if (filled) upToDate++;
+        }
+        return ([.. Spans.Select((s, i) => new StoredTier(s?.ToString().ToLowerInvariant() ?? "daystats", series[i], i == 0 ? files : 0, records[i],
+            records[i] * Fields * SeriesFile.SlotBytes, oldest[i] is { } at ? StartOf(at) : null, keep.Of(s)))], due, upToDate);
     }
 }

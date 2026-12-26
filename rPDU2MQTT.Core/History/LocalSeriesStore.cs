@@ -79,10 +79,11 @@ public sealed class LocalSeriesStore
 
     public LocalSeriesStore(string root, int rawIntervalSeconds = 10, int toleranceSeconds = 30,
                             int rawKeepDays = 7, int minuteKeepDays = 90, int hourKeepDays = 730,
-                            int dayKeepDays = 36500, TimeZoneInfo? zone = null, int dayStartHour = 0)
+                            int dayKeepDays = 36500, TimeZoneInfo? zone = null, int dayStartHour = 0, SummaryKeep? keep = null)
     {
         Root = root;
-        Summaries = new EnergySummaryStore(root);
+        keep ??= new SummaryKeep(dayKeepDays);
+        Summaries = new EnergySummaryStore(root, keep);
         var days = new LocalDays(zone ?? TimeZoneInfo.Utc, dayStartHour is >= 0 and <= 23 ? dayStartHour : 0);
         this.toleranceSeconds = Math.Max(1, toleranceSeconds);
         Tiers =
@@ -92,7 +93,7 @@ public sealed class LocalSeriesStore
             new SeriesTier("hour", 3600, ChunkSpan.Year, Math.Max(1, hourKeepDays)),
             new SeriesTier("day", 86400, ChunkSpan.Year, Math.Max(1, dayKeepDays)) { Days = days, Folder = days.Folder },
         ];
-        Stats = new ReadingStatsStore(this, days);
+        Stats = new ReadingStatsStore(this, days, keep);
         if (days.Folder != "day")
             utcDays = Tiers[^1] with { Days = new LocalDays(TimeZoneInfo.Utc, 0), Folder = "day" };
     }
@@ -494,8 +495,8 @@ public sealed class LocalSeriesStore
             foreach (var (from, to) in nodes)
                 foreach (var metric in metricList)
                 {
-                    Stats.Reset(from, metric, []);
-                    Stats.Reset(to, metric, []);
+                    Stats.Reset(from, metric);
+                    Stats.Reset(to, metric);
                 }
         }
         return moved;
@@ -555,13 +556,19 @@ public sealed class LocalSeriesStore
 
     private DateTime? OldestIn(SeriesTier tier)
     {
-        DateTime? oldest = null;
         // The earliest chunk of each series, by name, then its first reading.
         var chunks = Folders().Select(f => Path.Combine(Root, f, tier.Folder))
             .Where(Directory.Exists)
             .Select(d => Directory.GetFiles(d, "*.rts").Order(StringComparer.Ordinal).FirstOrDefault())
             .OfType<string>();
-        foreach (var path in chunks)
+        return OldestOf(tier, chunks);
+    }
+
+    private static DateTime? OldestOf(SeriesTier tier, IEnumerable<string> firstChunks)
+    {
+        DateTime? oldest = null;
+        // Later chunks are not opened once an earlier one has a reading.
+        foreach (var path in firstChunks.OrderBy(Path.GetFileName, StringComparer.Ordinal))
         {
             var chunk = SeriesFile.Open(path);
             if (chunk is null || (oldest is not null && chunk.Start >= oldest)) continue;
@@ -570,6 +577,87 @@ public sealed class LocalSeriesStore
             if (first >= 0 && (oldest is null || chunk.TimeOf(first) < oldest)) oldest = chunk.TimeOf(first);
         }
         return oldest is { } at ? tier.At(at) : null;
+    }
+
+    private string RebuildPath => Path.Combine(Root, "rebuild-summaries");
+
+    /// <summary>Has a rebuild been asked for and not started? The process that writes the store picks it up.</summary>
+    public bool RebuildAsked => File.Exists(RebuildPath);
+
+    public void AskRebuild()
+    {
+        Directory.CreateDirectory(Root);
+        File.WriteAllText(RebuildPath, "");
+    }
+
+    /// <summary>Forget every summary the readings still kept can replace. True when that was asked for.</summary>
+    public bool StartRebuild(DateTime nowUtc)
+    {
+        if (!RebuildAsked) return false;
+        File.Delete(RebuildPath);
+        Stats.Forget(nowUtc);
+        Summaries.Invalidate();
+        return true;
+    }
+
+    /// <summary>What each resolution and summary holds. Reads every summary file.</summary>
+    public StoredHistory Measure(DateTime nowUtc)
+    {
+        var folders = Folders();
+        var tiers = new List<StoredTier>();
+        foreach (var name in Stored.GroupBy(t => t.Name))
+        {
+            int series = 0, files = 0;
+            long records = 0, bytes = 0;
+            DateTime? oldest = null;
+            var held = new HashSet<string>();
+            foreach (var tier in name)
+            {
+                var first = new List<string>();
+                foreach (var folder in folders)
+                {
+                    var dir = new DirectoryInfo(Path.Combine(Root, folder, tier.Folder));
+                    if (!dir.Exists) continue;
+                    var found = dir.GetFiles("*.rts");
+                    if (found.Length == 0) continue;
+                    if (held.Add(folder)) series++;
+                    files += found.Length;
+                    bytes += found.Sum(f => f.Length);
+                    records += found.Sum(f => Math.Max(0, f.Length - SeriesFile.HeaderBytes) / SeriesFile.SlotBytes);
+                    first.Add(found.MinBy(f => f.Name, StringComparer.Ordinal)!.FullName);
+                }
+                if (OldestOf(tier, first) is { } at && (oldest is null || at < oldest)) oldest = at;
+            }
+            tiers.Add(new(name.Key, series, files, records, bytes, oldest, name.First().KeepDays));
+        }
+
+        var stats = Stats.Measure(folders, nowUtc);
+        var energy = Summaries.Measure(folders);
+        tiers.Add(stats.Tiers[0]);
+        for (var i = 0; i < EnergySpans.All.Count; i++)
+        {
+            var (a, b) = (stats.Tiers[i + 1], energy[i]);
+            tiers.Add(a with
+            {
+                Series = a.Series + b.Series, Files = a.Files + b.Files, Records = a.Records + b.Records, Bytes = a.Bytes + b.Bytes,
+                Oldest = a.Oldest is null || b.Oldest < a.Oldest ? b.Oldest : a.Oldest,
+            });
+        }
+        return new(tiers, stats.Due, stats.UpToDate, Summaries.Current()?.Through, RebuildAsked, nowUtc);
+    }
+
+    /// <summary>Is a series still being recorded: has it raw readings from the last few minutes, and from an earlier day?</summary>
+    internal bool Recording(string folder, DateTime nowUtc)
+    {
+        var today = ChunkName(Raw.Chunk, nowUtc);
+        try
+        {
+            var names = Directory.EnumerateFiles(Path.Combine(Root, folder, Raw.Folder), "*.rts").Select(Path.GetFileNameWithoutExtension).ToList();
+            return names.Contains(today) && File.GetLastWriteTimeUtc(Path.Combine(Root, folder, Raw.Folder, $"{today}.rts")) > nowUtc.AddMinutes(-15)
+                && names.Any(n => string.CompareOrdinal(n, today) < 0);
+        }
+        catch (IOException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
     }
 
     /// <summary>Fill the coarser tiers from the finer ones, for the recent buckets only.</summary>

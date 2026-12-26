@@ -90,7 +90,7 @@ public sealed class LocalHistoryWriterService(Config cfg, IFlowValueSource live,
         if (readings.Count > 0) store.WriteSweep(now, readings);
 
         // Rolling up and trimming are the same sweep's work, done rarely: both are idempotent.
-        if (now - keptUpTo >= Housekeeping && housekeeping.IsCompleted)
+        if ((now - keptUpTo >= Housekeeping || store.RebuildAsked) && housekeeping.IsCompleted)
         {
             keptUpTo = now;
             var series = readings.Select(r => (r.Node, r.Metric)).Distinct().ToList();
@@ -101,6 +101,11 @@ public sealed class LocalHistoryWriterService(Config cfg, IFlowValueSource live,
                     foreach (var (node, metric) in series)
                         store.Rollup(node, metric, now);
                     store.Trim(now);
+                    if (store.StartRebuild(now))
+                    {
+                        summarisedAt = DateTime.MinValue;
+                        Log.Information("Local history: rebuilding the summaries.");
+                    }
                     Summarise(data, now);
                     FillStats(series, now);
                 }

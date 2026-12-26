@@ -543,6 +543,7 @@ function wireHistoryProvider(sec: any) {
       fact('Size', size));
   }).catch(() => { where.hidden = true; });
 
+  historyBox(sec, 'Summaries').appendChild(historySummariesPanel());
   historyBox(sec, 'Copy history').appendChild(historyCopyPanel());
 }
 
@@ -562,6 +563,56 @@ function every(seconds: number) {
 function duration(ms: number) {
   const m = Math.round(ms / 60000);
   return m < 1 ? 'under a minute' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
+}
+
+const STORED_NAMES: Record<string, string> = {
+  raw: 'Raw', minute: 'Minute', hour: 'Hour', day: 'Day', daystats: 'Day min / max / avg / p90', week: 'Week', month: 'Month', year: 'Year',
+};
+
+const byteText = (n: number) => n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`;
+
+/// What the store holds per resolution and summary, how far the summaries are, and a rebuild.
+function historySummariesPanel() {
+  const wrap = el('div', { class: 'history-stored' });
+  const facts = el('div', { class: 'history-facts' });
+  const table = el('div', { style: { overflowX: 'auto' } }, el('div', { class: 'desc', text: 'Reading the store…' }));
+  const go = btn('Rebuild summaries');
+  go.title = 'Works out the summaries again from the readings still kept.';
+  wrap.append(facts, table, el('div', { class: 'ld-toolbar' }, go));
+  const fill = (box: any, ...content: any[]) => { box.innerHTML = ''; box.append(...content); };
+  let timer: any = null;
+  const refresh = async () => {
+    clearTimeout(timer);
+    let b: any;
+    try { b = (await api('/api/history/stats'))?.body; } catch { b = null; }
+    if (!b?.ok || !b.tiers) { fill(table, el('div', { class: 'desc', text: b?.message || 'Could not read the store.' })); return; }
+    const energyDone = b.energyThrough && b.energyThrough >= b.yesterday;
+    const pending = b.recording && (b.rebuildAsked || b.upToDate < b.series || !energyDone);
+    fill(facts,
+      fact('Status', !b.recording ? 'Not recording' : b.rebuildAsked ? 'Rebuild starting' : pending ? 'Backfilling' : 'Up to date'),
+      fact('Readings', `${b.upToDate.toLocaleString()} of ${b.series.toLocaleString()} series`, 'filled up to yesterday'),
+      fact('Energy totals', b.energyThrough ? `through ${b.energyThrough}` : 'not worked out yet'));
+    const head = el('tr', {}, ...['Resolution', 'Series', 'Files', 'Records', 'Size', 'Oldest', 'Kept for'].map((h, i) =>
+      el('th', { class: i > 0 && i < 5 ? 'num' : '', text: h, title: h === 'Records' ? 'Raw to Day count every slot, gaps included.' : '' })));
+    const rows = b.tiers.map((t: any) => el('tr', {},
+      el('td', { text: STORED_NAMES[t.name] || t.name }),
+      el('td', { class: 'num', text: t.series.toLocaleString() }),
+      el('td', { class: 'num', text: t.files ? t.files.toLocaleString() : t.records ? 'shared' : '0' }),
+      el('td', { class: 'num', text: t.records.toLocaleString() }),
+      el('td', { class: 'num', text: byteText(t.bytes) }),
+      el('td', { text: t.oldest ? (['week', 'month', 'year'].includes(t.name) ? String(t.oldest).slice(0, 10) : when(t.oldest)) : '—' }),
+      el('td', { text: t.keepDays ? `${t.keepDays.toLocaleString()} days` : 'off' })));
+    fill(table, el('table', { class: 'ld' }, el('thead', {}, head), el('tbody', {}, ...rows)));
+    go.disabled = !b.recording || b.rebuildAsked;
+    if (pending && wrap.isConnected) timer = setTimeout(refresh, 30_000);
+  };
+  go.onclick = async () => {
+    const r: any = await api('/api/history/rebuild', { method: 'POST' });
+    toast(r?.body?.message || 'Could not start the rebuild.', !!r?.body?.ok);
+    refresh();
+  };
+  refresh();
+  return wrap;
 }
 
 // Copy every node's history from one backend into another; only what the destination lacks is written.

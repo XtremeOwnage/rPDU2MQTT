@@ -4,14 +4,15 @@ using rPDU2MQTT.Core.Flow;
 namespace rPDU2MQTT.Core.History;
 
 /// <summary>Week, month and year totals of each node's daily energy: one file per node, beside its daily totals.</summary>
-public sealed class EnergySummaryStore(string root)
+public sealed class EnergySummaryStore(string root, SummaryKeep keep)
 {
+    private readonly SummaryKeep keep = keep;
     // A Sunday, so weeks count from it.
     private static readonly DateOnly Epoch = new(2000, 1, 2);
     private const string Name = "summary.rts";
 
     /// <summary>What the stored totals were worked out from, and how far they reach.</summary>
-    public sealed record Built(string Basis, DateOnly Through, IReadOnlyList<string> Nodes);
+    public sealed record Built(string Basis, DateOnly Through, IReadOnlyList<string> Nodes, SummaryKeep? Keep = null);
 
     private readonly object gate = new();
     private int generation;
@@ -29,7 +30,11 @@ public sealed class EnergySummaryStore(string root)
 
     public Built? Current()
     {
-        try { return File.Exists(IndexPath) ? JsonSerializer.Deserialize<Built>(File.ReadAllText(IndexPath)) : null; }
+        try
+        {
+            // Totals stored under other retention settings may lack some.
+            return File.Exists(IndexPath) && JsonSerializer.Deserialize<Built>(File.ReadAllText(IndexPath)) is { } built && built.Keep == keep ? built : null;
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { return null; }
     }
 
@@ -55,7 +60,7 @@ public sealed class EnergySummaryStore(string root)
             if (since != Generation) return false;
             Directory.CreateDirectory(root);
             var staged = IndexPath + ".tmp";
-            File.WriteAllText(staged, JsonSerializer.Serialize(built));
+            File.WriteAllText(staged, JsonSerializer.Serialize(built with { Keep = keep }));
             File.Move(staged, IndexPath, overwrite: true);
             return true;
         }
@@ -63,11 +68,59 @@ public sealed class EnergySummaryStore(string root)
 
     public void Write(string node, IEnumerable<(EnergySpan Span, DateOnly Start, double Total, int Days)> totals)
     {
-        var slots = totals.Select(t => (Slot: Slot(t.Span, t.Start), t.Total, t.Days)).Where(t => t.Slot >= 0).ToList();
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        Drop(node, today);
+        var slots = totals.Where(t => keep.Keeps(t.Span, t.Start.Year, today)).Select(t => (Slot: Slot(t.Span, t.Start), t.Total, t.Days)).Where(t => t.Slot >= 0).ToList();
         if (slots.Count == 0) return;
         // Slots are found by period, not by time: the header's interval is not used.
         var file = SeriesFile.Create(PathFor(node), 1, Epoch.ToDateTime(TimeOnly.MinValue));
         file.WriteMany(slots.SelectMany(t => new[] { (t.Slot, t.Days > 0 ? t.Total : double.NaN), (t.Slot + 1, (double)t.Days) }));
+    }
+
+    // The first days of the periods beginning in a year.
+    private static IEnumerable<DateOnly> In(EnergySpan span, int year)
+    {
+        var start = EnergySpans.StartOf(span, new DateOnly(year, 1, 1));
+        if (start.Year < year) start = EnergySpans.Next(span, start);
+        for (; start.Year == year; start = EnergySpans.Next(span, start)) yield return start;
+    }
+
+    // Clear the totals no longer kept.
+    private void Drop(string node, DateOnly today)
+    {
+        var gone = Enumerable.Range(2000, today.Year - 1999).SelectMany(y => EnergySpans.All.Where(s => !keep.Keeps(s, y, today)).SelectMany(s => In(s, y).Select(d => Slot(s, d))))
+            .Where(s => s >= 0).ToList();
+        if (gone.Count == 0) return;
+        var held = SeriesFile.Load(PathFor(node));
+        var clear = gone.Where(s => s + 1 < held.Length && !double.IsNaN(held[s])).SelectMany(s => new[] { (s, double.NaN), (s + 1, double.NaN) }).ToList();
+        if (clear.Count > 0) SeriesFile.Open(PathFor(node))?.WriteMany(clear);
+    }
+
+    /// <summary>What is stored per week, month and year, in that order.</summary>
+    internal IReadOnlyList<StoredTier> Measure(IReadOnlyList<string> folders)
+    {
+        var series = new int[3];
+        var records = new long[3];
+        var bytes = new long[3];
+        var oldest = new DateOnly?[3];
+        var thisYear = DateTime.UtcNow.Year;
+        foreach (var folder in folders)
+        {
+            var values = SeriesFile.Load(Path.Combine(root, folder, Name));
+            if (values.Length == 0) continue;
+            for (var i = 0; i < 3; i++)
+            {
+                var held = Enumerable.Range(2000, thisYear - 1999).SelectMany(y => In(EnergySpans.All[i], y))
+                    .Where(d => Slot(EnergySpans.All[i], d) is >= 0 and var s && s + 1 < values.Length && !double.IsNaN(values[s])).ToList();
+                if (held.Count == 0) continue;
+                series[i]++;
+                records[i] += held.Count;
+                bytes[i] += held.Count * 2L * SeriesFile.SlotBytes;
+                if (oldest[i] is null || held[0] < oldest[i]) oldest[i] = held[0];
+            }
+        }
+        return [.. EnergySpans.All.Select((s, i) => new StoredTier(s.ToString().ToLowerInvariant(), series[i], 0, records[i], bytes[i],
+            oldest[i]?.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc), keep.Of(s)))];
     }
 
     /// <summary>A node's stored totals, read once.</summary>
@@ -90,6 +143,7 @@ public sealed class EnergySummaryStore(string root)
     {
         private readonly HashSet<string> nodes = new(built.Nodes, StringComparer.OrdinalIgnoreCase);
         public DateOnly Through => built.Through;
+        public bool Keeps(EnergySpan span, DateOnly start) => store.keep.Keeps(span, start.Year, DateOnly.FromDateTime(DateTime.UtcNow));
         public bool Covers(string node) => nodes.Contains(node);
         public Func<EnergySpan, DateOnly, (double Total, int Days)?> Read(string node) => store.Read(node);
     }

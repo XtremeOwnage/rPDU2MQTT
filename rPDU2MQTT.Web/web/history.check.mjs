@@ -36,12 +36,19 @@ const week = {
 };
 
 const asked = [];
+let rebuilds = 0;
 const { sandbox, getEl } = makeDom({
   bodies: (url) => {
     if (url.includes('/api/flow?') || url.endsWith('/api/flow')) asked.push(url);
     if (url.includes('/api/history/store'))
       return { ok: true, path: '/data/history', fromEnvironment: true, recording: true, series: 42, bytes: 28 * 1024 * 1024,
                tiers: [{ name: 'raw', intervalSeconds: 10, keepDays: 7 }, { name: 'minute', intervalSeconds: 60, keepDays: 90 }] };
+    if (url.includes('/api/history/rebuild')) { rebuilds++; return { ok: true, message: 'Rebuilding the summaries.' }; }
+    if (url.includes('/api/history/stats'))
+      return { ok: true, recording: true, series: 9, upToDate: 4, energyThrough: '2026-08-06', yesterday: '2026-08-06', rebuildAsked: rebuilds > 0,
+               tiers: [{ name: 'raw', series: 42, files: 336, records: 123456, bytes: 27 * 1024 * 1024, oldest: '2026-08-01T00:00:00Z', keepDays: 7 },
+                       { name: 'month', series: 41, files: 0, records: 77, bytes: 4096, oldest: '2026-07-01T00:00:00Z', keepDays: 36500 },
+                       { name: 'year', series: 0, files: 0, records: 0, bytes: 0, oldest: null, keepDays: 0 }] };
     return url.includes('/api/schema') ? schema
       : url.includes('/api/instances') ? { ok: true, instances: [] }
       : url.includes('/api/config') ? { EnergyFlow: { Nodes: [], Links: [] }, History: { Enabled: true } }
@@ -216,10 +223,10 @@ if (!promField) fail('the History page does not render the Prometheus URL at all
 if (!emonPointer) fail('the History page never points at where EmonCMS is configured');
 if (!localField) fail('the History page does not say where the bridge keeps its own readings');
 // Each resolution's retention is a setting of its own, and all of them belong to the local store.
-const keepFields = ['LocalRawKeepDays', 'LocalMinuteKeepDays', 'LocalHourKeepDays', 'LocalDayKeepDays']
+const keepFields = ['LocalRawKeepDays', 'LocalMinuteKeepDays', 'LocalHourKeepDays', 'LocalDayKeepDays', 'LocalWeekKeepDays', 'LocalMonthKeepDays', 'LocalYearKeepDays']
   .map((name, i) => {
     const field = fieldFor(name);
-    if (!field) fail(`the History page has no retention setting for ${['raw', 'minute', 'hour', 'day'][i]} readings`);
+    if (!field) fail(`the History page has no retention setting for ${name} readings`);
     return field;
   });
 // …drawn together in a box of their own, named for what they are.
@@ -260,6 +267,17 @@ const whereText = where?.textContent || '';
 if (!/\/data\/history/.test(whereText)) fail(`the Local storage box does not say where the readings are being written: ${whereText}`);
 if (!/RPDU2MQTT_HISTORY_DIRECTORY/.test(whereText)) fail('the page does not say the directory came from the deployment');
 if (!/Series\s*42/.test(whereText) || !/28\.0 MB/.test(whereText)) fail(`the page does not say how much is stored: ${whereText}`);
+
+// What each resolution and summary holds, how far the backfill is, and a rebuild.
+const summaries = boxNamed('Summaries');
+for (const want of [/4 of 9 series/, /Backfilling/, /Raw\s*42\s*336\s*123,456\s*27\.0 MB/, /Month\s*41\s*shared\s*77\s*4 KB\s*2026-07-01/, /Year\s*0\s*0\s*0\s*0 B\s*—\s*off/])
+  if (!want.test(summaries?.textContent || '')) fail(`the Summaries box does not show ${want}: ${summaries?.textContent}`);
+for (const key of ['LocalWeekSummaries', 'LocalMonthSummaries', 'LocalYearSummaries'])
+  if (!summaries.contains(fieldFor(key))) fail(`${key} is not a switch in the Summaries box`);
+const rebuild = query(summaries, 'button', true).find(b => b.textContent === 'Rebuild summaries');
+rebuild.click();
+await new Promise(r => setTimeout(r, 50));
+if (rebuilds !== 1 || !rebuild.disabled) fail('Rebuild summaries did not start a rebuild');
 
 const provider = query(historySection, 'select', true)[0];
 if (!provider) fail('no provider control on the History page');

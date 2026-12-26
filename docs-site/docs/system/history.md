@@ -45,10 +45,27 @@ Provider `emoncms` uses the [EmonCMS](../destinations/emoncms.md) URL and key. P
 | Minutely retention (days) | `History.LocalMinuteKeepDays` | `90` | 1–3650 |
 | Hourly retention (days) | `History.LocalHourKeepDays` | `730` | 1–36500 |
 | Daily retention (days) | `History.LocalDayKeepDays` | `36500` | 1–36500 |
+| Weekly retention (days) | `History.LocalWeekKeepDays` | `36500` | 1–36500 |
+| Monthly retention (days) | `History.LocalMonthKeepDays` | `36500` | 1–36500 |
+| Yearly retention (days) | `History.LocalYearKeepDays` | `36500` | 1–36500 |
 
 Minute, hour and day tiers store the last reading in each bucket. A day begins at `EnergyFlow.Aggregation.PeriodStartHour` in `EnergyFlow.Aggregation.PeriodTimeZone`.
 
-Week, month and year totals of the daily energy are stored for every node and kept for good. Weeks run Sunday to Saturday. They are worked out again after each day ends, and after history is copied or a node is renamed.
+### Summaries
+
+| Field | Setting | Default |
+| --- | --- | --- |
+| Weekly summaries | `History.LocalWeekSummaries` | on |
+| Monthly summaries | `History.LocalMonthSummaries` | on |
+| Yearly summaries | `History.LocalYearSummaries` | on |
+
+- Off deletes the stored summaries of that length after the restart. Pages work the figures out from shorter summaries or readings, which takes longer.
+- Weekly, monthly and yearly summaries are dropped a whole year at a time.
+- The table shows series, files, records, size, oldest data and retention for each resolution. Records of raw to day count every slot, gaps included.
+- **Rebuild summaries** works them out again from the readings still kept. The min, max, average and p90 of a day whose raw readings are gone are left as they are.
+- API: `GET /api/history/stats`, `POST /api/history/rebuild`.
+
+Week, month and year totals of the daily energy are stored for every node. Weeks run Sunday to Saturday. They are worked out again after each day ends, and after history is copied or a node is renamed.
 
 Min, max, average, latest and p90 of every other reading, such as power and current, are stored per day, week, month and year, with the time of the min and max. Existing history is filled in from the finest tier still kept. Days older than the raw tier use one reading a minute, and days older than the minute tier one an hour, so a short peak on those days can be missed. A p90 over a week or month uses one reading a minute, and over a year one an hour.
 
@@ -85,6 +102,12 @@ History:
   LocalMinuteKeepDays: 90
   LocalHourKeepDays: 730
   LocalDayKeepDays: 36500
+  LocalWeekKeepDays: 36500
+  LocalMonthKeepDays: 36500
+  LocalYearKeepDays: 36500
+  LocalWeekSummaries: true
+  LocalMonthSummaries: true
+  LocalYearSummaries: true
   ToleranceSeconds: 30
 ```
 

@@ -148,4 +148,84 @@ public class ReadingStatsTests : IDisposable
         Assert.Equal(0, store.Stats.Fill("n", "energy", now));
         Assert.False(ReadingStatsStore.Holds("energy_d"));
     }
+
+    private LocalSeriesStore Store(SummaryKeep keep) => new(root, zone: Chicago, keep: keep);
+
+    [Fact]
+    public void SummariesTurnedOff_AreDeleted_AndRangesReadTheSame()
+    {
+        var store = Store();
+        store.Import("n", "realpower", Readings(), now);
+        store.Stats.Fill("n", "realpower", now);
+        (DateTime, DateTime)[] month = [(Local(2026, 10, 1), Local(2026, 11, 1))];
+        var stored = store.Stats.Read("n", "realpower", month, true, now)[0]!;
+
+        store = Store(new SummaryKeep(Week: 0, Month: 0, Year: 0));
+        store.Stats.Fill("n", "realpower", now);
+        var tiers = store.Measure(now).Tiers.ToDictionary(t => t.Name);
+        Assert.Equal((0, 0, 0), (tiers["week"].Records, tiers["month"].Records, tiers["year"].Records));
+        Assert.True(tiers["daystats"].Records > 55);
+        var got = store.Stats.Read("n", "realpower", month, true, now)[0]!;
+        Assert.Equal(stored with { Avg = 0 }, got with { Avg = 0 });
+        Assert.Equal(stored.Avg, got.Avg, 6);
+
+        // Back on, they are worked out again.
+        store = Store();
+        store.Stats.Fill("n", "realpower", now);
+        Assert.Equal(2, store.Measure(now).Tiers.Single(t => t.Name == "month").Records);
+        Assert.Equal(stored.Max, store.Stats.Read("n", "realpower", month, true, now)[0]!.Max);
+    }
+
+    [Fact]
+    public void ALongerPeriod_IsWorkedOut_WhenItsDaysAreNotKept()
+    {
+        var later = Local(2027, 1, 8, 14);
+        var store = Store(new SummaryKeep(Day: 1));
+        store.Import("n", "realpower", Readings(), later);
+        store.Stats.Fill("n", "realpower", later);
+        var tiers = store.Measure(later).Tiers.ToDictionary(t => t.Name);
+        Assert.Equal(0, tiers["daystats"].Records);
+        Assert.Equal(3, tiers["month"].Records);
+        Assert.Equal(1, tiers["year"].Records);
+        Assert.Equal((9000, spike), store.Stats.Read("n", "realpower", [(Local(2026, 10, 1), Local(2026, 11, 1))], false, later)[0] is { } s ? (s.Max, s.MaxAt) : default);
+    }
+
+    [Fact]
+    public void ARebuild_KeepsPeaksWhoseReadingsAreGone()
+    {
+        var store = Store();
+        store.Import("n", "realpower", Readings(), now);
+        // Between two minutes, so only the raw tier holds it.
+        var brief = now.AddDays(-3).AddSeconds(20);
+        store.Write("n", "realpower", brief, 7000);
+        store.Write("n", "realpower", brief.AddSeconds(30), 100);
+        store.Rollup("n", "realpower", now, 20000);
+        store.Stats.Fill("n", "realpower", now);
+
+        var later = now.AddDays(20);
+        store.Trim(later);
+        store.AskRebuild();
+        Assert.True(store.StartRebuild(later));
+        Assert.False(store.RebuildAsked);
+        store.Stats.Fill("n", "realpower", later);
+        var day = EnergyPeriod.PeriodStart(brief, Chicago);
+        Assert.Equal((7000, brief), store.Stats.Read("n", "realpower", [(day, EnergyPeriod.NextRollover(day, Chicago))], false, later)[0] is { } s ? (s.Max, s.MaxAt) : default);
+        Assert.Equal(7000, store.Stats.Read("n", "realpower", [(Local(2026, 11, 1), Local(2026, 12, 1))], false, later)[0]!.Max);
+    }
+
+    [Fact]
+    public void Measure_CountsWhatIsStored()
+    {
+        var store = Store();
+        store.Import("n", "realpower", Readings(), now);
+        Assert.Equal((1, 0), store.Measure(now) is var before ? (before.Series, before.UpToDate) : default);
+        store.Stats.Fill("n", "realpower", now);
+        var after = store.Measure(now);
+        Assert.Equal((1, 1), (after.Series, after.UpToDate));
+        var tiers = after.Tiers.ToDictionary(t => t.Name);
+        Assert.Equal(Local(2026, 9, 20, 6), tiers["minute"].Oldest);
+        Assert.Equal(Directory.GetFiles(root, "*.rts", SearchOption.AllDirectories).Length, after.Tiers.Sum(t => t.Files));
+        // September and October; 20 September to 19 November; the weeks from 20 September to 14 November.
+        Assert.Equal((2, 61, 8), (tiers["month"].Records, tiers["daystats"].Records, tiers["week"].Records));
+    }
 }

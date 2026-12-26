@@ -205,6 +205,32 @@ public class EnergySummaryTests : IDisposable
     }
 
     [Fact]
+    public async Task TotalsTurnedOff_AreAddedUpFromShorterOnes_AndComeBack()
+    {
+        var now = Local(2026, 7, 10, 15);
+        Fill(Store(), "a", Local(2026, 1, 1), now, _ => 1, Chicago);
+        var (shape, nodes) = Flow("a");
+        var months = EnergyTotals.Group(EnergySpan.Month, EnergyPeriod.RecentPeriodEnds(now, Chicago, 0, 190)).Select(g => g.Days).ToList();
+        long[] stored = [];
+        double[] expected = [];
+        foreach (var keep in new[] { new SummaryKeep(), new SummaryKeep(Week: 0, Month: 0, Year: 0), new SummaryKeep() })
+        {
+            var store = new LocalSeriesStore(root, zone: Chicago, keep: keep);
+            var (totals, _) = Reader(store);
+            var builder = new EnergySummaryBuilder(store, totals);
+            Assert.True(builder.Due(shape, nodes, now));
+            Assert.True(await builder.BuildAsync(shape, nodes, now, default));
+            var records = store.Measure(now).Tiers.Where(t => t.Name is "week" or "month").Select(t => t.Records).ToArray();
+            if (stored.Length == 0) stored = records;
+            Assert.Equal(keep.Month == 0 ? [0, 0] : stored, records);
+            var read = (await totals.ReadAsync(shape, nodes, months, now, default)).Select(t => t.Values["a"]).ToArray();
+            if (expected.Length == 0) expected = read;
+            Assert.Equal(expected, read);
+        }
+        Assert.True(stored[1] >= 6);
+    }
+
+    [Fact]
     public async Task APastMonth_EndingAMomentBeforeMidnight_IsOneStoredTotal()
     {
         var store = Store();
