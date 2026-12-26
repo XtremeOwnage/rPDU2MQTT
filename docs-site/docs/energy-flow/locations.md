@@ -4,7 +4,7 @@ title: Locations
 
 # Locations
 
-**Energy Flow › Locations**. Sites, floors, rooms and areas, with each place's total and nodes. Bundled plugin: `plugins/rPDU2MQTT.Plugin.Locations`.
+**Dashboards › Locations**. Sites, floors, rooms and areas, with each place's total and nodes. Bundled plugin: `plugins/rPDU2MQTT.Plugin.Locations`.
 
 | Part | |
 | --- | --- |

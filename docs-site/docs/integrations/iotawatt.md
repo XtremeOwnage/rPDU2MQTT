@@ -28,7 +28,7 @@ IoTaWatt inputs and outputs read directly over the device's local [query API](ht
 
 ## Bind a node to a series
 
-**Energy Flow › Nodes**, **Edit** the node, **+ Add binding**.
+**Energy Setup › Nodes**, **Edit** the node, **+ Add binding**.
 
 1. Pick the metric, then **IoTaWatt series** as the type.
 2. Pick the series. The list comes from the device, with each series' current value.
@@ -51,7 +51,7 @@ Energy is IoTaWatt's watt-hours over a range, converted to kWh. No integrator is
 | Counter | Reads | Use |
 | --- | --- | --- |
 | `lifetime` (default) | Wh since **Energy Since**. Blank pins the first poll's time and keeps it across restarts. | Normal choice. The bridge measures its rise. |
-| `period` | Wh since the day boundary set under **Energy Flow › Settings** (**Day ends at**, **Time zone**) | Today's total, including the hours before the binding was added |
+| `period` | Wh since the day boundary set under **Energy Setup › Settings** (**Day ends at**, **Time zone**) | Today's total, including the hours before the binding was added |
 
 Set **Energy Since** to an earlier date to count from there.
 

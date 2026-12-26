@@ -6,7 +6,7 @@ title: Panels and circuits
 
 ## Breaker Panels
 
-**Energy Flow › Breaker Panels**. One directory per panel: odd slots down the left, even down the right. Each breaker shows live power or current, wire, rating, gauge and what it feeds.
+**Dashboards › Breaker Panels**. One directory per panel: odd slots down the left, even down the right. Each breaker shows live power or current, wire, rating, gauge and what it feeds.
 
 ![Panel schedule](../assets/screenshots/panel-schedule.webp)
 
@@ -145,7 +145,7 @@ EnergyFlow:
 
 ## Circuit Finder
 
-**Energy Flow › Circuit Finder**. Find which channel a load is on by switching the load.
+**Tools › Circuit Finder**. Find which channel a load is on by switching the load.
 
 ![Circuit Finder](../assets/screenshots/circuit-finder.webp)
 

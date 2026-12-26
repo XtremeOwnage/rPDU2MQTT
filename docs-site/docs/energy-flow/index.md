@@ -22,7 +22,7 @@ A hierarchy of nodes: grid, solar, battery, inverter, panels, breakers, loads. P
 
 ## Energy
 
-**Energy Flow › Energy**. Live or today's energy for Solar, Battery, Grid and Home. **History** shows a past moment. Click a tile for that node's day.
+**Dashboards › Energy**. Live or today's energy for Solar, Battery, Grid and Home. **Historical** in the header shows a [past time](../system/history.md#showing-the-past). Click a tile for that node's day.
 
 ![Energy page](../assets/screenshots/energy.webp)
 
@@ -30,7 +30,7 @@ A tile shows a gauge when the node has **Gauge max** set on [Nodes](nodes.md).
 
 ## Balance
 
-**Energy Flow › Balance**. Which nodes are summed into each site total. Used by Energy, Overview, Trends, self-sufficiency and the Home Assistant Energy Dashboard.
+**Energy Setup › Balance**. Which nodes are summed into each site total. Used by Energy, Overview, Trends, self-sufficiency and the Home Assistant Energy Dashboard.
 
 ![Energy balance page](../assets/screenshots/balance.webp)
 
@@ -77,6 +77,8 @@ A live source always wins over the mode.
 
 **Inputs wired in** in the [node editor](nodes.md#node-editor) sets how the nodes feeding a node combine.
 
+![Node editor with Inputs wired in set to Series](../assets/screenshots/node-editor-wiring.webp)
+
 | Metric | Series | Parallel |
 | --- | --- | --- |
 | Voltage | Sum | Highest input |
@@ -88,6 +90,10 @@ A live source always wins over the mode.
 - Every input must feed only this node. When some are not reporting, the rest are used and the node is marked partly reporting.
 - Example, two PV strings on one MPPT: the panels of each string in series, the strings into the MPPT in parallel.
 - Strings made on the Solar Array page, and nodes tagged `pv-string`, are in series.
+
+On the [Map](flow.md#map):
+
+![Two strings of eight panels in parallel on MPPT 1, one string on MPPT 2](../assets/screenshots/flow-map-wiring.webp)
 
 ```yaml
 EnergyFlow:
