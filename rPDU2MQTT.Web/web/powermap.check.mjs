@@ -87,6 +87,14 @@ const cable = (to) => query(sec, 'g', true).find(g => g.attrs['data-to'] === to)
 if (Math.abs(widthOf('pdu:rack-2') / widthOf('pdu:rack-1') - 294 / 134) > 0.1) fail(`294 W and 134 W are drawn ${widthOf('pdu:rack-2')} and ${widthOf('pdu:rack-1')} wide`);
 if (!query(cable('pdu:rack-2'), 'path', true)[1].attrs.d || query(cable('device:old nas'), 'path', true)[1].attrs.d) fail('the arrows do not show which cables carry load');
 
+// Horizontal puts what a panel feeds to its right.
+const way = (v) => { const r = query(sec, 'input', true).find(i => (i.name || i.attrs.name) === 'flow-map-direction' && (i.value || i.attrs.value) === v); r.checked = true; r.onchange(); };
+const boxOf = (id) => query(card(id), 'rect', true)[0].attrs;
+if (!(Number(boxOf('pdu:rack-2').y) > Number(boxOf('panel').y))) fail('the map does not start vertical');
+way('across');
+if (!(Number(boxOf('pdu:rack-2').x) > Number(boxOf('panel').x) + Number(boxOf('panel').width))) fail('the horizontal map does not run to the right');
+way('down');
+
 // The wheel zooms about the pointer, a drag pans, and a drag is not a click.
 const pane = query(sec, '.pm-pane', true)[0];
 pane.clientWidth = 800; pane.clientHeight = 600;

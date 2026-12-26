@@ -317,7 +317,7 @@ export function makeFlowMap(menu: any, active: () => boolean, onStill: () => voi
     if (!d || !root) return;
     map = powerMap(steady(d), d.live ? devices : [], wiring, d.metric);
     const tight = sizeCables();
-    const layout = JSON.stringify([map.nodes.map(n => [n.id, n.label, n.kind]), map.edges.map(e => [e.from, e.to, e.outlet])]);
+    const layout = JSON.stringify([d.direction, map.nodes.map(n => [n.id, n.label, n.kind]), map.edges.map(e => [e.from, e.to, e.outlet])]);
     if (layout !== drawn || tight) { redraw(); drawn = layout; }
     paint();
     refocus();
@@ -368,6 +368,7 @@ export function makeFlowMap(menu: any, active: () => boolean, onStill: () => voi
       const at = pmLayout(trial, w, h, d.direction);
       return pmWhole(at.width, at.height, w, h, 0, 0, Infinity).z;
     },
+    chosen: () => !!zoom?.chosen(),
     scale: () => zoom ? zoom.view().z : 1,
     busy: () => !!zoom?.busy(),
     trace: (id: string) => { traced = traced === id ? null : id; sought = ''; if (find) find.value = ''; refocus(); },

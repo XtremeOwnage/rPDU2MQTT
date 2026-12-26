@@ -49,7 +49,7 @@ Each row is a view with its address. **Copy** copies the address. The checkbox t
 | Sources, Destinations | Sunburst, Treemap | Draws both halves, or one filling the screen |
 | Hide, Hide under | Diagrams | Leaves out empty, no-data or small nodes. **Adaptive** leaves out the smallest nodes, up to 5% of the total, only when the text would not fit at its set size |
 | Routing | Sankey | Curved or wiring |
-| Direction | Map | Down, across, or auto for whichever is larger on the display |
+| Direction | Map | Vertical, horizontal, or auto for whichever is larger on the display |
 | Expanded groups | Diagrams | Groups drawn as their members. **All** includes groups added later |
 | Text size | Diagrams, Floor Plan | 50 to 300% |
 | Reading | Solar Array | Power, volts, amps, temperature or deviation |
