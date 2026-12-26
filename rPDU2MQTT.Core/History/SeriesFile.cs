@@ -27,6 +27,9 @@ public sealed class SeriesFile
     public int IntervalSeconds { get; }
     public DateTime Start { get; }
 
+    // The readings of a file read whole, when it was.
+    private double[]? held;
+
     private SeriesFile(string path, int intervalSeconds, DateTime start)
     {
         Path = path;
@@ -69,7 +72,12 @@ public sealed class SeriesFile
     }
 
     /// <summary>Read a chunk's header, or null when the file is missing, too short, or not one of ours.</summary>
-    public static SeriesFile? Open(string path)
+    public static SeriesFile? Open(string path) => Open(path, 0);
+
+    /// <summary>Open a chunk for reading only. A small one is read whole, so its readings need no second open.</summary>
+    public static SeriesFile? Snapshot(string path) => Open(path, 128 * 1024);
+
+    private static SeriesFile? Open(string path, int wholeUpTo)
     {
         try
         {
@@ -81,7 +89,15 @@ public sealed class SeriesFile
             var interval = BinaryPrimitives.ReadInt32LittleEndian(header[12..]);
             if (interval <= 0) return null;
             var start = DateTimeOffset.FromUnixTimeSeconds(BinaryPrimitives.ReadInt64LittleEndian(header[16..])).UtcDateTime;
-            return new SeriesFile(path, interval, start);
+            var file = new SeriesFile(path, interval, start);
+            if (stream.Length <= wholeUpTo)
+            {
+                var bytes = new byte[(stream.Length - HeaderBytes) / SlotBytes * SlotBytes];
+                stream.ReadExactly(bytes);
+                file.held = new double[bytes.Length / SlotBytes];
+                for (var i = 0; i < file.held.Length; i++) file.held[i] = BinaryPrimitives.ReadDoubleLittleEndian(bytes.AsSpan(i * SlotBytes));
+            }
+            return file;
         }
         catch (IOException) { return null; }
         catch (UnauthorizedAccessException) { return null; }
@@ -90,6 +106,7 @@ public sealed class SeriesFile
     /// <summary>How many slots the file holds. A half-written slot at the end is not one of them.</summary>
     public long Slots()
     {
+        if (held is not null) return held.Length;
         try
         {
             var length = new FileInfo(Path).Length;
@@ -161,6 +178,11 @@ public sealed class SeriesFile
         var values = new double[Math.Max(0, count)];
         Array.Fill(values, double.NaN);
         if (count <= 0 || slot < 0) return values;
+        if (held is not null)
+        {
+            if (slot < held.Length) held.AsSpan((int)slot, (int)Math.Min(count, held.Length - slot)).CopyTo(values);
+            return values;
+        }
 
         try
         {

@@ -141,7 +141,20 @@ public sealed class LocalSeriesStore
     }
 
     private SeriesFile Chunk(string node, string metric, SeriesTier tier, DateTime stamp)
-        => SeriesFile.Create(PathFor(node, metric, tier, stamp), tier.IntervalSeconds, ChunkStart(tier.Chunk, stamp));
+    {
+        var chunk = SeriesFile.Create(PathFor(node, metric, tier, stamp), tier.IntervalSeconds, ChunkStart(tier.Chunk, stamp));
+        recent.Wrote(FolderFor(node, metric));
+        return chunk;
+    }
+
+    // Day files and the list of series, kept for a few seconds: one page reads them several times.
+    private readonly RecentReads recent = new();
+
+    private SeriesFile? Snapshot(string node, string metric, SeriesTier tier, DateTime stamp)
+    {
+        var path = PathFor(node, metric, tier, stamp);
+        return tier == Day ? recent.Get(FolderFor(node, metric), path, () => SeriesFile.Snapshot(path)) : SeriesFile.Snapshot(path);
+    }
 
     private SeriesFile? ExistingChunk(string node, string metric, SeriesTier tier, DateTime stamp)
         => SeriesFile.Open(PathFor(node, metric, tier, stamp));
@@ -203,6 +216,7 @@ public sealed class LocalSeriesStore
             }
             Stats.Reset(node, metric, points.Select(r => r.At));
             if (firstDays) RollupDays(node, metric, nowUtc, int.MaxValue);
+            recent.Forget(FolderFor(node, metric));
         }
         return written;
     }
@@ -275,7 +289,7 @@ public sealed class LocalSeriesStore
     {
         var values = new double[steps.Count];
         Array.Fill(values, double.NaN);
-        if (steps.Count == 0) return values;
+        if (steps.Count == 0 || !recent.Has(FolderFor(node, metric), Folders)) return values;
 
         var now = nowUtc ?? DateTime.UtcNow;
         // The widest gap: the period in progress and a daylight-saving day are shorter than the rest.
@@ -286,13 +300,13 @@ public sealed class LocalSeriesStore
         var reach = tier == Day ? Math.Max(0, stepSeconds / tier.IntervalSeconds - 1) : Math.Max(LookBack(tier), stepSeconds / tier.IntervalSeconds);
 
         // Walked chunk by chunk: the steps of one file are read in one pass rather than a seek per step.
-        var present = ChunksIn(node, metric, tier);
+        var present = Present(node, metric, tier);
         var at = 0;
         while (at < steps.Count)
         {
             var stamp = tier.Stamp(steps[at]);
             var chunkStart = ChunkStart(tier.Chunk, stamp);
-            var chunk = present.Contains(ChunkName(tier.Chunk, stamp)) ? ExistingChunk(node, metric, tier, stamp) : null;
+            var chunk = present.Contains(ChunkName(tier.Chunk, stamp)) ? Snapshot(node, metric, tier, stamp) : null;
             var last = at;
             while (last + 1 < steps.Count && ChunkStart(tier.Chunk, tier.Stamp(steps[last + 1])) == chunkStart) last++;
 
@@ -334,6 +348,9 @@ public sealed class LocalSeriesStore
         return (step - start).TotalSeconds <= toleranceSeconds ? start.AddTicks(-1) : null;
     }
 
+    private HashSet<string> Present(string node, string metric, SeriesTier tier)
+        => tier == Day ? recent.Get(FolderFor(node, metric), "", () => ChunksIn(node, metric, tier)) : ChunksIn(node, metric, tier);
+
     // One directory listing instead of a failed open per missing chunk.
     private HashSet<string> ChunksIn(string node, string metric, SeriesTier tier)
     {
@@ -357,11 +374,11 @@ public sealed class LocalSeriesStore
             wanted.Add((i, tier.Stamp(end.AddTicks(-1))));
         }
         if (wanted.Count == 0) return;
-        var present = ChunksIn(node, metric, tier);
+        var present = Present(node, metric, tier);
         foreach (var group in wanted.GroupBy(w => ChunkStart(tier.Chunk, w.At)))
         {
             if (!present.Contains(ChunkName(tier.Chunk, group.Key))) continue;
-            var chunk = ExistingChunk(node, metric, tier, group.Key);
+            var chunk = Snapshot(node, metric, tier, group.Key);
             if (chunk is null) continue;
             var lo = Math.Max(0, group.Min(w => chunk.SlotOf(w.At)) - back);
             var hi = group.Max(w => chunk.SlotOf(w.At));
@@ -394,7 +411,7 @@ public sealed class LocalSeriesStore
         var (from, to) = (tier.Stamp(fromUtc), tier.Stamp(toUtc.AddTicks(-1)));
         for (var chunkAt = ChunkStart(tier.Chunk, from); chunkAt <= to; chunkAt = Next(tier.Chunk, chunkAt))
         {
-            var chunk = ExistingChunk(node, metric, tier, chunkAt);
+            var chunk = Snapshot(node, metric, tier, chunkAt);
             if (chunk is null) continue;
             var first = Math.Max(0, chunk.SlotOf(from));
             var last = Math.Min(chunk.Slots() - 1, chunk.SlotOf(to));
@@ -498,6 +515,7 @@ public sealed class LocalSeriesStore
                     Stats.Reset(from, metric);
                     Stats.Reset(to, metric);
                 }
+            recent.Clear();
         }
         return moved;
     }
@@ -716,6 +734,7 @@ public sealed class LocalSeriesStore
                 var chunk = Chunk(node, metric, Day, group.Key);
                 chunk.WriteMany(group.Select(f => (chunk.SlotOf(f.Key), f.Value)));
             }
+            recent.Forget(FolderFor(node, metric));
         }
     }
 
@@ -773,6 +792,7 @@ public sealed class LocalSeriesStore
                     catch (IOException) { /* in use: the next sweep gets it */ }
                 }
             }
+        if (gone > 0) recent.Clear();
         return gone;
     }
 }
