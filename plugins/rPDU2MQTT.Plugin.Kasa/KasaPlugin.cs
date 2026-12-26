@@ -121,6 +121,7 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
             state.LastReadUtc = DateTime.UtcNow;
             state.Error = null;
             var device = ToDevice(d, strip, meters);
+            device.IpAddress = await AddressAsync(d.Host.Trim(), timeout.Token);
             device.Tags = Clean(s.DeviceTags);
             device.OutletTags = Clean(s.OutletTags);
             return device;
@@ -134,6 +135,18 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
         }
     }
 
+    /// <summary>The IP address behind <paramref name="host"/>, or null when it does not resolve.</summary>
+    private static async Task<string?> AddressAsync(string host, CancellationToken ct)
+    {
+        if (System.Net.IPAddress.TryParse(host, out var ip)) return ip.ToString();
+        try
+        {
+            var found = await System.Net.Dns.GetHostAddressesAsync(host, ct);
+            return (found.FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork) ?? found.FirstOrDefault())?.ToString();
+        }
+        catch (SocketException) { return null; }
+    }
+
     internal static Device ToDevice(KasaDevice d, KasaStrip strip, IReadOnlyList<KasaMeter> meters)
     {
         var name = EntityName(Key(d));
@@ -143,6 +156,7 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
             Key = Key(d), Name = display, Label = display, State = "normal", Type = strip.Model,
             Entity_Name = name, Entity_DisplayName = display, Entity_Make = "TP-Link", Entity_Model = strip.Model,
             Upstream = Blank(d.Upstream), Location = Blank(d.Location), Controllable = d.ActionsEnabled,
+            MacAddress = strip.Mac, Firmware = Blank(strip.Firmware), Hardware = Blank(strip.Hardware),
         };
         foreach (var o in strip.Outlets)
         {

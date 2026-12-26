@@ -13,14 +13,7 @@ using rPDU2MQTT.Integrations.Prometheus;
 namespace rPDU2MQTT.Integrations.Prometheus;
 
 /// <summary>
-/// Prometheus: a destination (a scrape endpoint and/or a Pushgateway) and a history provider (reading the
-/// series back), as one integration.
-///
-/// <para>
-/// It is the proving case for the plugin contracts precisely because it is two capabilities on one vendor
-/// with one config section — the arrangement a one-interface-per-plugin model could not express without
-/// splitting it into two plugins an operator thinks of as one.
-/// </para>
+/// Prometheus as a destination (scrape endpoint, Pushgateway) and a history provider.
 /// <para>
 /// Gauges live for the process, and every replica serves its own <c>/metrics</c>, so this is the
 /// destination that is deliberately <b>not</b> leader-gated.
@@ -36,9 +29,7 @@ public sealed class PrometheusIntegration : IIntegration, IMeasurementDestinatio
     private bool started;
 
     /// <param name="http">
-    /// Optional so the integration can be constructed by the registry's reflection pass without the host
-    /// having to register an HttpClient purely for it; a plugin that needs one and is not given one owns a
-    /// bounded default rather than failing to activate.
+    /// Optional; a bounded default is used when absent.
     /// </param>
     public PrometheusIntegration(Config cfg, HttpClient? http = null)
     {
@@ -65,9 +56,7 @@ public sealed class PrometheusIntegration : IIntegration, IMeasurementDestinatio
             : Task.FromResult((true, c.Prometheus.Exporter ? $"serving :{c.Prometheus.Port}/metrics" : "push only"));
 
     /// <summary>
-    /// Prometheus is healthy when it is serving or pushing — its own answer, because "exporting" here means
-    /// the endpoint is up on THIS process, not that anything scraped it. A scrape nobody performed is not a
-    /// fault of this bridge.
+    /// Healthy when this process is serving or pushing.
     /// </summary>
     public IntegrationHealth Status(Config c)
     {
@@ -80,8 +69,7 @@ public sealed class PrometheusIntegration : IIntegration, IMeasurementDestinatio
     // --- Destination ----------------------------------------------------------------------------------
 
     /// <summary>
-    /// Every replica serves its own <c>/metrics</c>, so every replica refreshes its own gauges. Gating this
-    /// on leadership would leave a scrape of any other pod reading whatever it last held the lease for.
+    /// Every replica serves its own <c>/metrics</c>.
     /// </summary>
     public bool LeaderGated => false;
 
@@ -113,8 +101,30 @@ public sealed class PrometheusIntegration : IIntegration, IMeasurementDestinatio
             if (gauges.TryGetValue(name, out var g))
                 Prune(g, set);
 
+        ExportDevices(pass);
         ExportFlowTiers(pass);
         return Task.CompletedTask;
+    }
+
+    private const string DeviceInfoName = "rpdu2mqtt_device_info";
+
+    /// <summary>One series per device, always 1, carrying its addresses as labels.</summary>
+    private void ExportDevices(ExportPass pass)
+    {
+        if (!gauges.TryGetValue(DeviceInfoName, out var gauge))
+            gauges[DeviceInfoName] = gauge = Metrics.CreateGauge(DeviceInfoName, "Devices read by rPDU2MQTT.",
+                "instance", "device", "device_name", "make", "model", "ip", "mac");
+
+        var written = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var s in pass.Snapshots)
+            foreach (var d in s.Data.Devices)
+            {
+                string[] values = [s.InstanceId, d.Entity_Name ?? d.Key ?? "", d.Entity_DisplayName ?? "", d.Entity_Make ?? "", d.Entity_Model ?? "",
+                    d.IpAddress ?? "", d.MacAddress ?? ""];
+                gauge.WithLabels(values).Set(1);
+                written.Add(LabelKey(values));
+            }
+        Prune(gauge, written);
     }
 
     /// <summary>
@@ -148,8 +158,6 @@ public sealed class PrometheusIntegration : IIntegration, IMeasurementDestinatio
     }
 
     // --- History --------------------------------------------------------------------------------------
-    // Delegated rather than reimplemented: the reader already exists and reads the same metric names this
-    // destination writes, through MetricsHelper.PrometheusFlowMetricName.
 
     public Task<IReadOnlyDictionary<string, double>> ValuesAtAsync(
         IReadOnlyCollection<string> nodeIds, string metric, DateTime atUtc, CancellationToken ct)
@@ -164,8 +172,7 @@ public sealed class PrometheusIntegration : IIntegration, IMeasurementDestinatio
     // --- The scrape endpoint and the pusher -----------------------------------------------------------
 
     /// <summary>
-    /// Started on the first pass rather than in the constructor, so a port that is already taken fails
-    /// where it can be reported against this integration instead of during service registration.
+    /// Starts the servers on the first pass.
     /// </summary>
     private void EnsureServers()
     {
@@ -242,9 +249,7 @@ public sealed class PrometheusIntegration : IIntegration, IMeasurementDestinatio
     }
 
     /// <summary>
-    /// The gauge for a metric name, created on first use. Its HELP text is the measurement said in English
-    /// with its unit (#206), so a series is readable in Grafana's metric browser without knowing this
-    /// project's vocabulary.
+    /// The gauge for a metric name, created on first use.
     /// </summary>
     private Gauge GetGauge(string name, string[] labelNames, MeasurementReading reading)
     {
@@ -277,7 +282,5 @@ public sealed class PrometheusIntegration : IIntegration, IMeasurementDestinatio
     }
 
     private static string HierarchyFor(Dictionary<string, string> map, MeasurementReading r)
-        // The reading knows which node it is; it used to be rebuilt here from Device + Number, one of the
-        // two places that had to remember Number is 1-based and the graph's key is 0-based.
         => map.TryGetValue(r.NodeId, out var tier) ? tier : string.Empty;
 }

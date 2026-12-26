@@ -29,6 +29,16 @@ public static class FlowSpan
         return (totals, days);
     }
 
+    /// <summary>Each day with every untracked node worked out from that day's readings, and dropped where it can't be.</summary>
+    public static IReadOnlyList<IReadOnlyDictionary<string, double>> WithSlices(
+        FlowGraph shape, Models.Config.EnergyFlowConfig flow, IReadOnlyList<IReadOnlyDictionary<string, double>> perDay)
+    {
+        var slices = UntrackedSeries.Slices(shape, flow);
+        var plans = UntrackedSeries.For(shape, slices);
+        return UntrackedSeries.ApplyDaily(plans, [.. perDay.Select(day => (IReadOnlyDictionary<string, double>)day
+            .Where(kv => !slices.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase))]);
+    }
+
     /// <summary>
     /// The nodes whose window is short, with the number of days each actually covered. Empty when every
     /// node that reported at all reported for the whole window.

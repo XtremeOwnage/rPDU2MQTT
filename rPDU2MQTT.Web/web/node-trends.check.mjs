@@ -8,17 +8,17 @@ const schema = JSON.parse(await readFile(new URL('./schema.fixture.json', import
   .filter(n => n.key !== '_README');
 const fail = (m) => { console.error('node trends check FAILED: ' + m); process.exit(1); };
 
-// Day-end readings of the energy counter
+// Daily totals
 const series = {
-  ok: true, metric: 'energy', units: 'kWh', source: 'prometheus',
-  days: ['2026-07-31', '2026-08-01', '2026-08-02', '2026-08-03', '2026-08-04', '2026-08-05', '2026-08-06', '2026-08-07'],
+  ok: true, metric: 'energy_d', units: 'kWh', source: 'prometheus',
+  days: ['2026-08-01', '2026-08-02', '2026-08-03', '2026-08-04', '2026-08-05', '2026-08-06', '2026-08-07'],
   partial: '2026-08-07',
   series: [
-    { node: 'solar', label: 'Solar', kind: 'solar', tags: ['roof'], values: [100, 130, 162, null, 200, 228, 262, 297] },
-    { node: 'grid', label: 'Grid', kind: 'grid', values: [50, 55, 59, null, 70, 79, 85, 88] },
-    { node: 'battery', label: 'Battery', kind: 'battery', values: [20, 28, 37, null, 50, 57, 59, 65] },
-    { node: 'battery#in', label: 'Battery (charging)', kind: 'battery', values: [30, 40, 51, null, 60, 69, 72, 80] },
-    { node: 'grid#in', label: 'Grid (export)', kind: 'grid', values: [5, 6, 8, null, 10, 14, 14, 15] },
+    { node: 'solar', label: 'Solar', kind: 'solar', tags: ['roof'], values: [30, 32, null, null, 28, 34, 35] },
+    { node: 'grid', label: 'Grid', kind: 'grid', values: [5, 4, null, null, 9, 6, 3] },
+    { node: 'battery', label: 'Battery', kind: 'battery', values: [8, 9, null, null, 7, 2, 6] },
+    { node: 'battery#in', label: 'Battery (charging)', kind: 'battery', values: [10, 11, null, null, 9, 3, 8] },
+    { node: 'grid#in', label: 'Grid (export)', kind: 'grid', values: [1, 2, null, null, 4, 0, 1] },
   ],
 };
 
@@ -103,8 +103,8 @@ if (!sec) fail('clicking Node Trends activated no section');
 // Charts are found by position, so they are looked for among the charts
 const chartsOf = (s) => query(s, '.trend-charts') || s;
 if (!asked.length) fail('the page charted nothing — no series was requested');
-// Thirty days of the energy counter
-if (!/days=31/.test(asked[0]) || !/metric=energy(&|$)/.test(asked[0])) fail(`the default range was not requested as the energy counter: ${asked[0]}`);
+// Thirty daily totals
+if (!/days=30/.test(asked[0]) || !/metric=energy_d(&|$)/.test(asked[0])) fail(`the default range was not requested as daily totals: ${asked[0]}`);
 // Across days, auto means one total per day, so no step is sent.
 if (/step=/.test(asked[0])) fail(`a per-day window was sampled instead of totalled: ${asked[0]}`);
 
@@ -155,7 +155,7 @@ for (const g of gapBars) {
 }
 
 const hits = query(byNode, 'rect', true).filter(r => (r.attrs.class || '') === 'trend-hit');
-if (hits.length !== series.days.length - 1) fail(`expected one hover target per day, found ${hits.length}`);
+if (hits.length !== series.days.length) fail(`expected one hover target per day, found ${hits.length}`);
 hits.find(h => h.attrs['data-day'] === '2026-08-05').dispatch('mouseenter', { clientX: 100, clientY: 100 });
 const cardEl = query(sandbox.document.body, '.trend-card');
 if (!cardEl || !cardEl.classList.contains('show')) fail('hovering a day showed nothing');

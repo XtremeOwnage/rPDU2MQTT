@@ -19,6 +19,10 @@ public static class LocationState
 public sealed record LocationTotal(string Id, double? Value, string State, IReadOnlyList<string> Nodes,
     IReadOnlyList<string> Missing, IReadOnlyList<string> Split)
 {
+    /// <summary>The readings the value is the sum of.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<EnergyPart> Parts { get; init; } = [];
+
     public static LocationTotal Unmetered(string id) => new(id, null, LocationState.Unmetered, [], [], []);
 }
 
@@ -72,6 +76,7 @@ public static class LocationRollup
         if (inside.Count == 0) return LocationTotal.Unmetered(id);
 
         double total = 0;
+        var parts = new List<EnergyPart>();
         var missing = new List<string>();
         var split = new List<string>();
 
@@ -82,7 +87,7 @@ public static class LocationRollup
             // Fed only from within: its reading is already in its feeder's, and cancels against what left it.
             if (fedInside == feeders.Count && feeders.Count > 0) continue;
             if (fedInside > 0) { split.Add(n); continue; }
-            if (valueOf(n) is { } v) total += v; else missing.Add(n);
+            if (valueOf(n) is { } v) { total += v; parts.Add(new(n, v)); } else missing.Add(n);
         }
 
         var leaving = inside.SelectMany(n => topology.Children(n)).Where(c => !inside.Contains(c)).Distinct(Ids).OrderBy(x => x, Ids);
@@ -91,11 +96,11 @@ public static class LocationRollup
             var value = valueOf(c);
             // A node fed from both sides of the line takes an unknown share from each, unless it draws nothing.
             if (topology.Feeders(c).Any(f => !inside.Contains(f)) && value is not 0) { split.Add(c); continue; }
-            if (value is { } v) total -= v; else missing.Add(c);
+            if (value is { } v) { total -= v; parts.Add(new(c, v, Leaving: true)); } else missing.Add(c);
         }
 
         var known = missing.Count == 0 && split.Count == 0;
         return new LocationTotal(id, known ? total : null, known ? LocationState.Known : LocationState.Unknown,
-            inside.OrderBy(x => x, Ids).ToList(), missing, split.Distinct(Ids).ToList());
+            inside.OrderBy(x => x, Ids).ToList(), missing, split.Distinct(Ids).ToList()) { Parts = parts };
     }
 }

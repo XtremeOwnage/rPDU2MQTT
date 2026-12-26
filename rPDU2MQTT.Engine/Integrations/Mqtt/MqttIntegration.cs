@@ -38,6 +38,7 @@ public sealed class MqttIntegration : IIntegration, IMeasurementDestination, ICo
     private readonly Core.Flow.CumulativeExport cumulative;
     /// <summary>Running totals for untracked and residual slices, whose roll-up is a difference of counters.</summary>
     private readonly Core.Flow.UntrackedCounter untracked = new();
+    private readonly RollupCounter rollups = new();
     /// <summary>Keys already reported as withheld, so a stuck contributor is said once and not every pass.</summary>
     private readonly HashSet<string> saidWithheld = new();
 
@@ -77,6 +78,9 @@ public sealed class MqttIntegration : IIntegration, IMeasurementDestination, ICo
         var n = await PublishTiers(pass, ct);
         return $"Published {n} energy-flow tier(s) and their discovery documents.";
     }
+
+    private double? Rolled(string key, double? value, IReadOnlyList<EnergyPart>? parts)
+        => value is null || parts is null ? cumulative.Publish(key, value) : cumulative.Follow(key, value, rollups.Advance(key, parts));
 
     private async Task<int> PublishTiers(ExportPass pass, CancellationToken ct)
     {
@@ -146,19 +150,13 @@ public sealed class MqttIntegration : IIntegration, IMeasurementDestination, ICo
                 continue;
 
             var topic = FlowExport.Topic(node, graph, cfg.MQTT.ParentTopic, flow);
-            // Null — not 0 — when nothing determines it, exactly like energy_in / energy_d / soc below.
-            // The sensor this feeds is state_class total_increasing, and to Home Assistant a series that
-            // drops to zero is a meter reset: the next real reading is taken as a delta from zero and an
-            // entire lifetime counter lands on one day's bar.
-            // …and never a figure below one already published: a roll-up dips whenever a contributor goes
-            // stale, because the sum only covers the links that are known.
-            // The bridge's own running total where it keeps one; the roll-up only for tiers it does not.
+            // Null when nothing determines it; the bridge's own running total where it keeps one, else the roll-up.
             double? energy = !periodsReady ? null
                 : live is not null && live.TryGetValue(node.Id, FlowMetricKey.OwnEnergyTotal, out var own)
                     ? cumulative.Continue($"{node.Id}|energy", own)
                 : slicePlans.TryGetValue(node.Id, out var slice)
                     ? cumulative.Continue($"{node.Id}|energy", untracked.Advance(slice, EnergyOf))
-                    : cumulative.Publish($"{node.Id}|energy", EnergyOf(node.Id));
+                    : Rolled($"{node.Id}|energy", EnergyOf(node.Id), RollupCounter.PartsOf(energyGraph, node.Id));
             // Only feeders that are themselves being exported.
             var parents = FlowExport.Parents(graph, node.Id)
                 .Where(pid => graph.Nodes.FirstOrDefault(n => string.Equals(n.Id, pid, StringComparison.OrdinalIgnoreCase)) is not { } pn
@@ -237,9 +235,7 @@ public sealed class MqttIntegration : IIntegration, IMeasurementDestination, ICo
             var total = FlowGroups.Total(graph, g);
             if (total.Value is not { } gpower) continue;
 
-            // Null, not 0, and never below what was published before — the group's Energy sensor is the
-            // same state_class total_increasing as a tier's.
-            double? genergy = cumulative.Publish($"group:{g.Id}|energy", FlowGroups.Total(energyGraph, g).Value);
+            double? genergy = Rolled($"group:{g.Id}|energy", FlowGroups.Total(energyGraph, g).Value, RollupCounter.PartsOf(energyGraph, g));
             var groupNode = new FlowNode(total.Id, total.Label, total.Kind, gpower);
             var gtopic = FlowExport.Topic(groupNode, graph, cfg.MQTT.ParentTopic, flow);
 
@@ -276,7 +272,7 @@ public sealed class MqttIntegration : IIntegration, IMeasurementDestination, ICo
             foreach (var (k, v) in tier.Fields ?? new Dictionary<string, object?>()) payload[k] = v;
             payload["value"] = tier.Power;
             payload["power"] = tier.Power;
-            payload["energy"] = cumulative.Publish($"{tier.Id}|energy", tier.Energy);
+            payload["energy"] = Rolled($"{tier.Id}|energy", tier.Energy, tier.EnergyParts);
             payload["energy_d"] = periodsReady ? tier.EnergyToday : null;
             payload["units"] = graph.Units;
             payload["energyUnits"] = energyGraph.Units;
@@ -292,8 +288,7 @@ public sealed class MqttIntegration : IIntegration, IMeasurementDestination, ICo
             await publisher.PublishAsync(tconfig, tdoc.ToJsonString(), retain: cfg.HASS.DiscoveryRetain, ct, pass.AtUtc);
         }
 
-        // A counter held back is said once, when it starts, and once when it recovers. Silence is what let a
-        // roll-up publish a smaller total for a week without anyone knowing it had.
+        // Logged once when it starts and once when it recovers.
         foreach (var (key, reason) in cumulative.Withheld)
             if (saidWithheld.Add(key))
                 Log.Warning($"Holding back {key}: {reason}");

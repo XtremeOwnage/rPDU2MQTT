@@ -1,14 +1,4 @@
-// Sankey regression check for the night-time case (ToDo.md, image.png): the MPPTs feed a Solar (PV)
-// aggregate which feeds the inverter, and after dark every one of them reads 0 W while the grid carries
-// the whole load.
-//
-// What went wrong: the barycenter weighted each feeder by its link value, so a zero-carrying link had no
-// pull at all — `w` stayed 0, bary() returned Infinity, and the entire solar chain sorted to the bottom
-// of its column while the inverter it feeds stayed up beside the grid. The ribbons joining them scaled to
-// 0 px, so nothing visibly connected them either: five orphan markers stranded at the bottom-left.
-//
-// This asserts the two properties that were violated: the chain stays vertically together, and every link
-// is drawn thick enough to see.
+// Sankey layout checks.
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { makeDom, query } from './domstub.mjs';
@@ -17,7 +7,7 @@ const code = await readFile(new URL('../wwwroot/app.js', import.meta.url), 'utf8
 const schema = JSON.parse(await readFile(new URL('./schema.fixture.json', import.meta.url), 'utf8'))
   .filter(n => n.key !== '_README');
 
-// Night: solar chain measured at 0 W, grid carrying 2242 W through the inverter to the panel.
+// Night: solar chain at 0 W, grid carrying 2242 W.
 const nightGraph = {
   ok: true, metric: 'realpower', units: 'W',
   nodes: [
@@ -60,7 +50,7 @@ await new Promise(r => setTimeout(r, 50));
 
 const fail = (m) => { console.error('sankey check FAILED: ' + m); process.exit(1); };
 
-/// Render a second graph in a fresh sandbox and return its ribbons.
+/// Render a graph in a fresh sandbox and return its elements.
 async function render(graph, want = 'path') {
   const { sandbox: sb, getEl: ge } = makeDom({
     bodies: (url) =>
@@ -80,28 +70,24 @@ async function render(graph, want = 'path') {
   return query(ge('sections'), 'path', true).filter(p => p.attrs['fill-opacity'] !== undefined);
 }
 
-// Node bars are <rect x y width height>; the Sankey's are the ones at the node width (12).
+// Node bars are the rects at the node width (12).
 const bars = query(getEl('sections'), 'rect', true)
   .filter(r => r.attrs.width === '12')
   .map(r => ({ x: Number(r.attrs.x), y: Number(r.attrs.y), h: Number(r.attrs.height) }));
 if (bars.length < 7) fail(`expected 7 node bars, found ${bars.length}`);
 
-// Columns by x; within the solar chain's columns, the chain must not be flung to the bottom.
+// Group bars into columns by x.
 const byX = new Map();
 for (const b of bars) { const k = b.x; byX.set(k, [...(byX.get(k) || []), b]); }
 const xs = [...byX.keys()].sort((a, b) => a - b);
 if (xs.length !== 4) fail(`expected 4 columns, got ${xs.length}`);
 
-// Column 0 holds the three MPPTs and the grid; column 1 holds Solar (PV) alone. The MPPTs feed Solar,
-// so they must sit level with it. Before the fix they sorted below the grid's full-height bar — measured at
-// y=557/580/603 against Solar at y=29, a ~530px climb along ribbons that scaled to nothing.
+// Idle MPPTs sit level with the Solar node they feed.
 const solarY = byX.get(xs[1])[0].y;
 const drift = Math.max(...byX.get(xs[0]).map(b => b.h < 10 ? Math.abs(b.y - solarY) : 0));
 if (drift > 100) fail(`an idle MPPT sits ${Math.round(drift)}px from the Solar node it feeds — the chain drifted apart`);
 
-// Every ribbon must be visible. A zero-valued band used to scale to ~1px at 30% opacity, i.e. nothing.
-// (The Flow tab also renders the hierarchy editor, whose edges are stroked paths with no fill-opacity —
-// select on that attribute so only the Sankey's filled ribbons are considered.)
+// Every ribbon must be visible.
 const ribbons = query(getEl('sections'), 'path', true).filter(p => p.attrs['fill-opacity'] !== undefined);
 if (ribbons.length !== 6) fail(`expected 6 ribbons, found ${ribbons.length}`);
 for (const r of ribbons) {
@@ -109,12 +95,7 @@ for (const r of ribbons) {
   if (!(op >= 0.3)) fail(`a ribbon is drawn at ${op} opacity — an idle branch has to stay visible`);
 }
 
-// --- The other half of the same trade-off: a column that is already correctly placed must be left alone.
-//
-// A source whose targets' heights sum to its own stacks its ribbons flush by construction, so those bands
-// should leave and arrive at the same y. The drift rescue above used to fire on every column regardless,
-// which lifted such targets off the source's edge and bent a straight band into an S — ribbons rising out
-// of the top of the panel that fed them before turning back down.
+// --- Targets that exactly fill their source stay in line with it.
 const flat = await render({
   ok: true, metric: 'realpower', units: 'W',
   nodes: [
@@ -127,9 +108,7 @@ const flat = await render({
     { source: 'panel', target: 'b', value: 40 },
   ],
 });
-// The invariant is direction, not exact flatness: stacked targets sit a gap apart, so a later ribbon drifts
-// gently DOWN by the accumulated gaps and that is correct. A ribbon travelling UP means the target column
-// was moved above the source feeding it, which is the S — and that is what must never happen.
+// Ribbons may drift down by the stacking gaps, never up.
 for (const r of flat) {
   const m = /^M[\d.-]+,([\d.-]+) C[\d.-]+,[\d.-]+ [\d.-]+,([\d.-]+)/.exec(r.attrs.d);
   if (!m) continue;
@@ -140,10 +119,7 @@ for (const r of flat) {
     fail(`a ribbon whose targets exactly fill its source drops ${dy.toFixed(1)}px — far more than the stacking gaps`);
 }
 
-// --- The unmetered remainder sits below every measured sibling (#366).
-//
-// It is what is left after the metered children are subtracted, and it changes size as they do, so ordering
-// it by magnitude moves it up and down the column between readings.
+// --- The unmetered remainder sits below its measured siblings (#366).
 const withRemainder = await render({
   ok: true, metric: 'realpower', units: 'W',
   nodes: [
@@ -170,12 +146,7 @@ for (const id of ['pdu_1', 'fridge']) {
     fail(`the unmetered remainder is drawn above ${id} — it is the last figure calculated and belongs below`);
 }
 
-// --- Two parents, each with a remainder: every child stays in its own parent's block.
-//
-// Reported from a live diagram: PDU-1's "Unmeasured load" was drawn below PDU-2's devices, so its ribbon
-// swept across the whole of PDU-2's block to reach it. The remainder was being sorted below every measured
-// node in the COLUMN rather than below its own siblings, which is only the same thing when there is one
-// parent — and the check only ever had one.
+// --- Two parents, each with a remainder: families do not interleave.
 const twoParents = await render({
   ok: true, metric: 'energy_d', units: 'kWh',
   nodes: [
@@ -213,41 +184,31 @@ const y2 = (id) => {
 const firstFamily = ['kube01', 'kube05', 'nas', 'pdu_1#unmeasured'].map(y2);
 const secondFamily = ['r730xd', 'edgerouter', 'crs504', 'pdu_2#unmeasured'].map(y2);
 
-// Each parent's children occupy a contiguous band: the lowest of PDU-1's is above the highest of PDU-2's.
 if (Math.max(...firstFamily) > Math.min(...secondFamily))
   fail('a child of Rack-PDU-1 is drawn below a child of Rack-PDU-2 — the two families interleave, '
      + 'so their ribbons have to cross');
 
-// ...and each remainder is the last of ITS OWN family, not of the column.
+// Each remainder is last in its own family.
 if (y2('pdu_1#unmeasured') < Math.max(...['kube01', 'kube05', 'nas'].map(y2)))
   fail("Rack-PDU-1's remainder is drawn above its own measured siblings");
 if (y2('pdu_2#unmeasured') < Math.max(...['r730xd', 'edgerouter', 'crs504'].map(y2)))
   fail("Rack-PDU-2's remainder is drawn above its own measured siblings");
 
-// --- Two parents whose children are NOT all terminal --------------------------------------------------
-//
-// The case above has every child terminal, so nothing downstream pulls on any of them and grouping by
-// feeder is the only thing deciding the order. Live, two of a panel's six circuits went on to feed rack
-// PDUs — and ordering by what a node FEEDS pulled exactly those two to the top of the column, while their
-// four siblings, with nothing downstream to be pulled by, fell to the bottom. The other panel's circuits
-// stacked in between, and every one of the split family's ribbons crossed the chart to reach it.
+// --- Two parents whose children are not all terminal.
 const mixed = await render({
   ok: true, metric: 'realpower', units: 'W',
   nodes: [
     { id: 'inverter', label: 'Inverter', kind: 'inverter', value: 2340 },
     { id: 'main', label: 'Main Panel', kind: 'panel', value: 1090 },
     { id: 'sub', label: 'Sub Panel', kind: 'panel', value: 1250 },
-    // Main's circuits: two of them feed something further, four do not.
     { id: 'living', label: 'Livingroom Circuit', kind: 'load', value: 591 },
     { id: 'bedroom', label: 'Master Bedroom Circuit', kind: 'load', value: 98.54 },
     { id: 'freezer', label: 'deep_freezer', kind: 'load', value: 126.1 },
     { id: 'fridge', label: 'fridge', kind: 'load', value: 97 },
-    // Sub's circuits: all terminal.
     { id: 'minisplit', label: 'Office Minisplit', kind: 'load', value: 113.91 },
     { id: 'light', label: 'Light Circuit', kind: 'load', value: 76.11 },
     { id: 'heater', label: 'Hot Water Heater', kind: 'load', value: 1.81 },
     { id: 'utility', label: 'Utility Room', kind: 'load', value: 0.76 },
-    // What the two non-terminal circuits feed.
     { id: 'pdu_a', label: 'Rack-PDU-1', kind: 'pdu', value: 311 },
     { id: 'pdu_b', label: 'Rack-PDU-2', kind: 'pdu', value: 317 },
     { id: 'fan', label: 'bedroom_fan', kind: 'load', value: 98.54 },
@@ -277,19 +238,13 @@ const y3 = (id) => {
 const mainKids = ['living', 'bedroom', 'freezer', 'fridge'].map(y3);
 const subKids = ['minisplit', 'light', 'heater', 'utility'].map(y3);
 
-// Each panel's circuits occupy one contiguous band, whichever panel ends up on top.
+// Each panel's circuits occupy one contiguous band.
 const overlaps = Math.max(...mainKids) > Math.min(...subKids) && Math.max(...subKids) > Math.min(...mainKids);
 if (overlaps)
   fail('a panel\'s circuits are split around the other panel\'s — the circuits that feed a rack PDU were '
      + 'pulled away from their own siblings, so their ribbons cross the chart');
 
-// --- A bar taller than the flow it passes on carries its name among its ribbons -----------------------
-//
-// The label is drawn to the right of the bar, among the outgoing ribbons. A panel receiving 1,120 W and
-// passing 180 W onward — the rest being unmetered load the operator has switched off — has ribbons
-// covering a sixth of its own bar, so where that sixth sits decides whether its name lands beside them or
-// in empty space. Asserted against where the ribbons ACTUALLY attach rather than against an assumption
-// about it: this check first went in believing they hang from the bar's top, which stopped being true.
+// --- The label sits within the bar's outgoing ribbons.
 const lopsidedGraph = {
   ok: true, metric: 'realpower', units: 'W',
   nodes: [
@@ -314,10 +269,10 @@ const panelLabel = lopsidedText.find(t => t.attrs['data-node'] === 'panel');
 if (!panelLabel) fail('the panel bar has no label');
 const ly = Number(panelLabel.attrs.y);
 
-// The bar has to be tall enough for what it RECEIVES — that part is honest and stays.
+// The bar is sized for what it receives.
 if (!(barH > 100)) fail(`the panel bar should be sized for the 1,120 W it receives, got ${barH}px`);
 
-// Where its outgoing ribbons actually meet the bar, read off the ribbons themselves.
+// Where the outgoing ribbons meet the bar.
 const outbound = await render(lopsidedGraph, 'path');
 const leftEdge = Number(panelBar.attrs.x) + 12;                      // the bar's right side, where they leave
 const attachYs = outbound
@@ -332,12 +287,7 @@ if (ly < bandTop - 1 || ly > bandFoot + 1)
   fail(`the panel's label (y=${ly}) is outside the band its ribbons occupy (${bandTop}..${bandFoot}) `
      + `on a bar spanning ${barTop}..${Math.round(barTop + barH)}, stranding its name in empty space`);
 
-// --- Where a column sits against a much larger parent ------------------------------------------------
-// A 3,012 W panel whose drawn children total ~640 W carries all of them in a fifth of its bar, so where
-// that fifth sits is what the children have to line up with. The children must meet the ribbons, wherever
-// on the bar they leave from — relaxing them toward a point no ribbon touches pushed the column 141px down
-// the canvas (#404 follow-up), and the same mistake read the other way would hold them at a top the
-// ribbons no longer leave from.
+// --- Children line up with the ribbons of a much larger parent (#404).
 {
   const bigParent = {
     ok: true, metric: 'realpower', units: 'W',
@@ -371,7 +321,7 @@ if (ly < bandTop - 1 || ly > bandFoot + 1)
   const bars = Object.fromEntries(rects.map(r => [r.attrs['data-node'], Math.round(+r.attrs.y)]));
   if (bars.pdu1 == null || bars.panel == null) fail(`the diagram did not draw: ${JSON.stringify(bars)}`);
 
-  // Where the panel's ribbons actually leave it, read off the ribbons rather than assumed.
+  // Where the panel's ribbons leave it.
   const panelRect = rects.find(r => r.attrs['data-node'] === 'panel');
   const edge = Number(panelRect.attrs.x) + 12;
   const leaveYs = query(dom.getEl('sections'), 'path', true)
@@ -381,8 +331,7 @@ if (ly < bandTop - 1 || ly > bandFoot + 1)
       .map(m => Number(m[2])));
   if (!leaveYs.length) fail('could not find where the panel\'s ribbons leave its bar');
 
-  // The first child sits where the first ribbon leaves — not at a top the ribbons never touch, and not
-  // a third of the canvas below them.
+  // The first child sits where the first ribbon leaves.
   const firstLeave = Math.min(...leaveYs);
   if (Math.abs(bars.pdu1 - firstLeave) > 30)
     fail(`the first child is at ${bars.pdu1} while the first ribbon leaves the panel at ${Math.round(firstLeave)} `
@@ -420,15 +369,70 @@ for (const id of ['tvstrip', 'tv'])
   if (Math.abs(chainY(id) - chainY('outlet')) > 2)
     fail(`${id} sits at y=${chainY(id)}, not beside the outlet it hangs from (y=${chainY('outlet')})`);
 
-// --- The pane the diagram lives in ------------------------------------------------------------------
-// The hierarchy IS the page, so it grows to its own height: a pane capped at 74vh put a scrollbar inside
-// the page's scrollbar, and the graph read as an iframe someone had embedded (#395).
+// --- A strip sits beside its outlet when the outlet also feeds other loads.
+for (const [other, kind] of [['outlet#unmeasured', 'unmeasured'], ['lamp', 'load'], ['strip2', 'load']]) {
+  const nested = await render({
+    ok: true, metric: 'realpower', units: 'W',
+    nodes: [
+      { id: 'panel', label: 'Main Panel', value: 1000 },
+      { id: 'big', label: 'Big', value: 800 },
+      { id: 'strip', label: 'Strip', value: 200 },
+      { id: 'outlet', label: 'Outlet', value: 110 },
+      { id: 'pc', label: 'PC', value: 90 },
+      { id: 'tvstrip', label: 'TV Strip', value: 100 },
+      { id: other, label: other, kind, value: 10 },
+      { id: 'tv', label: 'TV', value: 100 },
+      { id: 'l1', label: 'L1', value: 400 },
+      { id: 'l2', label: 'L2', value: 400 },
+      ...(other === 'strip2' ? [{ id: 'fan', label: 'Fan', value: 10 }] : []),
+    ],
+    links: [
+      { source: 'panel', target: 'big', value: 800 },
+      { source: 'panel', target: 'strip', value: 200 },
+      { source: 'big', target: 'l1', value: 400 },
+      { source: 'big', target: 'l2', value: 400 },
+      { source: 'strip', target: 'outlet', value: 110 },
+      { source: 'strip', target: 'pc', value: 90 },
+      { source: 'outlet', target: 'tvstrip', value: 100 },
+      { source: 'outlet', target: other, value: 10 },
+      { source: 'tvstrip', target: 'tv', value: 100 },
+      ...(other === 'strip2' ? [{ source: 'strip2', target: 'fan', value: 10 }] : []),
+    ],
+  }, 'rect');
+  const at = (id) => Number(nested.find(x => x.attrs['data-node'] === id).attrs.y);
+  for (const id of ['tvstrip', 'tv'])
+    if (Math.abs(at(id) - at('outlet')) > 8)
+      fail(`beside ${other}, ${id} sits at y=${at(id)}, not beside its outlet (y=${at('outlet')})`);
+}
+
+// --- A column taller than the pane does not lift the next column off its feeder.
+const leaves = Array.from({ length: 40 }, (_, i) => `leaf${i}`);
+const tall = await render({
+  ok: true, metric: 'realpower', units: 'W',
+  nodes: [
+    { id: 'panel', label: 'Main Panel', value: 400 },
+    { id: 'sub', label: 'Sub Panel', value: 5 },
+    ...leaves.map(id => ({ id, label: id, value: 10 })),
+    { id: 'last', label: 'Last', value: 5 },
+    { id: 'end', label: 'End', value: 5 },
+  ],
+  links: [
+    ...leaves.map(id => ({ source: 'panel', target: id, value: 10 })),
+    { source: 'sub', target: 'last', value: 5 },
+    { source: 'last', target: 'end', value: 5 },
+  ],
+}, 'rect');
+const tallY = (id) => Number(tall.find(x => x.attrs['data-node'] === id).attrs.y);
+if (Math.abs(tallY('end') - tallY('last')) > 2)
+  fail(`end sits at y=${tallY('end')}, not beside its feeder (y=${tallY('last')})`);
+
+// --- The diagram pane is uncapped (#395).
 const stage = query(getEl('sections'), 'div', true).find(d => (d.attrs?.class || d.className || '') === 'flow-stage');
 if (!stage) fail('the diagram is not on a stage, so nothing can be pinned over it');
 const pane = (stage.children || [])[0];
 if (pane?.style?.maxHeight) fail(`the diagram pane is capped at ${pane.style.maxHeight} — the page scrolls twice`);
 
-// Zoom belongs on the diagram, not in a toolbar under it.
+// Zoom controls are pinned on the diagram.
 const zoom = query(stage, 'div', true).find(d => (d.attrs?.class || d.className || '') === 'flow-zoom');
 if (!zoom) fail('no zoom controls pinned on the diagram');
 const labels = (zoom.children || []).map(b => b.textContent);

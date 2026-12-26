@@ -7,7 +7,11 @@ namespace rPDU2MQTT.Core.Integrations;
 /// <param name="Area">Home Assistant suggested area.</param>
 /// <param name="Fields">Extra state payload fields.</param>
 public sealed record ContributedTier(string Id, string Label, string Kind, double? Power, double? Energy, double? EnergyToday,
-    string? Area = null, IReadOnlyDictionary<string, object?>? Fields = null, IReadOnlyList<TierSensor>? Sensors = null);
+    string? Area = null, IReadOnlyDictionary<string, object?>? Fields = null, IReadOnlyList<TierSensor>? Sensors = null)
+{
+    /// <summary>The readings <see cref="Energy"/> is the sum of; lets it carry on past a reset.</summary>
+    public IReadOnlyList<EnergyPart>? EnergyParts { get; init; }
+}
 
 /// <summary>An extra Home Assistant sensor on a tier's device, read from <c>Fields[Key]</c>.</summary>
 public sealed record TierSensor(string Key, string Name, string DeviceClass, string Units);

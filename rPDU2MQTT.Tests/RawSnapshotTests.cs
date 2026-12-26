@@ -35,6 +35,7 @@ public class RawSnapshotTests
         {
             Key = "pdu1", Name = "pdu1", Label = "Rack PDU 1", State = "normal", Type = "device",
             Entity_Name = "rack_pdu_1", Entity_DisplayName = "Rack PDU 1", Entity_Make = "Vertiv", Entity_Model = "Geist",
+            IpAddress = "10.0.0.7", MacAddress = "00:19:85:0C:26:AE", Firmware = "5.1", Hardware = "2",
         };
         device.Outlets.Add(outlet);
         device.Entity.Add(deviceEntity);
@@ -59,6 +60,7 @@ public class RawSnapshotTests
         Assert.Equal("Rack PDU 1", d.Entity_DisplayName);
         Assert.Equal("Vertiv", d.Entity_Make);
         Assert.Equal("Geist", d.Entity_Model);
+        Assert.Equal(("10.0.0.7", "00:19:85:0c:26:ae", "5.1", "2"), (d.IpAddress, d.MacAddress, d.Firmware, d.Hardware));
 
         var o = Assert.Single(d.Outlets);
         Assert.Equal(3, o.Key);
