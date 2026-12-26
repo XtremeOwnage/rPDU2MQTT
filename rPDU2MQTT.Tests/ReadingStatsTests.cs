@@ -205,8 +205,8 @@ public class ReadingStatsTests : IDisposable
         var later = now.AddDays(20);
         store.Trim(later);
         store.AskRebuild();
-        Assert.True(store.StartRebuild(later));
-        Assert.False(store.RebuildAsked);
+        Assert.Equal(["rebuild.summaries"], store.DoAsked(later));
+        Assert.Empty(store.Asked());
         store.Stats.Fill("n", "realpower", later);
         var day = EnergyPeriod.PeriodStart(brief, Chicago);
         Assert.Equal((7000, brief), store.Stats.Read("n", "realpower", [(day, EnergyPeriod.NextRollover(day, Chicago))], false, later)[0] is { } s ? (s.Max, s.MaxAt) : default);
@@ -227,5 +227,145 @@ public class ReadingStatsTests : IDisposable
         Assert.Equal(Directory.GetFiles(root, "*.rts", SearchOption.AllDirectories).Length, after.Tiers.Sum(t => t.Files));
         // September and October; 20 September to 19 November; the weeks from 20 September to 14 November.
         Assert.Equal((2, 61, 8), (tiers["month"].Records, tiers["daystats"].Records, tiers["week"].Records));
+    }
+
+    private Dictionary<string, StoredTier> Tiers(LocalSeriesStore store) => store.Measure(now).Tiers.ToDictionary(t => t.Name);
+
+    private LocalSeriesStore Filled()
+    {
+        var store = Store();
+        store.Import("n", "realpower", Readings(), now);
+        store.Stats.Fill("n", "realpower", now);
+        return store;
+    }
+
+    [Theory]
+    [InlineData("week")]
+    [InlineData("month")]
+    [InlineData("daystats")]
+    public void ClearingASummary_LeavesTheOthers_AndItIsWorkedOutAgain(string name)
+    {
+        var store = Filled();
+        var before = Tiers(store);
+        store.AskClear(name == "daystats" ? "day" : name);
+        store.DoAsked(now);
+        Assert.Empty(store.Asked());
+        var after = Tiers(store);
+        Assert.Equal(0, after[name].Records);
+        // The day in progress is only stored once it ends.
+        foreach (var other in before.Keys.Where(k => k != name && (k, name) != ("day", "daystats"))) Assert.Equal(before[other].Records, after[other].Records);
+        store.Stats.Fill("n", "realpower", now);
+        Assert.Equal(before[name].Records, Tiers(store)[name].Records);
+    }
+
+    [Theory]
+    [InlineData("minute", "raw")]
+    [InlineData("hour", "minute")]
+    public void ClearingReadings_KeepsTheSummaries_AndARebuildFillsWhatTheFinerOnesHold(string name, string finer)
+    {
+        var store = Filled();
+        (DateTime, DateTime)[] october = [(Local(2026, 10, 1), Local(2026, 11, 1))];
+        var peak = store.Stats.Read("n", "realpower", october, true, now)[0];
+        store.AskClear(name);
+        store.DoAsked(now);
+        Assert.Equal(0, Tiers(store)[name].Records);
+        Assert.Equal(peak, store.Stats.Read("n", "realpower", october, true, now)[0]);
+
+        store.AskRebuild(name);
+        store.DoAsked(now);
+        var held = store.Tiers.First(t => t.Name == name);
+        var from = store.Tiers.First(t => t.Name == finer);
+        var day = Local(2026, 11, 18);
+        var fine = store.Readings("n", "realpower", day, day.AddHours(3), from.IntervalSeconds);
+        var got = store.Readings("n", "realpower", day, day.AddHours(3), held.IntervalSeconds);
+        Assert.NotEmpty(got);
+        Assert.All(got, g => Assert.Equal(fine.Last(f => f.At < g.At.AddSeconds(held.IntervalSeconds)).Value, g.Value));
+    }
+
+    [Fact]
+    public void ARebuildOfReadings_ReplacesNothing()
+    {
+        var store = Filled();
+        var at = Local(2026, 11, 18, 5);
+        store.Import("n", "realpower", [(at.AddSeconds(59), 4321)], now, replace: true);
+        File.Delete(Directory.GetFiles(root, "20261118.rts", SearchOption.AllDirectories)[0]);
+        store.AskRebuild("minute");
+        store.DoAsked(now);
+        Assert.Equal(4321, store.Readings("n", "realpower", at, at.AddMinutes(1), 60)[0].Value);
+    }
+
+    [Fact]
+    public void StoredFigures_OutlastEveryReading()
+    {
+        var store = Filled();
+        (DateTime, DateTime)[] october = [(Local(2026, 10, 1), Local(2026, 11, 1))];
+        var peak = store.Stats.Read("n", "realpower", october, true, now)[0];
+        foreach (var set in new[] { "raw", "minute", "hour" }) store.AskClear(set);
+        store.DoAsked(now);
+        Assert.Equal(peak, store.Stats.Read("n", "realpower", october, true, now)[0]);
+    }
+
+    [Fact]
+    public void RebuildingTheFirstPartMonth_WorksItOutAgain()
+    {
+        var store = Filled();
+        // September begins on the 20th.
+        store.Import("n", "realpower", [(Local(2026, 9, 25, 5), 8888)], now, replace: true);
+        store.AskRebuild("month");
+        store.DoAsked(now);
+        Assert.Equal(0, Tiers(store)["month"].Records);
+        store.Stats.Fill("n", "realpower", now);
+        Assert.Equal(8888, store.Stats.Read("n", "realpower", [(Local(2026, 9, 1), Local(2026, 10, 1))], false, now)[0]!.Max);
+    }
+
+    [Fact]
+    public void OnlyKnownSets_CanBeAskedFor()
+    {
+        var store = Store();
+        Assert.Throws<ArgumentException>(() => store.AskClear("../x"));
+        Assert.Throws<ArgumentException>(() => store.AskRebuild("raw"));
+        Assert.Empty(store.Asked());
+    }
+
+    [Theory]
+    [InlineData("month")]
+    [InlineData("week")]
+    public void AYear_IsBuiltFromMonthsOrWeeks_WhenOnlyThoseAreLeft(string left)
+    {
+        var later = Local(2027, 1, 8, 14);
+        var store = Store();
+        store.Import("n", "realpower", Readings(), later);
+        store.Stats.Fill("n", "realpower", later);
+        (DateTime, DateTime)[] year = [(Local(2026, 1, 1), Local(2027, 1, 1))];
+        var before = store.Stats.Read("n", "realpower", year, false, later)[0]!;
+        foreach (var set in new[] { "raw", "minute", "hour", "day", "year", left == "month" ? "week" : "month" }) store.AskClear(set);
+        store.DoAsked(later);
+
+        store = Store();
+        store.Stats.Fill("n", "realpower", later);
+        var tiers = store.Measure(later).Tiers.ToDictionary(t => t.Name);
+        Assert.Equal((0, 1), (tiers["daystats"].Records, tiers["year"].Records));
+        var after = store.Stats.Read("n", "realpower", year, false, later)[0]!;
+        Assert.Equal((before.Min, before.MinAt, before.Max, before.MaxAt, before.Last), (after.Min, after.MinAt, after.Max, after.MaxAt, after.Last));
+        Assert.Equal(before.Avg, after.Avg, 3);
+    }
+
+    [Fact]
+    public void ARebuild_KeepsAYear_ItsPartsNoLongerCover()
+    {
+        var later = Local(2027, 1, 8, 14);
+        var store = Store();
+        store.Import("n", "realpower", Readings(), later);
+        store.Stats.Fill("n", "realpower", later);
+        (DateTime, DateTime)[] year = [(Local(2026, 1, 1), Local(2027, 1, 1))];
+        var before = store.Stats.Read("n", "realpower", year, false, later)[0];
+        foreach (var set in new[] { "raw", "minute", "hour", "day", "week", "month" }) store.AskClear(set);
+        store.AskRebuild("year");
+        store.DoAsked(later);
+        store.Stats.Fill("n", "realpower", later);
+        store.AskRebuild("year");
+        store.DoAsked(later);
+        store.Stats.Fill("n", "realpower", later);
+        Assert.Equal(before, store.Stats.Read("n", "realpower", year, false, later)[0]);
     }
 }

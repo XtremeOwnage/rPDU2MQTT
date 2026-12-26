@@ -2090,13 +2090,16 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
 
         // What each resolution and summary holds. Every summary file is read, so an answer is reused for a while.
         Task<Core.History.StoredHistory>? measured = null;
+        IReadOnlyList<string> measuredAsked = [];
         var measuring = new object();
         app.MapGet("/api/history/stats", async () =>
         {
             if (localHistory is null) return Results.Json(new { ok = false, message = "No local history store in this process." }, ConfigSchema.Json);
             Task<Core.History.StoredHistory> answer;
+            var asked = localHistory.Asked();
             lock (measuring)
             {
+                if (!asked.SequenceEqual(measuredAsked)) (measured, measuredAsked) = (null, asked);
                 if (measured is null || measured.IsFaulted || (measured.IsCompletedSuccessfully && DateTime.UtcNow - measured.Result.At > TimeSpan.FromSeconds(20)))
                     measured = Task.Run(() => localHistory.Measure(DateTime.UtcNow));
                 answer = measured;
@@ -2106,7 +2109,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                 var s = await answer;
                 return Results.Json(new
                 {
-                    ok = true, s.Tiers, s.Series, s.UpToDate, s.EnergyThrough, s.At, rebuildAsked = localHistory.RebuildAsked, recording = config.History.LocalEnabled,
+                    ok = true, s.Tiers, s.Series, s.UpToDate, s.EnergyThrough, s.At, asked, recording = config.History.LocalEnabled,
                     yesterday = EnergyPeriod.KeyFor(EnergyPeriod.PeriodStart(DateTime.UtcNow, PeriodZone, config.EnergyFlow.Aggregation.PeriodStartHour).AddSeconds(-1),
                         PeriodZone, config.EnergyFlow.Aggregation.PeriodStartHour),
                 }, ConfigSchema.Json);
@@ -2114,15 +2117,26 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
             catch (Exception ex) { return Results.Json(new { ok = false, message = $"Could not read the store: {ex.Message}" }, ConfigSchema.Json); }
         });
 
-        app.MapPost("/api/history/rebuild", () =>
+        app.MapPost("/api/history/rebuild", (HttpContext ctx) =>
+        {
+            return AskHistory(ctx.Request.Query["set"].FirstOrDefault() ?? Core.History.LocalSeriesStore.AllSummaries,
+                Core.History.LocalSeriesStore.CanRebuild, (store, set) => store.AskRebuild(set), "Rebuilding");
+        });
+        app.MapPost("/api/history/clear", (HttpContext ctx) =>
+        {
+            return AskHistory(ctx.Request.Query["set"].FirstOrDefault() ?? "", Core.History.LocalSeriesStore.CanClear, (store, set) => store.AskClear(set), "Clearing");
+        });
+
+        IResult AskHistory(string set, Func<string, bool> can, Action<Core.History.LocalSeriesStore, string> ask, string doing)
         {
             if (localHistory is null || !config.History.LocalEnabled)
                 return Results.Json(new { ok = false, message = "The local history store is not being written." }, ConfigSchema.Json);
-            try { localHistory.AskRebuild(); }
+            if (!can(set)) return Results.Json(new { ok = false, message = $"Unknown set \"{set}\"." }, ConfigSchema.Json);
+            try { ask(localHistory, set); }
             catch (Exception ex) { return Results.Json(new { ok = false, message = $"Could not start: {ex.Message}" }, ConfigSchema.Json); }
-            lock (measuring) measured = null;
-            return Results.Json(new { ok = true, message = "Rebuilding the summaries." }, ConfigSchema.Json);
-        });
+            Log.Information($"Local history: {doing.ToLowerInvariant()} {set} asked for on the History page.");
+            return Results.Json(new { ok = true, message = $"{doing} {set}." }, ConfigSchema.Json);
+        }
 
         // Copying history between backends: capabilities, progress, and start.
         app.MapGet("/api/history/copy", () => historyCopy is null

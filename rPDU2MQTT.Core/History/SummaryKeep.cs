@@ -19,4 +19,4 @@ public sealed record SummaryKeep(int Day = 36500, int Week = 36500, int Month = 
 public sealed record StoredTier(string Name, int Series, int Files, long Records, long Bytes, DateTime? Oldest, int KeepDays);
 
 /// <summary>What the store holds, and how far its summaries are.</summary>
-public sealed record StoredHistory(IReadOnlyList<StoredTier> Tiers, int Series, int UpToDate, DateOnly? EnergyThrough, bool RebuildAsked, DateTime At);
+public sealed record StoredHistory(IReadOnlyList<StoredTier> Tiers, int Series, int UpToDate, DateOnly? EnergyThrough, DateTime At);

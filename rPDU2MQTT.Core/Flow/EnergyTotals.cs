@@ -150,7 +150,7 @@ public sealed class EnergySummaryBuilder(LocalSeriesStore store, EnergyTotals to
         }
 
         var through = LastDay(shape, nowUtc);
-        var year = nodes.SelectMany(n => new[] { store.FirstDayYear(n, EnergyPeriod.Metric), store.FirstDayYear(n, "energy") }).Min() ?? through.Year;
+        var year = nodes.SelectMany(n => new[] { store.FirstDayYear(n, EnergyPeriod.Metric), store.FirstDayYear(n, "energy"), store.Summaries.FirstYear(n) }).Min() ?? through.Year;
         // The week holding 1 January begins in the year before.
         var from = new DateOnly(year, 1, 1).AddDays(-6);
         var end = EnergyPeriod.PeriodStart(nowUtc, shape.Zone, shape.StartHour).AddSeconds(-1);
@@ -164,14 +164,32 @@ public sealed class EnergySummaryBuilder(LocalSeriesStore store, EnergyTotals to
         {
             ct.ThrowIfCancellationRequested();
             var kept = store.Summaries.Read(node);
-            var found = periods.Select(p =>
+            // Daily totals before the first one are gone, so what is stored from then is used where it is fuller.
+            var first = Enumerable.Range(0, days.Count).Where(d => read[d].ContainsKey(node)).Select(d => (DateOnly?)from.AddDays(d)).FirstOrDefault() ?? DateOnly.MaxValue;
+            (double Total, int Days) Add(EnergySpan span, IReadOnlyList<int> of)
             {
-                var values = p.Days.Where(d => read[d].ContainsKey(node)).Select(d => read[d][node]).ToList();
-                return (p.Span, p.Start, Total: values.Sum(), Days: values.Count);
-            })
-            // Daily totals before the first year are gone, so a week reaching into it keeps the fuller figure.
-            .Where(f => f.Days > 0 ? f.Start.Year >= year || !(kept(f.Span, f.Start)?.Days > f.Days) : f.Start.Year >= year && kept(f.Span, f.Start) is not null)
-            .ToList();
+                double total = 0;
+                var counted = 0;
+                for (var i = 0; i < of.Count;)
+                {
+                    var at = from.AddDays(of[i]);
+                    var used = false;
+                    foreach (var part in EnergySpans.All.Reverse().Where(s => s < span && at < first && EnergySpans.StartOf(s, at) == at))
+                    {
+                        var length = EnergySpans.Next(part, at).DayNumber - at.DayNumber;
+                        if (i + length > of.Count || kept(part, at) is not { } held || held.Days <= of.Skip(i).Take(length).Count(d => read[d].ContainsKey(node))) continue;
+                        (total, counted, i, used) = (total + held.Total, counted + held.Days, i + length, true);
+                        break;
+                    }
+                    if (used) continue;
+                    if (read[of[i]].TryGetValue(node, out var value)) (total, counted) = (total + value, counted + 1);
+                    i++;
+                }
+                return (total, counted);
+            }
+            var found = periods.Select(p => (p.Span, p.Start, Sum: Add(p.Span, p.Days), Kept: kept(p.Span, p.Start)))
+                .Where(f => f.Start < first && f.Kept?.Days > f.Sum.Days ? false : f.Sum.Days > 0 || f.Kept is not null)
+                .Select(f => (f.Span, f.Start, f.Sum.Total, f.Sum.Days)).ToList();
             store.Summaries.Write(node, found);
         }
         return store.Summaries.Commit(new(shape.Basis, through, [.. nodes]), since);

@@ -39,31 +39,33 @@ Provider `emoncms` uses the [EmonCMS](../destinations/emoncms.md) URL and key. P
 
 ### Retention
 
-| Field | Setting | Default | Range |
-| --- | --- | --- | --- |
-| Raw retention (days) | `History.LocalRawKeepDays` | `7` | 1–3650 |
-| Minutely retention (days) | `History.LocalMinuteKeepDays` | `90` | 1–3650 |
-| Hourly retention (days) | `History.LocalHourKeepDays` | `730` | 1–36500 |
-| Daily retention (days) | `History.LocalDayKeepDays` | `36500` | 1–36500 |
-| Weekly retention (days) | `History.LocalWeekKeepDays` | `36500` | 1–36500 |
-| Monthly retention (days) | `History.LocalMonthKeepDays` | `36500` | 1–36500 |
-| Yearly retention (days) | `History.LocalYearKeepDays` | `36500` | 1–36500 |
+One row per resolution, with its settings, what it holds, and buttons to clear or rebuild it.
 
-Minute, hour and day tiers store the last reading in each bucket. A day begins at `EnergyFlow.Aggregation.PeriodStartHour` in `EnergyFlow.Aggregation.PeriodTimeZone`.
+| Resolution | Holds | Store | Keep (days) | Default | Range |
+| --- | --- | --- | --- | --- | --- |
+| Raw | every reading | always | `History.LocalRawKeepDays` | `7` | 1–3650 |
+| Minute | last reading | always | `History.LocalMinuteKeepDays` | `90` | 1–3650 |
+| Hour | last reading | always | `History.LocalHourKeepDays` | `730` | 1–36500 |
+| Day | min, max, average, last, p90, energy total | always | `History.LocalDayKeepDays` | `36500` | 1–36500 |
+| Week | same as day | `History.LocalWeekSummaries`, on | `History.LocalWeekKeepDays` | `36500` | 1–36500 |
+| Month | same as day | `History.LocalMonthSummaries`, on | `History.LocalMonthKeepDays` | `36500` | 1–36500 |
+| Year | same as day | `History.LocalYearSummaries`, on | `History.LocalYearKeepDays` | `36500` | 1–36500 |
 
-### Summaries
-
-| Field | Setting | Default |
-| --- | --- | --- |
-| Weekly summaries | `History.LocalWeekSummaries` | on |
-| Monthly summaries | `History.LocalMonthSummaries` | on |
-| Yearly summaries | `History.LocalYearSummaries` | on |
-
-- Off deletes the stored summaries of that length after the restart. Pages work the figures out from shorter summaries or readings, which takes longer.
+- A day begins at `EnergyFlow.Aggregation.PeriodStartHour` in `EnergyFlow.Aggregation.PeriodTimeZone`.
+- Turning a summary off deletes the stored ones after the restart. Pages work the figures out from shorter summaries or readings, which takes longer.
 - Weekly, monthly and yearly summaries are dropped a whole year at a time.
-- The table shows series, files, records, size, oldest data and retention for each resolution. Records of raw to day count every slot, gaps included.
-- **Rebuild summaries** works them out again from the readings still kept. The min, max, average and p90 of a day whose raw readings are gone are left as they are.
-- API: `GET /api/history/stats`, `POST /api/history/rebuild`.
+- Records of raw to day count every slot, gaps included.
+
+| Button | Does |
+| --- | --- |
+| Clear | Deletes everything stored at that resolution, after a warning. Day, week, month and year are then worked out again from what is left. |
+| Rebuild, minute or hour | Fills in what is missing from the next finer resolution. Stored readings are not replaced. |
+| Rebuild, day to year | Works the figures out again. Figures the remaining readings can no longer give in full are left as they are. |
+| Rebuild all summaries | Day, week, month and year at once. |
+
+Weeks, months and years are worked out from days. Where the days are gone, a year uses its stored months, or its whole weeks when there are no months. A p90 needs readings, so it is empty for those.
+
+API: `GET /api/history/stats`, `POST /api/history/rebuild?set=<resolution>`, `POST /api/history/clear?set=<resolution>`.
 
 Week, month and year totals of the daily energy are stored for every node. Weeks run Sunday to Saturday. They are worked out again after each day ends, and after history is copied or a node is renamed.
 
