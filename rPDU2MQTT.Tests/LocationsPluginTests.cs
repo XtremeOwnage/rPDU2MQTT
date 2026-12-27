@@ -218,11 +218,11 @@ public class LocationsPluginTests
         Assert.True(System.ComponentModel.DataAnnotations.Validator.TryValidateObject(sw.Gangs[0], new(sw.Gangs[0]), null, validateAllProperties: true));
     }
 
-    private sealed class PastHost(Config cfg, IMeasurementHistory? history) : IPluginHost
+    private sealed class PastHost(Config cfg, IMeasurementHistory? history, IFlowValueSource? live = null) : IPluginHost
     {
         public Config Config => cfg;
         public ISnapshotCache Snapshots { get; } = new SnapshotCache(new ChannelMessageBus());
-        public IFlowValueSource? LiveValues => null;
+        public IFlowValueSource? LiveValues => live;
         public IMessagePublisher? Publisher => null;
         public IntegrationStatus Status { get; } = new();
         public IPeriodAuditor? Auditor => null;
@@ -292,6 +292,56 @@ public class LocationsPluginTests
         Assert.False((await Run(plugin, cfg, "load-series", new() { ["from"] = "2026-08-03T10:00:00Z", ["to"] = "2026-08-03T14:00:00Z" })).GetProperty("ok").GetBoolean());
         // Live is unchanged.
         Assert.False((await Run(plugin, cfg, "totals", new())).GetProperty("historical").GetBoolean());
+    }
+
+    private sealed class DailyEnergy : IMeasurementHistory
+    {
+        public string Id => "fake";
+        public Task<IReadOnlyDictionary<string, double>> ValuesAtAsync(IReadOnlyCollection<string> nodeIds, string metric, DateTime atUtc, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyDictionary<string, double>>(metric == EnergyPeriod.Metric
+                ? new Dictionary<string, double> { ["compressor"] = 5 }
+                : new Dictionary<string, double>());
+        public Task<(bool Ok, string Detail)> ProbeAsync(CancellationToken ct) => Task.FromResult((true, ""));
+    }
+
+    [Theory]
+    [InlineData(null, "W", 1650)]
+    [InlineData("today", "kWh", 12.5)]
+    [InlineData("week", "kWh", 35)]
+    public async Task Totals_ItemsAndNodes_UseThePeriodsValue(string? period, string units, double expected)
+    {
+        var cfg = YamlConfigLoader.DeserializeString("""
+            Plugins:
+              locations:
+                Sites:
+                  - Id: home
+                    Floors:
+                      - Id: ground
+                        Rooms:
+                          - Id: garage
+                Placements:
+                  - Id: item_1
+                    Node: compressor
+                    Room: garage
+            EnergyFlow:
+              Nodes:
+                - Id: compressor
+                  Ext:
+                    locations:
+                      Location: garage
+            """);
+        var live = new CompositeFlowValueSource(
+            new HistoricalFlowValueSource(new Dictionary<string, double> { ["compressor"] = 1650 }, FlowGraphBuilder.DefaultMetric),
+            new HistoricalFlowValueSource(new Dictionary<string, double> { ["compressor"] = 12.5 }, EnergyPeriod.Metric));
+        var plugin = new LocationsPlugin();
+        plugin.UseHost(new PastHost(cfg, new DailyEnergy(), live));
+
+        var r = await Run(plugin, cfg, "totals", new() { ["period"] = period });
+
+        Assert.Equal(units, r.GetProperty("units").GetString());
+        Assert.Equal(expected, r.GetProperty("placements")[0].GetProperty("value").GetDouble());
+        Assert.Equal(expected, r.GetProperty("nodes").EnumerateArray().Single(n => n.GetProperty("id").GetString() == "compressor").GetProperty("value").GetDouble());
+        Assert.Equal(expected, r.GetProperty("places").EnumerateArray().Single(p => p.GetProperty("id").GetString() == "garage").GetProperty("value").GetDouble());
     }
 
     [Fact]
