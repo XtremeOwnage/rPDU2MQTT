@@ -2,22 +2,10 @@ using System.Buffers.Binary;
 
 namespace rPDU2MQTT.Core.History;
 
-/// <summary>
-/// One chunk of one series on disk: a header, then a reading per slot at a fixed interval (#502).
-///
-/// <para>
-/// There is no index and nothing to corrupt beyond the readings themselves. A slot is found by arithmetic —
-/// <c>(when - start) / interval</c> — so a read is one seek, whatever the file holds, and a chunk that was
-/// never written past slot n simply ends there.
-/// </para>
-/// <para>
-/// A slot nobody wrote is <b>NaN</b>, which is the same thing the rest of the bridge means by "no reading":
-/// unknown is never stored as a zero, and a gap survives every read and roll-up unchanged.
-/// </para>
-/// </summary>
+/// <summary>One chunk of a series: a header, then one reading per interval. NaN is no reading (#502).</summary>
 public sealed class SeriesFile
 {
-    /// <summary>What a reader checks before believing anything else in the file.</summary>
+    /// <summary>File signature.</summary>
     public static ReadOnlySpan<byte> Magic => "RPDU_TS1"u8;
 
     public const int HeaderBytes = 32;
@@ -37,7 +25,7 @@ public sealed class SeriesFile
         Start = start;
     }
 
-    /// <summary>The slot a moment falls in, or -1 when it is before this chunk began.</summary>
+    /// <summary>The slot for a moment, or -1 before the chunk's start.</summary>
     public long SlotOf(DateTime whenUtc)
     {
         var seconds = (long)Math.Floor((DateTime.SpecifyKind(whenUtc, DateTimeKind.Utc) - Start).TotalSeconds);
@@ -47,7 +35,7 @@ public sealed class SeriesFile
     /// <summary>The moment a slot begins.</summary>
     public DateTime TimeOf(long slot) => Start.AddSeconds(slot * (double)IntervalSeconds);
 
-    /// <summary>Open a chunk, writing its header if the file is new. The directory is created as needed.</summary>
+    /// <summary>Open a chunk, creating it if missing.</summary>
     public static SeriesFile Create(string path, int intervalSeconds, DateTime startUtc)
     {
         if (intervalSeconds <= 0) throw new ArgumentOutOfRangeException(nameof(intervalSeconds));
@@ -71,10 +59,10 @@ public sealed class SeriesFile
         return new SeriesFile(path, intervalSeconds, start);
     }
 
-    /// <summary>Read a chunk's header, or null when the file is missing, too short, or not one of ours.</summary>
+    /// <summary>A chunk's header, or null when missing or invalid.</summary>
     public static SeriesFile? Open(string path) => Open(path, 0);
 
-    /// <summary>Open a chunk for reading only. A small one is read whole, so its readings need no second open.</summary>
+    /// <summary>Open a chunk read-only. Small ones are read whole.</summary>
     public static SeriesFile? Snapshot(string path) => Open(path, 128 * 1024);
 
     private static SeriesFile? Open(string path, int wholeUpTo)
@@ -103,7 +91,7 @@ public sealed class SeriesFile
         catch (UnauthorizedAccessException) { return null; }
     }
 
-    /// <summary>How many slots the file holds. A half-written slot at the end is not one of them.</summary>
+    /// <summary>Slots in the file, ignoring a partial last one.</summary>
     public long Slots()
     {
         if (held is not null) return held.Length;
@@ -115,7 +103,7 @@ public sealed class SeriesFile
         catch (IOException) { return 0; }
     }
 
-    /// <summary>Write one reading. Slots skipped over are left as "no reading" rather than carried or zeroed.</summary>
+    /// <summary>Write one reading. Skipped slots are NaN.</summary>
     public void Write(long slot, double value)
     {
         if (slot < 0) return;
@@ -129,7 +117,7 @@ public sealed class SeriesFile
         stream.Flush();
     }
 
-    /// <summary>Write several readings at once — one open, one flush, which is what a sweep of nodes costs.</summary>
+    /// <summary>Write several readings.</summary>
     public void WriteMany(IEnumerable<(long Slot, double Value)> readings)
     {
         using var stream = new FileStream(Path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.ReadWrite);
@@ -146,7 +134,7 @@ public sealed class SeriesFile
         stream.Flush();
     }
 
-    /// <summary>Write readings only into slots that hold none, so what is already stored is never replaced. Returns how many were written.</summary>
+    /// <summary>Write readings into empty slots only. Returns how many were written.</summary>
     public int WriteGaps(IEnumerable<(long Slot, double Value)> readings)
     {
         var written = 0;
@@ -172,7 +160,7 @@ public sealed class SeriesFile
         return written;
     }
 
-    /// <summary>`count` readings from `slot`, with NaN wherever nothing was written — including past the end.</summary>
+    /// <summary>`count` readings from `slot`; NaN where empty or past the end.</summary>
     public double[] Read(long slot, int count)
     {
         var values = new double[Math.Max(0, count)];
@@ -202,7 +190,7 @@ public sealed class SeriesFile
         return values;
     }
 
-    /// <summary>Every slot of the file at `path`, or none when it is missing or not one of ours.</summary>
+    /// <summary>Every slot of the file at `path`, or none when missing or invalid.</summary>
     public static double[] Load(string path)
     {
         try
@@ -217,7 +205,7 @@ public sealed class SeriesFile
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return []; }
     }
 
-    /// <summary>The last reading at or before `slot`, looking back at most `lookBack` slots. NaN when there is none.</summary>
+    /// <summary>The last reading at or before `slot`, within `lookBack` slots, or NaN.</summary>
     public double At(long slot, int lookBack)
     {
         if (slot < 0) return double.NaN;
@@ -228,7 +216,7 @@ public sealed class SeriesFile
         return double.NaN;
     }
 
-    /// <summary>Grow a file with "no reading" rather than zeros: the space between two samples is unknown.</summary>
+    /// <summary>Extend a file with NaN.</summary>
     private static void Fill(FileStream stream, long from, long to)
     {
         Span<byte> nan = stackalloc byte[SlotBytes];

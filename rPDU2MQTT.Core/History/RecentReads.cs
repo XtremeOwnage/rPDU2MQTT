@@ -1,6 +1,6 @@
 namespace rPDU2MQTT.Core.History;
 
-/// <summary>What was read from the store in the last few seconds, by series folder.</summary>
+/// <summary>Short-lived read cache, by series folder.</summary>
 internal sealed class RecentReads
 {
     private const long KeepMs = 10_000;

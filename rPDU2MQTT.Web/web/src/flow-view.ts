@@ -41,7 +41,7 @@ export function toggleGroup(g: any) {
   ids.forEach(id => expand ? collapsedGroups.delete(id) : collapsedGroups.add(id));
 }
 
-// Drawn node ids an expanded group stands for: its members and its nested groups' members.
+// Drawn node ids in an expanded group, nested groups included.
 export function drawnMembers(g: any, present: Set<string>): string[] {
   const ids = new Set<string>();
   [g, ...descendantGroups(g)].forEach((x: any) => {
@@ -52,7 +52,7 @@ export function drawnMembers(g: any, present: Set<string>): string[] {
   return [...ids];
 }
 
-// An expanded group in 'parents' or 'children' mode keeps a group node beside its members.
+// 'parents' and 'children' modes keep the group node.
 export function nestExpandedGroups(nodes: any[], links: any[]): { nodes: any[]; links: any[] } {
   const depth = (g: any) => { let d = 0; for (let p = g, seen = new Set<string>(); p?.Parent && !seen.has(p.Id); d++) { seen.add(p.Id); p = flowGroups().find((x: any) => x.Id === p.Parent); } return d; };
   const groups = flowGroups().filter((g: any) => expandMode(g) !== 'replace' && !collapsedGroups.has(g.Id) && !foldedInto(g))
@@ -93,7 +93,7 @@ export function nestExpandedGroups(nodes: any[], links: any[]): { nodes: any[]; 
   return { nodes: outNodes, links: outLinks };
 }
 
-// Groups start collapsed, unless a full-screen view expands them all.
+// Groups start collapsed, unless the view expands all.
 let expandAll = false;
 export function ensureGroupState() {
   flowGroups().forEach((g: any) => { if (!seenGroups.has(g.Id)) { seenGroups.add(g.Id); if (!expandAll) collapsedGroups.add(g.Id); } });
@@ -124,7 +124,7 @@ export function collapsedMemberMap(): Record<string, any> {
   return map;
 }
 
-// An expanded anchor group is replaced by its members, when the anchor feeds a single target.
+// Members replace an expanded anchor group that feeds one target.
 export function explodeExpandedGroups(nodes: any[], links: any[]): { nodes: any[]; links: any[] } {
   const groups = flowGroups().filter((g: any) => g && g.Id && !collapsedGroups.has(g.Id) && expandMode(g) === 'replace');
   if (!groups.length) return { nodes, links };
@@ -195,7 +195,7 @@ export function setShowUnmeasured(on: boolean) {
   try { localStorage.setItem('rpdu-flow-unmeasured', on ? '1' : '0'); } catch { /* private mode: this session only */ }
 }
 
-/// Drop the unmetered-remainder nodes and their links when the view is switched off.
+/// Drop unmetered remainders when switched off.
 export function applyUnmeasuredPref(nodes: any[], links: any[]): { nodes: any[]; links: any[] } {
   if (showUnmeasured) return { nodes, links };
   const hidden = new Set(nodes.filter((n: any) => String(n.id || '').endsWith('#unmeasured')).map((n: any) => n.id));
@@ -206,7 +206,7 @@ export function applyUnmeasuredPref(nodes: any[], links: any[]): { nodes: any[];
   };
 }
 
-/// What a full-screen view draws, in place of this browser's own switches.
+/// A full-screen view's settings.
 export type FlowView = { hideEmpty: boolean; hideNoData: boolean; hideSmall: number; unmeasured: boolean; routing: string; expand: string[]; expandAll: boolean };
 
 export function fixFlowView(v: FlowView) {
@@ -224,7 +224,7 @@ export function setHideEmpty(on: boolean) {
   try { localStorage.setItem('rpdu-flow-hide-empty', on ? '1' : '0'); } catch { /* private mode: this session only */ }
 }
 
-/// Drop zero nodes with nothing live downstream. Nodes with no value stay.
+/// Drop zero nodes with nothing live downstream. Unknown values stay.
 export function applyHideEmptyPref(nodes: any[], links: any[]): { nodes: any[]; links: any[] } {
   if (!hideEmpty) return { nodes, links };
 
@@ -260,7 +260,7 @@ export function applyHideEmptyPref(nodes: any[], links: any[]): { nodes: any[]; 
   };
 }
 
-/// "Hide small" threshold, as a share of the total; below zero is adaptive.
+/// "Hide small" share of the total; below zero is adaptive.
 export const HIDE_SMALL_CHOICES: [number, string][] = [[0, 'Off'], [-1, 'Adaptive'], [0.5, 'under 0.5%'], [1, 'under 1%'], [2, 'under 2%'], [5, 'under 5%']];
 export let hideSmallPercent = (() => {
   try {
@@ -274,10 +274,10 @@ export function setHideSmall(percent: number) {
   try { localStorage.setItem('rpdu-flow-hide-small', String(percent)); } catch { /* private mode: this session only */ }
 }
 
-/// Hide only what does not fit the view.
+/// Hide only what does not fit.
 export const adaptiveHide = () => hideSmallPercent < 0;
 
-/// Drop nodes under the share of the total with nothing larger downstream; returns how many went.
+/// Drop small nodes with nothing larger downstream; returns the count.
 export function applyHideSmallPref(nodes: any[], links: any[], percent = hideSmallPercent): { nodes: any[]; links: any[]; hidden: number } {
   if (!(percent > 0)) return { nodes, links, hidden: 0 };
 
@@ -318,7 +318,7 @@ export function applyHideSmallPref(nodes: any[], links: any[], percent = hideSma
   };
 }
 
-/// The "Hide small" view picker. Per-viewer, like the other switches.
+/// "Hide small" picker, per browser.
 export function hideSmallSelect(onChange: () => void): HTMLElement {
   const lbl = el('label', {
     class: 'desc',
@@ -341,7 +341,7 @@ export function setHideNoData(on: boolean) {
   try { localStorage.setItem('rpdu-flow-hide-no-data', on ? '1' : '0'); } catch { /* private mode: this session only */ }
 }
 
-/// Drop no-data nodes with no data downstream; returns how many went.
+/// Drop no-data nodes with no data downstream; returns the count.
 export function applyHideNoDataPref(nodes: any[], links: any[]): { nodes: any[]; links: any[]; hidden: number } {
   if (!hideNoData) return { nodes, links, hidden: 0 };
 
@@ -370,7 +370,7 @@ export function applyHideNoDataPref(nodes: any[], links: any[]): { nodes: any[];
   };
 }
 
-/// The "Unmeasured load" view switch, shown wherever the group chips are.
+/// "Unmeasured load" switch.
 export function unmeasuredToggle(onToggle: () => void): HTMLElement {
   const lbl = el('label', {
     class: 'desc',
@@ -504,7 +504,7 @@ export function groupToggles(onToggle: () => void, drawn = true): HTMLElement | 
   return row;
 }
 
-// The candidate node universe for wiring: the built graph's nodes (pdu/outlet/…) plus the custom defs.
+// Nodes available for wiring: drawn nodes plus custom ones.
 
 /// "Hide no data" switch.
 export function hideNoDataToggle(onToggle: () => void): HTMLElement {

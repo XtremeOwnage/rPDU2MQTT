@@ -92,7 +92,7 @@ function scalarInput(node: any, obj: any): any {
     if (obj[node.key] != null) el.value = obj[node.key];
     else if (node.default != null) el.value = node.default;
     if (node.default != null) el.placeholder = node.default;
-    // Checked as it is typed; an emptied setting goes back to its default.
+    // Validated while typing; empty resets to the default.
     el.oninput = el.onchange = () => {
       obj[node.key] = el.value !== '' ? Number(el.value) : node.default != null ? undefined : null;
       touched();
@@ -102,7 +102,7 @@ function scalarInput(node: any, obj: any): any {
     if (obj[node.key] != null) el.value = obj[node.key];
     el.onchange = () => { obj[node.key] = el.value === '' ? null : el.value; touched(); };
   }
-  // Settings whose "off" would lock the GUI out are shown disabled (schema notEditableReason).
+  // Read-only settings (schema notEditableReason).
   if (node.notEditableReason) {
     el.disabled = true;
     el.title = node.notEditableReason;
@@ -119,8 +119,7 @@ function switchWrap(input: any) {
   return wrap;
 }
 
-// Render an object's properties: scalars in a multi-column grid, collections full-width.
-// `path` locates `target` in the config document.
+// Render an object's properties. `path` is its place in the config.
 export function renderObjectBody(properties: any[], target: any, container: any, path: string[] = []) {
   const isComplex = (c: any) => c.type === 'object' || c.type === 'list' || c.type === 'dictionary';
   properties = (properties || []).filter(c => !c.hidden);
@@ -128,7 +127,7 @@ export function renderObjectBody(properties: any[], target: any, container: any,
   const complex = properties.filter(isComplex);
   const fields = new Map<string, any>();
 
-  // Schema-grouped settings render together in a box, in first-appearance order.
+  // Grouped settings share a box, in order of appearance.
   const into = (list: any[], host: any) => {
     const grid = document.createElement('div'); grid.className = 'grid';
     list.forEach(child => {
@@ -154,7 +153,7 @@ export function renderObjectBody(properties: any[], target: any, container: any,
   complex.forEach(child => renderNode(child, target, container, path));
 }
 
-// Shown only when another setting has a given value (schema visibleWhen).
+// Shown only for given values of another setting (schema visibleWhen).
 function wireVisibility(props: any[], target: any, fields: Map<string, any>) {
   props.filter(p => p.visibleWhen).forEach(p => {
     const field = fields.get(p.key);
@@ -175,12 +174,12 @@ let visibilitySyncs: (() => void)[] = [];
 let visibilityOff: any = null;
 const runVisibilitySyncs = () => visibilitySyncs.forEach(s => s());
 
-// Re-evaluate feature-hidden nav entries on page change; registered once.
+// Update hidden nav entries on page change.
 window.addEventListener?.('rpdu:activate', runVisibilitySyncs);
 
 function show(elm: any, on: boolean) { elm.classList[on ? 'remove' : 'add']('is-hidden'); }
 
-/// PreferEmonCms -> "Prefer EmonCMS"; acronyms are restored after the split.
+/// "PreferEmonCms" to "Prefer EmonCMS".
 function humanise(value: string) {
   return value
     .replace(/([a-z])([A-Z])/g, '$1 $2')
@@ -188,7 +187,7 @@ function humanise(value: string) {
     .replace(/^./, c => c.toUpperCase());
 }
 
-/// A radio group for a small closed set, each choice with its own tooltip.
+/// A radio group with a tooltip per choice.
 function radioGroup(node: any, obj: any) {
   const wrap = document.createElement('div');
   wrap.className = 'radio-group';
@@ -252,7 +251,7 @@ export function renderNode(node: any, obj: any, container: any, path: string[] =
     f.dataset.key = node.key;
     // Config path of this control, for devtools and checks.
     f.dataset.path = here.join('.');
-    // A blank label means something beside the control already names it.
+    // Blank label: the control is already named.
     if (node.label !== '') { const lab = document.createElement('label'); lab.textContent = node.label; f.appendChild(lab); }
     if (node.description) { const d = document.createElement('div'); d.className = 'desc'; d.textContent = node.description; f.appendChild(d); }
     const input = node.radio ? radioGroup(node, obj) : scalarInput(node, obj);
@@ -270,31 +269,31 @@ export function renderNode(node: any, obj: any, container: any, path: string[] =
   }
 }
 
-// A templated field's placeholders: what each means, an example, and a preview of the result.
+// A template field's placeholders, example and preview.
 function templateVarChips(vars: string[], input: any, _obj: any, node: any) {
   return templateHelp(input, vars, { blankTemplate: typeof node.default === 'string' ? node.default : undefined });
 }
 
-/// The same schema minus the field that names the entry, which is shown as its heading instead.
+/// The schema without the field shown as the heading.
 function withoutKey(valueSchema: any, key: string) {
   if (!valueSchema || valueSchema.type !== 'object' || !valueSchema.properties) return valueSchema;
   return Object.assign({}, valueSchema, { properties: valueSchema.properties.filter((p: any) => p.key !== key) });
 }
 
-/// A measurement type as it is written down, in the words the rest of the GUI uses for it.
+/// A measurement type's display name.
 const TYPE_LABELS: Record<string, string> = {
   realpower: 'Power', apparentpower: 'Apparent power', energy: 'Energy', energy_d: 'Energy Daily',
   current: 'Current', voltage: 'Voltage', frequency: 'Frequency', powerfactor: 'Power factor',
 };
 function labelFor(value: string) { return TYPE_LABELS[value] || value; }
 
-// Render a dictionary/list element's value; `path` addresses the element.
+// Render a dictionary or list element.
 /// Returns the node the control is bound to.
 function renderValue(valueSchema: any, holder: any, keyName: any, container: any, path: string[], inline = false) {
   const node = Object.assign({}, valueSchema, { key: keyName, label: inline ? '' : 'value' });
   if (node.type === 'object') {
     const target = ensure(holder, keyName, {});
-    // A dictionary/list entry's fields (e.g. each PDU instance): scalars in columns, collections full-width.
+    // A dictionary or list entry's fields.
     renderObjectBody(node.properties, target, container, path);
   } else {
     renderNode(node, holder, container, path.slice(0, -1));
@@ -312,7 +311,7 @@ function renderMap(node: any, mapObj: any, path: string[]) {
   }
   const entries = document.createElement('div'); fs.appendChild(entries);
 
-  // A map of scalars renders one row per entry; a map of objects renders cards.
+  // Scalar maps render rows; object maps render cards.
   const inline = !node.valueSchema || node.valueSchema.type !== 'object';
 
   const drawEntry = (key: string) => {
@@ -406,7 +405,7 @@ function renderList(node: any, arr: any[], path: string[]) {
   }
 
   const entries = document.createElement('div'); fs.appendChild(entries);
-  // A fixed list: entries are titled by fixedListKey, with no Add or Remove.
+  // A fixed list, titled by fixedListKey: no Add or Remove.
   const fixedKey: string | undefined = node.fixedListKey;
   const draw = (idx: number) => {
     const wrap = document.createElement('div'); wrap.className = 'list-entry';
@@ -419,7 +418,7 @@ function renderList(node: any, arr: any[], path: string[]) {
       const del = btn('Remove', 'danger');
       del.onclick = () => { arr.splice(idx, 1); rebuild(); refreshDirty(); };
       wrap.appendChild(del);
-      // A plugin list entry (e.g. Plugins.kasa.Devices[n]) can be tested alone, unsaved.
+      // A plugin list entry can be tested before saving.
       if (path[0] === 'Plugins' && path.length === 3) {
         const [, pid, listKey] = path;
         const test = btn('Test');
@@ -445,10 +444,8 @@ function renderList(node: any, arr: any[], path: string[]) {
   return fs;
 }
 
-// Nav groups; ungrouped schema sections fall into System. The pages for reading data come first, setup after.
-/// `after` names the schema section(s) a tool follows; without it a tool goes to the end of its group.
-/// `pdu` drops a tool when the Vertiv plugin is not loaded.
-/// `page` holds a plugin page's place; it is dropped when that plugin is not loaded.
+// Nav groups. Ungrouped sections go to System.
+/// `after`: section(s) a tool follows. `pdu`: needs the Vertiv plugin. `page`: a plugin page's place.
 type NavItem = { schema: string, child?: boolean }
   | { tool: (nav: any, sections: any) => any, child?: boolean, after?: string | string[], pdu?: boolean }
   | { page: string };
@@ -457,7 +454,7 @@ const PDU_BLOCK = ['Overrides', 'Pdus'];
 const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
   { title: 'Dashboards', items: [{ tool: addEnergyOverviewSection }, { tool: addFlowSection }, { tool: addLiveDataSection, pdu: true }, { tool: addTrendsSection }, { tool: addNodeTrendsSection }, { tool: addPanelScheduleSection }, { page: 'locations' }, { page: 'floor-plans' }, { page: 'solar-array' }] },
   { title: 'Tools', items: [{ tool: addCircuitFinderSection }, { tool: addNodeDataSection }] },
-  // Flow's Hierarchy and Settings pages join this group too (see FLOW_SETUP_GROUP).
+  // Flow's Hierarchy and Settings pages join this group (see FLOW_SETUP_GROUP).
   { title: 'Energy Setup', items: [{ tool: addNodesSection }, { tool: addGroupsSection, child: true }, { tool: addBalanceSection, child: true }, { tool: addTagsSection }] },
   // Sources: the PDU tabs are children of the Vertiv rPDU page.
   { title: 'Sources', items: [{ tool: addControlSection, child: true, after: PDU_BLOCK, pdu: true }, { tool: addPathsSection, child: true, after: PDU_BLOCK, pdu: true }] },
@@ -465,13 +462,13 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
   { title: 'Destinations', items: [{ tool: addHaEnergySection, child: true, after: 'HomeAssistant' }] },
   { title: 'System', items: [{ tool: addHomeSection }, { tool: addPluginsSection }, { tool: addExportSection }, { tool: addDiagnosticsSection }] },
 ];
-/** Group titles plugins may still declare, mapped to where those pages now live. */
+/** Old plugin group titles and where they moved. */
 const NAV_GROUP_ALIASES: Record<string, string> = { 'Energy Flow': 'Energy Setup' };
 
 // Display-label fixes, keyed by schema section key.
 const LABEL_OVERRIDES: Record<string, string> = { Pdus: 'Vertiv rPDU', Api: 'API', Gui: 'GUI', Modbus: 'Modbus TCP', HomeAssistant: 'Home Assistant' };
 
-// A leading glyph per schema-driven page; unlisted sections get the neutral bullet.
+// Icon per page; a bullet otherwise.
 const NAV_ICONS: Record<string, string> = {
   'Vertiv rPDU': '▤', 'Overrides': '✎', 'MQTT': '⇅', 'Modbus TCP': '⧉', 'EmonCMS': '▦',
   'Home Assistant': '⌂', 'Prometheus': '◎', 'GUI': '▭', 'API': '⚙',
@@ -479,7 +476,7 @@ const NAV_ICONS: Record<string, string> = {
 };
 function navIcon(label: string) { return NAV_ICONS[label] || '•'; }
 
-// A collapsible nav group; returns the container its links are appended into.
+// A collapsible nav group; returns the link container.
 function navGroup(nav: any, title: string) {
   const wrap = el('div', { class: 'nav-group-wrap' });
   const header = el('div', { class: 'nav-group', text: title });
@@ -515,7 +512,7 @@ function historyBox(sec: any, name: string) {
   return box;
 }
 
-// Link to the EmonCMS export page, whose feeds EmonCMS history reads.
+// Link to the EmonCMS export page.
 function wireHistoryProvider(sec: any) {
   const wrap = el('div', { class: 'desc feature-pointer' });
   wrap.appendChild(el('span', { text: 'EmonCMS history reads the feeds the EmonCMS export writes. Its server, API key and feed names are configured on the EmonCMS page. ' }));
@@ -528,7 +525,7 @@ function wireHistoryProvider(sec: any) {
   sync();
   visibilitySyncs.push(sync);
 
-  // An empty LocalPath resolves at runtime; show where readings actually go.
+  // Show the resolved path when LocalPath is empty.
   const where = el('div', { class: 'history-facts' });
   historyBox(sec, 'Local storage').appendChild(where);
   api('/api/history/store').then((r: any) => {
@@ -545,7 +542,7 @@ function wireHistoryProvider(sec: any) {
   }).catch(() => { where.hidden = true; });
 
   historyBox(sec, 'Retention').appendChild(historyStoredPanel(sec));
-  // Their switches moved into the table.
+  // Shown in the table instead.
   const emptied = historyBox(sec, 'Summaries');
   emptied.remove();
   historyBox(sec, 'Copy history').appendChild(historyCopyPanel());
@@ -570,7 +567,7 @@ function duration(ms: number) {
 }
 
 const SUMMARY_HOLDS = 'min, max, avg, last, p90, energy total';
-/// The sets the store keeps: what each holds, its settings, and what clearing it means.
+/// The stored sets: contents, settings and what clearing does.
 const STORED_SETS = [
   { name: 'raw', label: 'Raw', holds: 'every reading', keep: 'LocalRawKeepDays', summary: false,
     lost: 'Peaks shorter than a minute that are not in a finished day yet are lost. Minute and longer figures stay.' },
@@ -587,7 +584,7 @@ const STORED_SETS = [
   { name: 'year', label: 'Year', holds: SUMMARY_HOLDS, keep: 'LocalYearKeepDays', on: 'LocalYearSummaries', summary: true, next: (d: Date) => new Date(d.getFullYear() + 1, 0, 1) },
 ];
 
-/// One Day row: its min, max, avg and p90 are stored in files of their own.
+/// Day statistics have their own files.
 function storedRow(tiers: any[], name: string) {
   const t = tiers.find(x => x.name === name), extra = name === 'day' && tiers.find(x => x.name === 'daystats');
   return !t || !extra ? t : {
@@ -598,14 +595,14 @@ function storedRow(tiers: any[], name: string) {
 
 const byteText = (n: number) => n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`;
 
-/// When an empty month or year row gets its first record, or a dash when the readings go back further.
+/// When an empty month or year row gets its first record, or a dash.
 function firstSaved(next: (d: Date) => Date, tiers: any[]) {
   const oldest = tiers.map(t => t.oldest).filter(Boolean).sort()[0];
   if (!oldest || next(new Date(oldest)) <= new Date()) return '—';
   return `First saved ${next(new Date()).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}`;
 }
 
-/// A row per stored set: its settings, what it holds, and clearing or rebuilding it.
+/// A row per stored set.
 function historyStoredPanel(sec: any) {
   const wrap = el('div', { class: 'history-stored' });
   const facts = el('div', { class: 'history-facts' });
@@ -624,7 +621,7 @@ function historyStoredPanel(sec: any) {
 
   const rows = STORED_SETS.map(set => {
     const cells = Array.from({ length: 5 }, (_, i) => el('td', { class: i < 4 ? 'num' : '' }));
-    // The settings' own fields, moved here from the form.
+    // Fields moved from the form.
     const place = (key?: string) => {
       const cell = el('td'), field: any = key && fields.find((f: any) => f.dataset?.key === key);
       if (field) { cell.title = field.querySelector('.desc')?.textContent || ''; cell.appendChild(field); }
@@ -642,7 +639,7 @@ function historyStoredPanel(sec: any) {
     const locked = [on.input, keep.input].map(i => !!i?.disabled);
     const sync = () => {
       if (on.input) on.input.disabled = locked[0] || !local();
-      // One out of range stays editable, so it can be put right.
+      // Out-of-range fields stay editable.
       const wrong = !!keep.input && keep.input.value !== '' && Number(keep.input.value) < Number(keep.input.min);
       if (keep.input) keep.input.disabled = locked[1] || (!wrong && (!local() || on.input?.checked === false));
     };
@@ -723,7 +720,7 @@ function historyStoredPanel(sec: any) {
   return wrap;
 }
 
-// Copy every node's history from one backend into another; only what the destination lacks is written.
+// Copy history between backends; fills gaps only.
 function historyCopyPanel() {
   const wrap = el('div');
   const from = el('select') as HTMLSelectElement;
@@ -736,7 +733,7 @@ function historyCopyPanel() {
   const conflictNote = el('div', { class: 'desc' });
   conflictNote.hidden = true;
   let backends: any[] = [];
-  // Replacing is only offered where the destination can actually replace a reading.
+  // Replace is offered only where supported.
   const syncConflicts = () => {
     const why = backends.find((x: any) => x.id === to.value)?.replace;
     replace.disabled = !!why;
@@ -826,7 +823,7 @@ function historyCopyPanel() {
   return wrap;
 }
 
-// A disabled feature's settings page is still built, but its nav entry is hidden.
+// Disabled features are hidden from the nav.
 function hideWhileOff(link: any, sectionKey: string, feature: any) {
   const sync = () => {
     const cur = (state.data[sectionKey] || {})[feature.key];
@@ -838,11 +835,11 @@ function hideWhileOff(link: any, sectionKey: string, feature: any) {
   visibilitySyncs.push(sync);
 }
 
-// Render one schema-driven config section (nav link + panel); returns the nav link.
+// Render one config section; returns the nav link.
 function renderConfigSection(node: any, nav: any, sections: any) {
   const label = LABEL_OVERRIDES[node.key] || node.label;
   const link = navLink(nav, label, navIcon(label));
-  // The document section this page edits, for the nav's pending-edit count.
+  // Section this page edits, for the pending-edit count.
   link.dataset.section = node.key;
   const sec = document.createElement('div'); sec.className = 'section'; sections.appendChild(sec);
   const h = document.createElement('h2'); h.textContent = label; sec.appendChild(h);
@@ -865,7 +862,7 @@ function renderConfigSection(node: any, nav: any, sections: any) {
     if (node.type === 'object') {
       ensure(state.data, node.key, {});
       let props = node.properties;
-      // A feature's on/off switch lives on the Features page, so it is removed here.
+      // The on/off switch is on the Features page.
       const feature = featureToggle(node);
       if (feature) {
         props = (props || []).filter((p: any) => p !== feature);
@@ -911,9 +908,9 @@ export function build() {
   if (noPdu) PDU_BLOCK.forEach(k => HIDDEN.add(k));
   // The EmonCMS page needs the EmonCMS plugin.
   if (!integrationIds.has('emoncms')) HIDDEN.add('EmonCMS');
-  // A plugin whose own pages edit its settings has no separate settings form.
+  // Skip plugins whose own pages edit their settings.
   pluginPages.forEach(p => { if ((p.configSection || '').split(',').includes(`Plugins.${p.integration}`)) HIDDEN.add(p.integration); });
-  // Schema sections are placed by their declared group (System if none); tools follow them.
+  // Sections go to their group (System if none); tools follow.
   const navGroups = NAV_GROUPS.map(g => ({ title: g.title, items: [] as NavItem[] }));
   const groupFor = (title: string) => navGroups.find(g => g.title === title) ?? navGroups.find(g => g.title === 'System')!;
 
@@ -929,14 +926,14 @@ export function build() {
     placed.add(p);
     return [{ tool: pluginPageTool(p) }];
   }));
-  // A plugin page in the group of its plugin's settings follows them.
+  // A plugin page follows its plugin's settings.
   pluginPages.filter(p => !placed.has(p)).forEach(p => {
     const gi = NAV_GROUPS.findIndex(g => g.title === (NAV_GROUP_ALIASES[p.group] ?? p.group));
     const own = gi >= 0 && navGroups[gi].items.some(x => 'schema' in x && x.schema === p.integration);
     (navItems[gi] ?? navItems[navItems.length - 1]).push(own ? { tool: pluginPageTool(p), child: true, after: p.integration } : { tool: pluginPageTool(p) });
   });
   navItems.forEach((list, i) => list.forEach(it => {
-    // Place a tool after its first present anchor, behind tools already there; otherwise at the end.
+    // Place a tool after its first anchor, or at the end.
     const items = navGroups[i].items;
     const after = 'after' in it && it.after ? ([] as string[]).concat(it.after) : [];
     let at = -1;
@@ -970,7 +967,7 @@ export function build() {
     }
   }
 
-  // A page built alongside another can ask to be listed in a different group.
+  // A page can be listed in another group.
   ([...nav.querySelectorAll('a')] as any[]).forEach((a: any) => {
     const home = a.dataset?.navGroup && containers.get(a.dataset.navGroup);
     if (home) { a.classList.remove('nav-child'); home.appendChild(a); }
@@ -1004,13 +1001,13 @@ function wireNavBadges(nav: any) {
   }));
 }
 
-// In the Gui section, grey out the auth fields that don't apply to the selected AuthType.
+// Disable auth fields that do not apply to the AuthType.
 function wireGuiAuth(sec: any) {
   const oidcFs = [...sec.querySelectorAll('fieldset')].find((fs: any) => fs.querySelector('legend')?.textContent === 'Oidc') as any;
-  // The AuthType dropdown is the only select in the Gui section (outside the Oidc fieldset).
+  // The only select in the Gui section outside Oidc.
   const authSelect = [...sec.querySelectorAll('.field select')].find((s: any) => !oidcFs || !oidcFs.contains(s)) as any;
   if (!authSelect) return;
-  // Basic-auth fields = text/password inputs of the Gui section, outside the Oidc fieldset.
+  // Basic-auth fields, outside Oidc.
   const basicInputs = [...sec.querySelectorAll('.field input')].filter((i: any) => (!oidcFs || !oidcFs.contains(i)) && (i.type === 'text' || i.type === 'password'));
   const oidcInputs = oidcFs ? [...oidcFs.querySelectorAll('input, select, textarea')] : [];
   const setOff = (els: any[], off: boolean) => els.forEach((e: any) => { e.disabled = off; e.style.opacity = off ? '0.5' : '1'; });
@@ -1023,14 +1020,14 @@ function wireGuiAuth(sec: any) {
   apply();
 }
 
-// In the EmonCMS section, hide the fields that don't apply to the selected Transport (Http vs Mqtt).
+// Hide EmonCMS fields that do not apply to the Transport.
 function wireEmonCmsTransport(sec: any) {
   const fields = [...sec.querySelectorAll('.field')] as any[];
   const field = (label: string) => fields.find(f => f.querySelector('label')?.textContent === label);
   const transportSel = field('Transport')?.querySelector('select');
   if (!transportSel) return;
   const mqttOnly = ['MqttBaseTopic', 'MqttTopicTemplate'].map(field).filter(Boolean);
-  // Url/ApiKey are needed for HTTP transport and feed auto-config; Path is HTTP only.
+  // Url and ApiKey: HTTP and feed setup. Path: HTTP only.
   const urlKey = ['Url', 'ApiKey'].map(field).filter(Boolean);
   const pathField = field('Path');
   const feedsAuto = field('AutoConfigure')?.querySelector('input[type=checkbox]');
@@ -1045,7 +1042,7 @@ function wireEmonCmsTransport(sec: any) {
   apply();
 }
 
-// Show the OpenAPI/Scalar doc URLs, built from this page's hostname and the API port.
+// OpenAPI and Scalar URLs, from this hostname and the API port.
 function wireApiDocs(sec: any) {
   const fields = [...sec.querySelectorAll('.field')] as any[];
   const field = (label: string) => fields.find(f => f.querySelector('label')?.textContent === label);
@@ -1113,7 +1110,7 @@ function wireOperatorCheck(sec: any) {
   sec.appendChild(box);
 
   const show = (u: any) => {
-    // Colour from the reported severity; `available` is the fallback for legacy reports.
+    // Colour by severity; `available` is for older reports.
     const msg = u?.message || (u?.available ? 'Update available.' : 'Up to date.');
     const sev = u?.severity ?? (u?.available ? 'UpdateAvailable' : 'Ok');
     if (sev === 'UpdateAvailable') { result.style.color = 'var(--warn, #fa4)'; result.textContent = '↑ ' + msg; }
@@ -1197,7 +1194,7 @@ function wireOperatorSwitch(sec: any) {
   }).catch(() => { desc.textContent = 'Could not load available versions.'; sel.style.display = 'none'; switchBtn.style.display = 'none'; forceBtn.style.display = 'none'; });
 }
 
-// A link to the configured system, shown only when a URL is set; href resolved on each visit.
+// A link to the configured system, when a URL is set.
 function externalLink(label: string, href: () => string | null, hint: string) {
   const a: any = el('a', { class: 'ext-link', target: '_blank', rel: 'noopener', title: hint }, label + ' ↗');
   const sync = () => {

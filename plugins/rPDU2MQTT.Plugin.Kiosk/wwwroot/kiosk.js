@@ -4,7 +4,7 @@ let subscribeLive     , realtimeLive     , onRealtimeState     ;
 let homeEnergy     , selfSufficiencyPct     , netSelfProducedPct     , shareBand     , sumKnown     ;
 let SOURCE_COLOR      = {};
 
-/// The theme a kiosk URL asks for, or null to follow the system.
+/// Theme from the URL, or null for the system's.
 function kioskTheme(search        )                {
   const t = new URLSearchParams(search || '').get('theme');
   return t === 'dark' || t === 'light' ? t : null;
@@ -42,7 +42,7 @@ const KK_IDLE = 'var(--faint)';
 /// Battery colour by charge
 const kkSocLevel = (pct               ) => pct == null ? 'none' : pct >= 50 ? 'good' : pct >= 20 ? 'warn' : 'bad';
 
-/// Who feeds whom right now.
+/// Current energy flows.
 function kkSplit(p                                                                                            ) {
   const pos = (v               ) => Math.max(0, v || 0);
   let solar = pos(p.solar), home = pos(p.home);
@@ -284,7 +284,7 @@ function kkFlow(s       , W        , H        ) {
   return svg;
 }
 
-/// The last 24 hours of solar, home, grid and battery on one power axis, with hour marks.
+/// Last 24 hours of solar, home, grid and battery.
 function kkDay(lines                                                                                             , at          , W        , H        ) {
   const padL = 70, padR = 10, padT = 12, padB = 28;
   const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, class: 'kk-chart' });
@@ -335,7 +335,7 @@ function kkDay(lines                                                            
   return svg;
 }
 
-/// Power flow, today's self-produced share, the last 24 hours and the largest loads.
+/// Overview.
 function overview(into     , stale                       ) {
   const card = (cls        , label        , color        , ...body       ) => {
     const c = el('section', { class: 'kk-card ' + cls }, el('div', { class: 'kk-card-head' }, el('span', { class: 'kk-card-label' }, el('i'), label)), ...body);
@@ -507,7 +507,7 @@ function kkViewId(path        )                {
   return id ? decodeURIComponent(id) : null;
 }
 
-/// What Flow is told to draw for a view.
+/// Flow options for a view.
 const kkFlowSettings = (v     ) => ({
   mode: v.Type, metric: v.Metric || 'realpower', node: v.Node || null, animate: v.Animate !== false, routing: v.Routing || 'curved',
   hideEmpty: v.HideEmpty !== false, hideNoData: !!v.HideNoData, hideSmall: v.HideAdaptive ? -1 : Number(v.HideSmall) || 0, unmeasured: v.Unmeasured !== false, expand: v.Expand || [],
@@ -515,13 +515,13 @@ const kkFlowSettings = (v     ) => ({
   halves: v.Sources === false && v.Destinations !== false ? 'out' : v.Destinations === false && v.Sources !== false ? 'in' : 'both',
 });
 
-/// What the floor plan page is told to draw for a view.
+/// Floor plan options for a view.
 const kkFloorSettings = (v     )                         => ({
   floor: v.Floor || '', layer: 'plan', period: v.Period || 'now', wiring: v.Wiring ? '1' : '0', sizes: v.Sizes ? '1' : '0', load: '1', cons: '0', below: '0', 'view-hint': '1',
   outdoor: v.Outdoor === false ? '0' : '1', hide: (v.HideItems || []).join(), text: String((Number(v.TextSize) || 100) / 100),
 });
 
-/// Draws a page as large as it can be with nothing cut off.
+/// Scales a page to fit.
 function fitted(into     ) {
   const box = into.firstElementChild;
   let asked = false;
@@ -592,7 +592,7 @@ function mount(root     , host     ) {
   tick();
   setInterval(tick, 5000);
 
-  // Keeps a static screen from burning in.
+  // Burn-in protection.
   let shift = 0;
   setInterval(() => { shift = (shift + 1) % 4; page.style.transform = `translate(${[0, 2, 2, 0][shift]}px, ${[0, 0, 2, 2][shift]}px)`; }, 10 * 60_000);
 

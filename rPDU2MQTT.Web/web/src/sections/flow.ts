@@ -1,4 +1,4 @@
-// The Sankey: the energy hierarchy drawn as ribbons for one metric at one moment.
+// Flow page.
 import { activate, api, attachZoom, btn, closeSheet, el, ensure, formatMeasure, formatNum, instanceSelector, navLink, svgEl, toast, withInstance } from '../helpers.js';
 import { busyInSection, liveWhileActive, realtimeLive } from '../realtime.js';
 import { configSaveUrl, setBaseline, refreshDirty, invalidText } from '../dirty.js';
@@ -31,7 +31,7 @@ import { COST_OF, currency, energyPrice, priceGraph } from '../cost.js';
 const FLOW_STRIP_POINTS = 300;
 const FLOW_STRIP_COLOURS = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)', 'var(--series-4)', 'var(--series-5)'];
 
-// Bring an EnergyFlow config up to the current shape in place (idempotent).
+// Migrate an EnergyFlow config in place (idempotent).
 export function migrateEnergyFlow(flow: any) {
   const links = ensure(flow, 'Links', []);
   const legacy = ensure(flow, 'Parents', {});
@@ -57,18 +57,18 @@ export async function saveConfig(onSaved: () => void) {
 }
 
 const CONTRADICTION_SHARE = 0.25;
-/// Height of the Sources and Destinations titles in a full-screen view.
+/// Height of the Sources and Destinations titles.
 const FIXED_TITLE = 26;
 
-/// A diagram with its settings given and no controls.
+/// A diagram with fixed settings and no controls.
 export type FixedFlow = FlowView & { mode: string; metric: string; node: string | null; animate: boolean; direction: PmDirection;
   /// The halves of a treemap or sunburst to draw.
   halves: 'both' | 'in' | 'out' };
-/// The least scale a map on the Flow page is fitted at.
+/// Minimum fit scale for the map.
 const ADAPTIVE_ZOOM = 0.8;
-/// Shares of the total tried in turn, in percent.
+/// Shares tried in turn, in percent.
 const ADAPTIVE_STEPS = [0, 0.25, 0.5, 1, 1.5, 2, 3, 4, 5];
-/// The least a treemap box and a sunburst arc need for a name, in pixels.
+/// Minimum pixels for a name in a treemap box or sunburst arc.
 const ADAPTIVE_BOX = 70 * 34, ADAPTIVE_ARC = 14;
 
 export function addFlowSection(nav: any, sections: any, fixed?: FixedFlow) {
@@ -82,7 +82,7 @@ export function addFlowSection(nav: any, sections: any, fixed?: FixedFlow) {
   const bar = document.createElement('div'); bar.className = 'ld-toolbar';
   const refresh = btn('Refresh');
   const instSel = fixed ? { wrap: el('span'), get: () => '' } : instanceSelector(() => load());
-  // Which measurement the flow is drawn by — link widths follow it.
+  // The metric that sets link width.
   const metricSel = el('select', { title: 'Draw the flow by this measurement.' }) as HTMLSelectElement;
   [['realpower', 'Power (W)'], ['energy_d', 'Energy (kWh)'],
    ['apparentpower', 'Apparent (VA)'], ['current', 'Current (A)']]
@@ -97,7 +97,7 @@ export function addFlowSection(nav: any, sections: any, fixed?: FixedFlow) {
   };
   syncCostOptions();
   if (fixed) metricSel.value = energyPrice() ? fixed.metric : COST_OF[fixed.metric] || fixed.metric;
-  /// What the bridge is asked for: cost is read as the energy it prices.
+  /// Cost is requested as energy.
   const measured = () => COST_OF[metricSel.value] || metricSel.value;
   const priced = (g: any) => { const price = energyPrice(); return COST_OF[metricSel.value] && price && g?.ok ? priceGraph(g, price) : g; };
   const count = document.createElement('span'); count.className = 'ld-count';
@@ -364,7 +364,7 @@ export function addFlowSection(nav: any, sections: any, fixed?: FixedFlow) {
     draw(held);
   }, 0));
 
-  /// `grow` is how much larger than the pane a full-screen Sankey is laid out, to be scaled down to it.
+  /// `grow`: how much larger than the pane the Sankey is laid out before scaling down.
   let resized: any = null;
   if (!fixed) window.addEventListener('resize', () => {
     clearTimeout(resized);
@@ -401,12 +401,12 @@ export function addFlowSection(nav: any, sections: any, fixed?: FixedFlow) {
       const emptied = applyHideSmallPref(zeroed.nodes, zeroed.links, percent);
       return { emptied, folded: applyHideNoDataPref(emptied.nodes, emptied.links) };
     };
-    // More is hidden at once, less is hidden at most once a minute.
+    // Hide more at once; hide less at most once a minute.
     const adaptive = adaptiveHide();
     if (!adaptive) adaptiveFor = '';
     const direction = fixed ? fixed.direction : mapDirection;
     const view = JSON.stringify([direction, paneW, (globalThis as any).innerHeight, modeSel.value, metricSel.value, historyQuery(hist), instSel.get(), drillTo, hideEmpty, hideNoData, showUnmeasured, [...collapsedGroups]]);
-    // A map someone has zoomed is left as it is.
+    // Keep the user's zoom.
     const ease = adaptive && grow === 1 && !(mapped && flowMap.chosen()) && (view !== adaptiveFor || Date.now() - adaptiveAt > (adaptiveRuns < 4 ? 4_000 : 60_000));
     if (ease && (!mapped || flowMap.stage())) { if (view !== adaptiveFor) adaptiveRuns = 0; adaptiveFor = view; adaptiveAt = Date.now(); adaptiveRuns++; if (!mapped) adaptiveStep = 0; }
     if (ease && mapped && flowMap.stage()) {
@@ -491,7 +491,7 @@ export function addFlowSection(nav: any, sections: any, fixed?: FixedFlow) {
       wrap.appendChild(stage);
       treeZooms = zooms;
       if (fixed) {
-        // Both sunbursts at one scale, with no room kept for rings they do not have.
+        // Both sunbursts at one scale.
         const suns = sunburst ? [...stage.querySelectorAll('.sunburst-svg')] : [];
         const boxes = suns.map((s: any) => s.getBBox?.()).filter((b: any) => b?.width);
         const w = Math.max(...boxes.map((b: any) => b.width)), h = Math.max(...boxes.map((b: any) => b.height));
@@ -623,7 +623,7 @@ export function addFlowSection(nav: any, sections: any, fixed?: FixedFlow) {
       return;
     }
 
-    // Column index = longest path from a root (a node with no incoming links).
+    // Column = longest path from a root.
     const colMemo: any = {};
     const col = (id: string, seen?: Set<string>): number => {
       if (colMemo[id] != null) return colMemo[id];
@@ -684,7 +684,7 @@ export function addFlowSection(nav: any, sections: any, fixed?: FixedFlow) {
     const bary = (id: string) => { let w = 0, s = 0; (incoming[id] || []).forEach((l: any) => { const sp = pos[l.source]; if (sp) { s += (sp.y + sp.h / 2) * linkW(l); w += linkW(l); } }); return w ? s / w : Infinity; };
     const obary = (id: string) => { let w = 0, s = 0; (outgoing[id] || []).forEach((l: any) => { const tp = pos[l.target]; if (tp) { s += (tp.y + tp.h / 2) * linkW(l); w += linkW(l); } }); return w ? s / w : Infinity; };
 
-    // Stack one column top-to-bottom in its current order; returns the y it ended at.
+    // Stack a column in its current order; returns its bottom y.
     const placeColumn = (cn: any[], c: number) => {
       let y = padTop;
       cn.forEach((n: any) => {
@@ -705,7 +705,7 @@ export function addFlowSection(nav: any, sections: any, fixed?: FixedFlow) {
     const orderOf = () => cols.map(cn => (cn || []).map((n: any) => n.id).join(',')).join('|');
     for (let sweep = 0; sweep < 4; sweep++) {
       const before = orderOf();
-      // Forward: roots stack by size, downstream columns follow their feeders.
+      // Roots stack by size; other columns follow their feeders.
       cols.forEach((cn, c) => {
         if (c === 0) { if (sweep === 0) cn.sort((a: any, b: any) => tieBreak(a, b)); }
         else cn.sort((a: any, b: any) => cmp(bary(a.id), bary(b.id)) || tieBreak(a, b));
@@ -932,7 +932,7 @@ export function addFlowSection(nav: any, sections: any, fixed?: FixedFlow) {
     const groupById: Record<string, any> = {};
     flowGroups().forEach((g: any) => { groupById[g.Id] = g; (g.Members || []).forEach((m: string) => { memberGroup[m] = g; }); });
 
-    // Outline around the members of each expanded 'replace' group, with a collapse tab.
+    // Outline around an expanded 'replace' group, with a collapse tab.
     outlines.forEach((g: any) => {
       const ids = drawnMembers(g, shownIds).filter(id => pos[id]);
       if (!ids.length) return;
@@ -1029,7 +1029,7 @@ export function addFlowSection(nav: any, sections: any, fixed?: FixedFlow) {
         const name = lab.textContent || '';
         const x = lab.getAttribute('x') || '0';
         lab.textContent = '';
-        // One line per leg where the bar is tall enough, else both legs on one line.
+        // One line per leg where it fits.
         const lines = p.h >= labelRow * (1 + legs.length) ? legs : [legs.join(' · ')];
         lab.appendChild(Object.assign(svgEl('tspan', { x, dy: `${-0.6 * lines.length}em` }), { textContent: name }));
         lines.forEach((line: string) => lab.appendChild(Object.assign(svgEl('tspan', { x, dy: '1.2em', 'font-weight': '400' }), { textContent: line })));
@@ -1172,7 +1172,7 @@ export function addFlowSection(nav: any, sections: any, fixed?: FixedFlow) {
     wrap.style.minHeight = '';
   };
 
-  // --- Settings: everything under EnergyFlow that isn't a node, a link or a group.
+  // --- EnergyFlow settings
   const renderSettings = () => {
     const flow = ensure(state.data, 'EnergyFlow', {});
     migrateEnergyFlow(flow);
@@ -1276,7 +1276,7 @@ export function addFlowSection(nav: any, sections: any, fixed?: FixedFlow) {
       '“Hide empty”, “Hide small”, “Unmeasured load” and “Animate flow” are on the Flow page and saved per browser.'));
   };
 
-  // --- Hierarchy editor: a layered, left→right arrow graph (energy flows source → target).
+  // --- Hierarchy editor
   const colors = ['#4f8cff', '#46c46a', '#fa4', '#f49', '#9f4', '#4ff'];
   const NW = 190, NH = 46;
 
@@ -1302,7 +1302,7 @@ export function addFlowSection(nav: any, sections: any, fixed?: FixedFlow) {
 
     const autoParent = (id: string) => { const m = /^outlet:(.+):\d+$/.exec(id); return m ? 'pdu:' + m[1] : null; };
 
-    // Edges: explicit directed Links, plus the auto PDU → outlet feed.
+    // Edges: Links, plus PDU to outlet.
     const customTo = new Set(links.map((l: any) => l.To));
     const edges: any[] = [];
     cand.forEach((c: any) => { const ap = autoParent(c.id); if (ap && cand.has(ap) && !customTo.has(c.id)) edges.push({ from: ap, to: c.id, custom: false }); });
@@ -1328,10 +1328,10 @@ export function addFlowSection(nav: any, sections: any, fixed?: FixedFlow) {
     });
     const minC = Math.min(...([...cand.keys()].map(id => colX[id]) as number[]));
     if (minC > 0) [...cand.keys()].forEach(id => { colX[id] -= minC; });
-    // Would adding from→to create a loop? (can `to` already reach `from`?)
+    // Whether from→to creates a loop.
     const reaches = (a: string, b: string) => { const stack = [a], seen = new Set(); while (stack.length) { const x = stack.pop()!; if (x === b) return true; if (seen.has(x)) continue; seen.add(x); (outgoing[x] || []).forEach((e: any) => stack.push(e.to)); } return false; };
 
-    // Layout: stack each column top-to-bottom; order downstream columns by feeder barycenter.
+    // Stack each column; order by the feeders' average position.
     const padX = 22, padY = 18, rowGap = 16, step = NW + 96;
     const cols: any[] = [];
     [...cand.keys()].forEach(id => { const c = colX[id]; (cols[c] = cols[c] || []).push(id); });

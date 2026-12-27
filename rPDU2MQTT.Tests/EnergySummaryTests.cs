@@ -8,7 +8,7 @@ using Xunit;
 
 namespace rPDU2MQTT.Tests;
 
-/// <summary>Local days, and the week, month and year totals added up from them.</summary>
+/// <summary>Local days, and week, month and year totals.</summary>
 public class EnergySummaryTests : IDisposable
 {
     private static readonly TimeZoneInfo Chicago = TimeZoneInfo.FindSystemTimeZoneById("America/Chicago");
@@ -23,7 +23,7 @@ public class EnergySummaryTests : IDisposable
 
     private static DateTime Local(int y, int m, int d, int h = 0, TimeZoneInfo? zone = null) => EnergyPeriod.Instant(new DateTime(y, m, d, h, 0, 0), zone ?? Chicago);
 
-    /// <summary>Write hour buckets the way a roll-up leaves them: `rate` kWh each hour, zeroed at each local midnight.</summary>
+    /// <summary>Write hour buckets as a roll-up does: `rate` kWh each hour, reset at local midnight.</summary>
     private static void Fill(LocalSeriesStore store, string node, DateTime from, DateTime to, Func<DateTime, double> rate, TimeZoneInfo zone, Func<DateTime, bool>? skip = null)
     {
         var total = new List<(DateTime, double)>();

@@ -3,13 +3,13 @@ import { homeEnergy, selfSufficiencyPct, netSelfProducedPct, sumKnown } from '..
 import { barChart, pieChart, KIND_COLOR, type Line } from '../charts.js';
 import { trendsPage, isReturn, signed, type TrendsPage } from './trends-shared.js';
 
-/// Amps at different voltages do not add up either.
+/// Amps at different voltages are not additive.
 const apart = (p: TrendsPage) => !p.adds() || p.body()?.units === 'A';
 const ROLE_COLOR: Record<string, string> = { grid: KIND_COLOR.grid, solar: KIND_COLOR.solar, battery: KIND_COLOR.battery, home: KIND_COLOR.load };
 
 const SPARE = ['var(--series-1)', 'var(--series-3)', 'var(--series-5)', 'var(--series-6)', 'var(--series-7)', 'var(--series-2)'];
 
-/// A line per grid, solar, battery and home node.
+/// One line per grid, solar, battery and home node.
 function byNode(all: any[]): Line[] {
   const used = new Set<string>();
   let spare = 0;
@@ -59,7 +59,7 @@ export function addTrendsSection(nav: any, sections: any) {
       };
       let drawn = 0;
 
-      // What cannot be added up is drawn node by node.
+      // Values that are not additive are drawn per node.
       if (apart(p)) {
         tableBox.innerHTML = '';
         const lines = byNode(all);
@@ -71,7 +71,6 @@ export function addTrendsSection(nav: any, sections: any) {
       }
 
       // --- Shares of the window ----------------------------------------------------------------------
-      // Power samples are added up as energy.
       const step = Number(body.stepSeconds) || 0;
       const each = p.summable() ? 1 : p.addsAsEnergy() ? step / 3_600_000 : 0;
       if (each) {
@@ -129,7 +128,7 @@ export function addTrendsSection(nav: any, sections: any) {
         }
       }
 
-      // --- Where the energy came from -------------------------------------------------------------
+      // --- Energy sources ----------------------------------------------------------------------
       const supplyLines: Line[] = [];
       ([['solar', 'Solar'], ['battery', 'Battery out'], ['grid', 'Grid import']] as [string, string][])
         .forEach(([k, label]) => {
@@ -150,7 +149,7 @@ export function addTrendsSection(nav: any, sections: any) {
         drawn++;
       }
 
-      // --- The same thing as a table ---------------------------------------------------------------
+      // --- Table -------------------------------------------------------------------------------
       tableBox.innerHTML = '';
       const positive = (list: any[]) => sumOf(list).map(v => (v == null ? null : Math.abs(v)));
       const resetOn = (list: any[]) => days.map((_, d) => list.some((x: any) => x.reset?.[d]));

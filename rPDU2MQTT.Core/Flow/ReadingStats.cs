@@ -1,12 +1,12 @@
 namespace rPDU2MQTT.Core.Flow;
 
-/// <summary>What a reading did over a stretch of time. The average is weighted by the time each reading covers.</summary>
+/// <summary>Stats of a reading over a period. The average is time-weighted.</summary>
 public sealed record ReadingStats(double Min, DateTime MinAt, double Max, DateTime MaxAt, double Avg, double Last, double CoveredSeconds)
 {
-    /// <summary>Nine readings in ten were at or below it, or NaN when it was not worked out.</summary>
+    /// <summary>90th percentile, or NaN when not calculated.</summary>
     public double P90 { get; init; } = double.NaN;
 
-    /// <summary>One set over all of them, oldest first, or null when there are none. A p90 only carries over from a single part.</summary>
+    /// <summary>Combines parts, oldest first. The p90 is kept only for a single part.</summary>
     public static ReadingStats? Merge(IEnumerable<ReadingStats> parts)
     {
         ReadingStats? all = null;
@@ -19,7 +19,7 @@ public sealed record ReadingStats(double Min, DateTime MinAt, double Max, DateTi
         return all;
     }
 
-    /// <summary>The value nine in ten are at or below. Sorts <paramref name="values"/>.</summary>
+    /// <summary>90th percentile. Sorts <paramref name="values"/>.</summary>
     public static double NinetiethPercentile(List<double> values)
     {
         if (values.Count == 0) return double.NaN;

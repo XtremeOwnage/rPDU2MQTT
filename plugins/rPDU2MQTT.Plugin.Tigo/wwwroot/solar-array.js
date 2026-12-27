@@ -1,6 +1,6 @@
-// Solar Array page: panels (tigo-bound nodes) wired into strings (pv-string nodes) wired into MPPTs.
+// Solar Array page: panels, strings and MPPTs.
 let api     , btn     , el     , ensure     , toast     , state     , refreshDirty     , saveConfig     , openHistorySheet     , busyInSection     , timelineStrip     , stepToFit     ;
-/// Temperatures are stored in °C; the host converts for display (Gui.TemperatureUnits).
+/// Stored in °C; the host converts for display.
 let temp = { unit: () => '°C', to: (c        ) => c, from: (v        ) => v, fmt: (c        , d = 0) => `${(Number(c.toFixed(d)) || 0).toFixed(d)} °C` };
 
 const STRING_TAG = 'pv-string';
@@ -13,7 +13,7 @@ const SA_SHOWS                             = [
   ['temp', 'Temp', 'temperature'],
   ['dev', 'Deviation', 'realpower'],
 ];
-/// Deviation mode: a panel this far off its string's average is flagged.
+/// Deviation from the string's average that flags a panel.
 const SA_DEV_FLAG = 5;
 /// Panel power vs the string's average, in percent.
 const deviationOf = (power        , mean        ) => mean > 0 ? (power - mean) / mean * 100 : 0;
@@ -47,8 +47,7 @@ function setType(n     , typeId               ) {
   });
 }
 
-/// Series string at STC: Voc adds, Isc is the highest panel's, Pmax adds.
-/// Panels without optimizers, per string: Plugins.tigo.StringPanels[stringId] = { PanelType, Panels }.
+/// String ratings at STC. Panels without optimizers: Plugins.tigo.StringPanels[stringId] = { PanelType, Panels }.
 const untrackedOf = (stringId        )                                          =>
   state.data?.Plugins?.tigo?.StringPanels?.[stringId] || {};
 
@@ -71,7 +70,7 @@ function setLayout(stringId        , change                                     
   if (Object.keys(next).length) all[stringId] = next; else delete all[stringId];
 }
 
-/// Plugins.tigo.GroupPanels: one EnergyFlow group per string, its panels as members (collapsed in Flow).
+/// Plugins.tigo.GroupPanels: one EnergyFlow group per string.
 const groupingOn = () => !!state.data?.Plugins?.tigo?.GroupPanels;
 
 let removedAt = new Map                ();
@@ -117,7 +116,7 @@ function ratingOf(panelIds          , stringId         )         {
   return parts.join(' · ');
 }
 
-/// A string's rated electricals at STC, from typed panels; null when none is typed.
+/// A string's ratings at STC, or null when no panel has a type.
 function electricalOf(stringId        ) {
   const types = saTypes();
   const rated        = panelsOf(stringId).map(id => types.find(t => t.Id === typeOf(saNode(id)))).filter(Boolean);
@@ -128,7 +127,7 @@ function electricalOf(stringId        ) {
   const sum = (k        ) => rated.reduce((a        , t     ) => a + (Number(t[k]) || 0), 0);
   const max = (k        ) => Math.max(...rated.map((t     ) => Number(t[k]) || 0));
   const minTemp = state.data?.Plugins?.tigo?.DesignMinTempC;
-  // Voc rises as cells cool: coefficient (negative %/°C) × degrees below 25 °C.
+  // Voc below 25 °C, from the temperature coefficient (negative %/°C).
   const cold = typeof minTemp === 'number' && rated.every((t     ) => Number(t.TempCoeffVoc))
     ? rated.reduce((a        , t     ) => a + (Number(t.Voc) || 0) * (1 + (Number(t.TempCoeffVoc) || 0) / 100 * (minTemp - 25)), 0)
     : null;
@@ -145,7 +144,7 @@ function setMpptLimit(id        , field        , value                    ) {
   if (Object.keys(next).length) all[id] = next; else delete all[id];
 }
 
-/// What an MPPT's strings break: [level, text, stringId or null for the MPPT as a whole].
+/// Limits an MPPT's strings exceed: [level, text, stringId or null for the MPPT].
 function mpptIssues(mpptId        )                                    {
   const lim = mpptLimits(mpptId);
   const strings = stringsOf().filter(st => saSame(saMpptOf(st.Id), mpptId));
@@ -179,7 +178,7 @@ const typeSelect = (current               , empty        ) => {
   return pick;
 };
 
-/// Reorder strings among themselves; every other node keeps its place.
+/// Reorder strings only.
 function placeString(stringId        , before               ) {
   const nodes = saNodes();
   const ids = stringsOf().map(x => x.Id);
@@ -253,7 +252,7 @@ function mount(sec     , host     ) {
   };
   head.append(showSel, groupLabel, editBtn, save);
   sec.appendChild(head);
-  // The moment shown is the header's time; the timeline moves it within the range picked there.
+  // The moment shown.
   let range                                                      = null;
   const strip = timelineStrip ? timelineStrip((span     ) => { if (span) goTo(new Date(span.from)); }, undefined, { moment: true }) : null;
   if (strip) sec.appendChild(strip.el);
@@ -315,7 +314,7 @@ function mount(sec     , host     ) {
   let at              = null;
   let hist                      = {};
   let histFailed                = null;
-  // The MPPTs' own readings (their bound sources), live and at the picked moment.
+  // The MPPTs' own readings.
   let mpptNow                      = {};
   let mpptAt                      = {};
   const mpptIds = () => [...new Set(stringsOf().map(st => saMpptOf(st.Id)).filter(Boolean))];
@@ -389,8 +388,7 @@ function mount(sec     , host     ) {
       el('div', { class: 'sa-panel-value' }, num + (unit ? ' ' : ''), el('span', { class: 'sa-unit', text: unit })),
       el('div', { class: 'sa-panel-sub', text: others }));
     if (editing || !o) t.append(el('div', { class: 'sa-panel-serial', text: serial || '' }));
-    // A tile never heard shows its serial where the bar would be, at the height of the others.
-    // Deviation draws from the middle: right of centre above the string's average, left below; the ends are ±20 %.
+    // Deviation bar: centre is the string's average, ends are ±20 %.
     const bar = dev != null
       ? el('i', { style: { width: `${Math.round(Math.min(Math.abs(dev), 20) / 20 * 50)}%`, marginLeft: `${dev < 0 ? 50 - Math.round(Math.min(-dev, 20) / 20 * 50) : 50}%` } })
       : el('i', { style: { width: `${Math.round(frac * 100)}%` } });
@@ -588,13 +586,13 @@ function mount(sec     , host     ) {
         });
       }
       card.appendChild(row);
-      // Warnings go under the panels, so the panels of strings side by side start on one line.
+      // Warnings go below, so strings side by side align.
       if (mppt) mpptIssues(mppt).filter(([, , who]) => who && saSame(who, s.Id)).forEach(([level, text]) =>
         card.appendChild(el('div', { class: `sa-issue is-${level}`, text: (level === 'bad' ? '⛔ ' : '⚠ ') + text })));
       cards.push({ s, card, mppt });
     });
 
-    // One box per MPPT, its strings inside; strings wired to none last.
+    // One box per MPPT; unwired strings last.
     const FIELDS                     = [['MaxVoltage', 'Max input voltage (V)'], ['MinMpptVoltage', 'MPPT range min (V)'],
       ['MaxMpptVoltage', 'MPPT range max (V)'], ['MaxCurrent', 'Max usable current (A)'], ['MaxShortCircuitCurrent', 'Max short-circuit current (A)']];
     const nameOf = (id        ) => saNode(id)?.Label || id;
@@ -742,7 +740,7 @@ function mount(sec     , host     ) {
     render();
   };
 
-  // The header's time: its moment on a timeline reaching back as far as the range does.
+  // Timeline over the header's range.
   host.followRange?.(sec, (r     ) => {
     range = host.rangeMoment(r);
     if (!range) { goTo(null); syncTime(); return; }

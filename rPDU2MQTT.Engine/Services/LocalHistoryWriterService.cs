@@ -8,17 +8,17 @@ using Serilog;
 
 namespace rPDU2MQTT.Services;
 
-/// <summary>Fills the bridge's own history (#502): every node's readings, on a timer, into the local store.</summary>
+/// <summary>Records every node's readings to the local store (#502).</summary>
 public sealed class LocalHistoryWriterService(Config cfg, IFlowValueSource live, LocalSeriesStore store,
                                               ISnapshotCache? snapshots = null, LeaderState? leader = null) : BackgroundService
 {
-    /// <summary>Every metric this build understands, read from the one table that defines them.</summary>
+    /// <summary>Every known metric.</summary>
     private static string[] Metrics => FlowUnits.Metrics;
 
     /// <summary>How often the coarser tiers are filled and old chunks dropped.</summary>
     private static readonly TimeSpan Housekeeping = TimeSpan.FromMinutes(5);
 
-    /// <summary>The least time between two tries at the week, month and year totals.</summary>
+    /// <summary>Least time between summary runs.</summary>
     private static readonly TimeSpan SummariesEvery = TimeSpan.FromHours(1);
 
     private readonly EnergySummaryBuilder summaries = new(store, Totals(cfg, store));
@@ -44,7 +44,7 @@ public sealed class LocalHistoryWriterService(Config cfg, IFlowValueSource live,
         {
             do
             {
-                // A standby records nothing; the leader it replaces is still writing.
+                // Only the leader records.
                 try { if (leader is null || leader.IsLeader) Sweep(DateTime.UtcNow, background: true); }
                 catch (Exception ex) { Log.Warning($"Local history: a sweep failed ({ex.Message})."); }
             }
@@ -53,7 +53,7 @@ public sealed class LocalHistoryWriterService(Config cfg, IFlowValueSource live,
         catch (OperationCanceledException) { /* shutting down */ }
     }
 
-    /// <summary>Recording is a destination of its own: the readings are kept whatever the pages are reading from.</summary>
+    /// <summary>Recorded whichever history source is selected.</summary>
     internal bool Recording => cfg.History.LocalEnabled;
 
     /// <summary>One pass: what every node reads now, stored.</summary>
@@ -61,7 +61,7 @@ public sealed class LocalHistoryWriterService(Config cfg, IFlowValueSource live,
     {
         var data = snapshots?.Latest?.Data ?? new PduData();
 
-        // The same graphs the exports send, one per metric: a node whose value is worked out from the PDU readings.
+        // The same graphs the exports use.
         var readings = new List<(string Node, string Metric, double Value)>();
         var seen = new HashSet<(string, string)>();
         void Add(string node, string metric, double value)
@@ -74,7 +74,7 @@ public sealed class LocalHistoryWriterService(Config cfg, IFlowValueSource live,
             foreach (var node in graph.Nodes)
             {
                 if (live.TryGetValue(node.Id, metric, out var value)) Add(node.Id, metric, value);
-                // The unmetered remainder is arithmetic about the hierarchy, and is not stored, as it is not exported.
+                // The untracked remainder is calculated, not stored.
                 else if (node.Value is { } computed && FlowExport.ToMetricsStore(node) && FlowLegs.LegOf(metric) is null) Add(node.Id, metric, computed);
 
                 // The return lane of a bidirectional node.
@@ -82,14 +82,14 @@ public sealed class LocalHistoryWriterService(Config cfg, IFlowValueSource live,
             }
         }
 
-        // A breaker's legs are not nodes, but its per-leg history is read back.
+        // Breaker legs are stored too.
         foreach (var leg in BreakerLegs.Of(cfg.EnergyFlow).Keys)
             foreach (var metric in Metrics)
                 if (live.TryGetValue(leg, metric, out var value)) Add(leg, metric, value);
 
         if (readings.Count > 0) store.WriteSweep(now, readings);
 
-        // Rolling up and trimming are the same sweep's work, done rarely: both are idempotent.
+        // Roll up and trim.
         if ((now - keptUpTo >= Housekeeping || store.Asked().Count > 0) && housekeeping.IsCompleted)
         {
             keptUpTo = now;
@@ -123,7 +123,7 @@ public sealed class LocalHistoryWriterService(Config cfg, IFlowValueSource live,
         return new(history, new DailyEnergy(history));
     }
 
-    /// <summary>The longest one pass spends on min, max and average; a backfill carries on in the next.</summary>
+    /// <summary>Time limit for stats per pass.</summary>
     private static readonly TimeSpan StatsBudget = TimeSpan.FromMinutes(1);
 
     private void FillStats(IReadOnlyList<(string Node, string Metric)> series, DateTime now)

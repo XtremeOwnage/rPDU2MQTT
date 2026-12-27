@@ -4,7 +4,7 @@ using Xunit;
 
 namespace rPDU2MQTT.Tests;
 
-/// <summary>Min, max, average, last and p90 of a reading over days, weeks, months, years and any range.</summary>
+/// <summary>Stats of a reading over days, weeks, months, years and any range.</summary>
 public class ReadingStatsTests : IDisposable
 {
     private static readonly TimeZoneInfo Chicago = TimeZoneInfo.FindSystemTimeZoneById("America/Chicago");
@@ -21,7 +21,7 @@ public class ReadingStatsTests : IDisposable
 
     private LocalSeriesStore Store() => new(root, zone: Chicago);
 
-    /// <summary>A reading a minute from 20 September, across the end of daylight saving on 1 November.</summary>
+    /// <summary>A reading a minute from 20 September, past the end of daylight saving.</summary>
     private List<(DateTime At, double Value)> Readings()
     {
         var points = new List<(DateTime, double)>();
@@ -94,7 +94,7 @@ public class ReadingStatsTests : IDisposable
         var store = Store();
         var readings = Readings();
         store.Import("n", "realpower", readings, now);
-        // From a day only the minute tier holds into days the raw tier does.
+        // Spans the minute tier and the raw tier.
         var from = now.AddDays(-9);
         List<(DateTime From, DateTime To)> steps = [.. Enumerable.Range(0, 9 * 24).Select(h => (from.AddHours(h), from.AddHours(h + 1)))];
         var got = store.Stats.Read("n", "realpower", steps, true, now);
@@ -195,7 +195,7 @@ public class ReadingStatsTests : IDisposable
     {
         var store = Store();
         store.Import("n", "realpower", Readings(), now);
-        // Between two minutes, so only the raw tier holds it.
+        // Between two minutes, so only in the raw tier.
         var brief = now.AddDays(-3).AddSeconds(20);
         store.Write("n", "realpower", brief, 7000);
         store.Write("n", "realpower", brief.AddSeconds(30), 100);
@@ -225,7 +225,7 @@ public class ReadingStatsTests : IDisposable
         var tiers = after.Tiers.ToDictionary(t => t.Name);
         Assert.Equal(Local(2026, 9, 20, 6), tiers["minute"].Oldest);
         Assert.Equal(Directory.GetFiles(root, "*.rts", SearchOption.AllDirectories).Length, after.Tiers.Sum(t => t.Files));
-        // September and October; 20 September to 19 November; the weeks from 20 September to 14 November.
+        // Two months; 20 September to 19 November; whole weeks.
         Assert.Equal((2, 61, 8), (tiers["month"].Records, tiers["daystats"].Records, tiers["week"].Records));
     }
 

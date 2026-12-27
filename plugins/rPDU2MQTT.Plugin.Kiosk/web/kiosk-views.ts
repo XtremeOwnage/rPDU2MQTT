@@ -1,4 +1,4 @@
-// Kiosk page: the full-screen views, their addresses and their settings.
+// Kiosk settings page.
 let api: any, btn: any, el: any, ensure: any, toast: any, state: any, refreshDirty: any, saveConfig: any, searchSelect: any, pages: () => any[] = () => [];
 
 export const KV_TYPES: [string, string][] = [
@@ -18,7 +18,7 @@ const KV_NEEDS: Record<string, [string, string]> = { solar: ['tigo', 'Tigo TAP']
 
 export const kvSlug = (s: string) => (s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 
-/// `base` made into an address no other view has.
+/// `base` as a unique address.
 export function kvFreeId(views: any[], base: string, own?: any): string {
   const stem = kvSlug(base) || 'view';
   const taken = new Set(views.filter(v => v !== own).map(v => String(v.Id).toLowerCase()));
@@ -40,7 +40,7 @@ export default function mount(sec: any, host: any) {
 
   const settings = () => ensure(ensure(state.data, 'Plugins', {}), 'kiosk', {});
   const views = (): any[] => state.data?.Plugins?.kiosk?.Views || builtIn;
-  /// The first change writes the built-in views into the configuration.
+  /// Copies the built-in views into the configuration on first edit.
   const edit = (change: () => void) => {
     if (!state.data?.Plugins?.kiosk?.Views) settings().Views = builtIn;
     change();

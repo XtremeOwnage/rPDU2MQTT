@@ -72,7 +72,7 @@ await wait(150);
 if (card('device:kube06') !== before) fail('a new reading redrew the map');
 if (!pills().includes('Outlet 4 · 31 W')) fail(`the pill did not follow the reading: ${pills().join(', ')}`);
 
-// A load that drops to zero stays, and so does a link the graph leaves out at zero.
+// Loads and links at zero stay.
 const kube = nodes.find(n => n.id === 'outlet:rack-1:3');
 kube.value = 0;
 query(getEl('nav'), 'a', true).find(a => a.dataset.label === 'Flow').click();
@@ -82,7 +82,7 @@ kube.value = 24;
 const wired = sandbox.powerMap({ ...graph, links: links.filter(l => l.target !== 'b1') }, devices, [{ source: 'panel', target: 'b1' }]);
 if (!wired.edges.some(e => e.to === 'b1' && e.value === 0)) fail('a link left out at zero is not drawn');
 
-// Cable widths are in proportion to the load, and only a cable that carries something has an arrow.
+// Cable width follows load; only live cables have arrows.
 const cable = (to) => query(sec, 'g', true).find(g => g.attrs['data-to'] === to), widthOf = (to) => Number(query(cable(to), 'path', true)[0].attrs['stroke-width']);
 if (Math.abs(widthOf('pdu:rack-2') / widthOf('pdu:rack-1') - 294 / 134) > 0.1) fail(`294 W and 134 W are drawn ${widthOf('pdu:rack-2')} and ${widthOf('pdu:rack-1')} wide`);
 if (!query(cable('pdu:rack-2'), 'path', true)[1].attrs.d || query(cable('device:old nas'), 'path', true)[1].attrs.d) fail('the arrows do not show which cables carry load');
@@ -95,7 +95,7 @@ way('across');
 if (!(Number(boxOf('pdu:rack-2').x) > Number(boxOf('panel').x) + Number(boxOf('panel').width))) fail('the horizontal map does not run to the right');
 way('down');
 
-// The wheel zooms about the pointer, a drag pans, and a drag is not a click.
+// Wheel zooms, drag pans, and a drag is not a click.
 const pane = query(sec, '.pm-pane', true)[0];
 pane.clientWidth = 800; pane.clientHeight = 600;
 const at0 = () => { const m = /translate\((-?[\d.]+)px,(-?[\d.]+)px\) scale\(([\d.]+)\)/.exec(query(pane, '.pm-cards', true)[0].style.transform); return m.slice(1).map(Number); };
@@ -145,7 +145,7 @@ map.edges.forEach((e, i) => map.edges.forEach((f, j) => {
   if (i < j && e.outlet != null && f.outlet != null && Math.abs(at.routes[i].x - at.routes[j].x) < 120 && Math.abs(at.routes[i].y - at.routes[j].y) < 18)
     fail(`the pills of outlets ${e.outlet} and ${f.outlet} overlap`);
 }));
-// Regions hold their own cards only, and sit inside one another or apart.
+// Regions hold only their own cards and do not overlap.
 at.regions.forEach((r, i) => at.regions.slice(i + 1).forEach(q => {
   const cross = r.x < q.x + q.w && q.x < r.x + r.w && r.y < q.y + q.h && q.y < r.y + r.h;
   const holds = (a, b) => b.x >= a.x && b.y >= a.y && b.x + b.w <= a.x + a.w && b.y + b.h <= a.y + a.h;
@@ -171,7 +171,7 @@ map.edges.forEach((e, i) => at.routes[i].turns.slice(1).forEach((q, k) => {
   });
 }));
 }
-// Inputs in series are a chain whose load adds up, and strings in parallel share a region.
+// Series inputs chain; parallel strings share a region.
 {
   const n = [{ id: 'mppt', label: 'MPPT', kind: 'node', value: 90, inputWiring: 'parallel' }, { id: 'pv', label: 'Solar', kind: 'solar', value: 90 }], l = [{ source: 'mppt', target: 'pv', value: 90, known: true }], order = [];
   for (const s of ['x', 'y']) {
@@ -186,13 +186,13 @@ map.edges.forEach((e, i) => at.routes[i].turns.slice(1).forEach((q, k) => {
     const at = sandbox.pmLayout(pv, ...pane), titles = at.regions.map(r => r.title).sort().join(', ');
     if (titles !== '2 in parallel, Solar') fail(`the wiring is not shown: ${titles}`);
     if (at.box.size !== n.length || at.routes.some((r, i) => r.turns.length < 2 && !pv.edges[i].framed)) fail('a string is not drawn');
-    // A string frames its panels, and its cable leaves from the frame.
+    // A string frames its panels; its cable leaves from the frame.
     const x = at.box.get('x'), out = at.routes[pv.edges.findIndex(e => e.from === 'x')].turns[0];
     if ([1, 2, 3].map(i => at.box.get('x' + i)).some(p => p.x < x.x || p.y < x.y || p.x + p.w > x.x + x.w || p.y + p.h > x.y + x.h)) fail('a string does not frame its panels');
     if (Math.abs(pane[2] ? out[0] - x.x - x.w : out[1] - x.y - x.h) > 1) fail('the cable of a string does not leave from its frame');
   }
 }
-// Cables do not cross or lie on each other where a clear way exists.
+// Cables do not cross where avoidable.
 {
   const legs = (r) => r.turns.slice(1).map((p, k) => [Math.min(p[0], r.turns[k][0]), Math.min(p[1], r.turns[k][1]), Math.max(p[0], r.turns[k][0]), Math.max(p[1], r.turns[k][1])]);
   const n = [], l = [], add = (id, kind, value, more) => n.push({ id, label: id, kind, value, ...more }), join = (source, target, value) => l.push({ source, target, value, known: true });

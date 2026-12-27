@@ -69,7 +69,7 @@ export function openHistorySheet(o: HistoryRequest) {
   const note = el('div', { class: 'desc' });
   const breakdown = el('div', { class: 'hs-parts' });
   const parts = (o.parts || []).filter(id => id && !(nodes.length === 1 && nodes[0] === id));
-  // The header's past time wins over the sheet's own windows, which look back from now.
+  // The header's past time overrides the sheet's windows.
   const fromHeader = headerWindow();
   let window = fromHeader || (o.window && HISTORY_WINDOWS.some(([q]) => q === o.window) ? o.window : rememberedWindow());
   let metricNow = metric;
@@ -81,7 +81,7 @@ export function openHistorySheet(o: HistoryRequest) {
   logBox.type = 'checkbox';
   logBox.onchange = () => load();
   const stat = statSelect(() => load());
-  // Several nodes are added up into one line.
+  // Several nodes are summed.
   stat.allowExtremes(nodes.length < 2);
   const statLab = el('label', { class: 'ld-inst' }, 'use ', stat.sel);
   let hasStats = true;

@@ -11,7 +11,7 @@ using YamlDotNet.Serialization;
 
 namespace rPDU2MQTT.Services.Gui;
 
-/// <summary>One configuration field, reflected from the <see cref="Config"/> model.</summary>
+/// <summary>One configuration field.</summary>
 public sealed class SchemaNode
 {
     public string Key { get; set; } = "";
@@ -24,7 +24,7 @@ public sealed class SchemaNode
     public double? Max { get; set; }
     public string[]? EnumValues { get; set; }
 
-    /// <summary>The choices come from the running host, so the CRD generator omits them.</summary>
+    /// <summary>Choices come from the running host; omitted from the CRD.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool DynamicChoices { get; set; }
 
@@ -45,13 +45,13 @@ public sealed class SchemaNode
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool TagChoices { get; set; }
 
-    /// <summary>The entries are a fixed set: none can be added or removed, and this names each one.</summary>
+    /// <summary>Names each entry of a fixed list.</summary>
     public string? FixedListKey { get; set; }
 
-    /// <summary>One description per <see cref="EnumValues"/> entry, for a tooltip on each choice.</summary>
+    /// <summary>A description per <see cref="EnumValues"/> entry.</summary>
     public string[]? EnumDescriptions { get; set; }
 
-    /// <summary>A display name per <see cref="EnumValues"/> entry, where one differs from the value.</summary>
+    /// <summary>A display name per <see cref="EnumValues"/> entry, where it differs.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<string, string>? EnumLabels { get; set; }
 
@@ -65,13 +65,13 @@ public sealed class SchemaNode
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool IsPlugin { get; set; }
 
-    /// <summary>Nav group; null for the built-in sections, which the client groups.</summary>
+    /// <summary>Nav group; null for built-in sections.</summary>
     public string? Group { get; set; }
 
-    /// <summary>The entity kind whose plugin settings are kept here; see <c>ExtensionPointAttribute</c>.</summary>
+    /// <summary>Entity kind that holds plugin settings; see <c>ExtensionPointAttribute</c>.</summary>
     public string? ExtensionOf { get; set; }
 
-    /// <summary>One object per plugin that keeps settings on this kind of entity, keyed by plugin id.</summary>
+    /// <summary>Plugin settings on this kind of entity, keyed by plugin id.</summary>
     public List<SchemaNode>? Extensions { get; set; }
 
     /// <summary>See <c>ChoicesFromAttribute</c>.</summary>
@@ -82,20 +82,20 @@ public sealed class SchemaNode
     public SchemaNode? ValueSchema { get; set; }
     public string? KeyType { get; set; }
 
-    /// <summary>Headings for a dictionary's key and value columns, and a worked entry — see <c>MapColumnsAttribute</c>.</summary>
+    /// <summary>Dictionary column headings and an example; see <c>MapColumnsAttribute</c>.</summary>
     public string? KeyLabel { get; set; }
     public string? ValueLabel { get; set; }
     public string? MapExample { get; set; }
 }
 
-/// <summary>When a setting applies: the sibling property that decides, and the values it applies to.</summary>
+/// <summary>The sibling property and values this setting applies to.</summary>
 public class VisibleWhenRule
 {
     public string Key { get; set; } = "";
     public string[] Values { get; set; } = [];
 }
 
-/// <summary>Schema generation and JSON/YAML round-tripping for the configuration GUI.</summary>
+/// <summary>Schema and JSON/YAML conversion for the configuration GUI.</summary>
 public static class ConfigSchema
 {
     // Schema and status payloads (camelCase keys).
@@ -119,17 +119,17 @@ public static class ConfigSchema
     /// <summary>The metrics a live source may be bound to.</summary>
     private static readonly string[] BindableMetrics = Core.Flow.FlowUnits.Bindable;
 
-    /// <summary>Source types contributed by plugins. Set at startup; not part of the CRD.</summary>
+    /// <summary>Source types contributed by plugins; not part of the CRD.</summary>
     public static IReadOnlyList<(string Type, string Label)> PluginSourceTypes { get; set; } = [];
 
-    /// <summary>Initialisms that stay upper case once a name is split into words.</summary>
+    /// <summary>Initialisms kept upper case.</summary>
     private static readonly HashSet<string> Initialisms = new(StringComparer.OrdinalIgnoreCase)
     {
         "URL", "URI", "API", "ID", "IP", "TLS", "SSL", "TCP", "UDP", "HTTP", "HTTPS", "MQTT", "PDU", "GUI",
         "HA", "CRD", "CR", "JSON", "YAML", "CSV", "S3", "CT", "SOC", "PV", "AC", "DC", "VA", "UPS", "OIDC", "DNS",
     };
 
-    /// <summary>A property name as words: "PrometheusUrl" reads as "Prometheus URL".</summary>
+    /// <summary>"PrometheusUrl" to "Prometheus URL".</summary>
     public static string Spaced(string name)
     {
         if (string.IsNullOrWhiteSpace(name) || name.Contains(' ')) return name;
@@ -144,11 +144,11 @@ public static class ConfigSchema
 
     public static List<SchemaNode> Build() => BuildObject(typeof(Config));
 
-    /// <summary>The schema plus a section per plugin. The CRD generator uses <see cref="Build()"/>.</summary>
+    /// <summary>The schema plus a section per plugin.</summary>
     public static List<SchemaNode> Build(IEnumerable<(string Id, string Label, Type ConfigType, string? Group)> plugins)
         => Build(plugins, []);
 
-    /// <summary>The schema with a section per plugin and the settings plugins keep on entities.</summary>
+    /// <summary>The schema plus plugin sections and per-entity plugin settings.</summary>
     public static List<SchemaNode> Build(IEnumerable<(string Id, string Label, Type ConfigType, string? Group)> plugins,
         IEnumerable<Core.Integrations.EntityExtension> extensions)
     {
@@ -351,7 +351,7 @@ public static class ConfigSchema
         return node;
     }
 
-    /// <summary>Each enum member's [Description], in the same order the values were emitted.</summary>
+    /// <summary>Each enum member's [Description], in value order.</summary>
     private static string[]? EnumDescriptionsOf(Type type, string[]? values)
     {
         if (!type.IsEnum || values is null) return null;
@@ -360,7 +360,7 @@ public static class ConfigSchema
 
     private static string ClassifyAndPopulate(Type type, string name, SchemaNode node)
     {
-        // Masked in the GUI. Matches whole words, so NodeKey stays an editable string.
+        // Masked in the GUI. Matches whole words, so NodeKey is not masked.
         if (type == typeof(string))
         {
             var lower = name.ToLowerInvariant();
@@ -419,10 +419,10 @@ public static class ConfigSchema
     private static double? ToDouble(object? value)
         => value is null ? null : Convert.ToDouble(value);
 
-    /// <summary>Serialize the live config to JSON for the form to bind against.</summary>
+    /// <summary>The config as JSON.</summary>
     public static string ToJson(Config config) => JsonSerializer.Serialize(config, ConfigJson);
 
-    /// <summary>The config as JSON, with plugin settings in the types their settings classes declare.</summary>
+    /// <summary>The config as JSON, with typed plugin settings.</summary>
     public static string ToJson(Config config, PluginSchemaSections? plugins)
         => plugins is null ? ToJson(config) : ToTypedNode(config, plugins).ToJsonString(ConfigJson);
 
@@ -450,7 +450,7 @@ public static class ConfigSchema
         return root;
     }
 
-    /// <summary>What is wrong with each number in a form's JSON that is outside the range its setting allows.</summary>
+    /// <summary>Range errors for the numbers in a form's JSON.</summary>
     public static List<string> RangeErrors(IEnumerable<SchemaNode> schema, string json)
     {
         var errors = new List<string>();
@@ -478,7 +478,7 @@ public static class ConfigSchema
     public static Config FromJson(string json)
         => JsonSerializer.Deserialize<Config>(json, ConfigJson) ?? throw new Exception("Configuration payload was empty.");
 
-    /// <summary>A deep copy with secrets stripped, for the Kubernetes CR and exported manifests.</summary>
+    /// <summary>A copy without secrets.</summary>
     public static Config RedactSecrets(Config config)
     {
         var clone = FromJson(ToJson(config));
@@ -499,7 +499,7 @@ public static class ConfigSchema
 
     private static readonly string[] SecretNameEndings = ["password", "secret", "token", "apikey", "secretaccesskey", "credentials"];
 
-    /// <summary>The config as JSON for a read-only viewer: every credential removed, plugin settings included.</summary>
+    /// <summary>The config as JSON without credentials, plugin settings included.</summary>
     public static string ToViewerJson(Config config, PluginSchemaSections? plugins = null)
     {
         var root = ToTypedNode(RedactSecrets(config), plugins);
@@ -524,7 +524,7 @@ public static class ConfigSchema
         }
     }
 
-    /// <summary>Serialize a config object to YAML (honoring the model's YAML aliases).</summary>
+    /// <summary>The config as YAML.</summary>
     public static string ToYaml(Config config)
     {
         var serializer = new SerializerBuilder()

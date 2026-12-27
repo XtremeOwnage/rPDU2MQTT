@@ -95,7 +95,7 @@ for (const r of ribbons) {
   if (!(op >= 0.3)) fail(`a ribbon is drawn at ${op} opacity — an idle branch has to stay visible`);
 }
 
-// --- Targets that exactly fill their source stay in line with it.
+// --- Targets that fill their source stay in line with it.
 const flat = await render({
   ok: true, metric: 'realpower', units: 'W',
   nodes: [
@@ -119,7 +119,7 @@ for (const r of flat) {
     fail(`a ribbon whose targets exactly fill its source drops ${dy.toFixed(1)}px — far more than the stacking gaps`);
 }
 
-// --- The unmetered remainder sits below its measured siblings (#366).
+// --- The unmetered remainder is below its measured siblings (#366).
 const withRemainder = await render({
   ok: true, metric: 'realpower', units: 'W',
   nodes: [
@@ -287,7 +287,7 @@ if (ly < bandTop - 1 || ly > bandFoot + 1)
   fail(`the panel's label (y=${ly}) is outside the band its ribbons occupy (${bandTop}..${bandFoot}) `
      + `on a bar spanning ${barTop}..${Math.round(barTop + barH)}, stranding its name in empty space`);
 
-// --- Children line up with the ribbons of a much larger parent (#404).
+// --- Children line up with a larger parent's ribbons (#404).
 {
   const bigParent = {
     ok: true, metric: 'realpower', units: 'W',
@@ -369,7 +369,7 @@ for (const id of ['tvstrip', 'tv'])
   if (Math.abs(chainY(id) - chainY('outlet')) > 2)
     fail(`${id} sits at y=${chainY(id)}, not beside the outlet it hangs from (y=${chainY('outlet')})`);
 
-// --- A strip sits beside its outlet when the outlet also feeds other loads.
+// --- A strip is beside its outlet when the outlet feeds other loads.
 for (const [other, kind] of [['outlet#unmeasured', 'unmeasured'], ['lamp', 'load'], ['strip2', 'load']]) {
   const nested = await render({
     ok: true, metric: 'realpower', units: 'W',
@@ -405,7 +405,7 @@ for (const [other, kind] of [['outlet#unmeasured', 'unmeasured'], ['lamp', 'load
       fail(`beside ${other}, ${id} sits at y=${at(id)}, not beside its outlet (y=${at('outlet')})`);
 }
 
-// --- A column taller than the pane does not lift the next column off its feeder.
+// --- A column taller than the pane does not move the next column.
 const leaves = Array.from({ length: 40 }, (_, i) => `leaf${i}`);
 const tall = await render({
   ok: true, metric: 'realpower', units: 'W',

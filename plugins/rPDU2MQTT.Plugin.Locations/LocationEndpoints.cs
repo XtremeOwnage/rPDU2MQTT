@@ -14,7 +14,7 @@ internal sealed class LocationEndpoints(IPluginHost host, IPluginStore? store = 
         return merged;
     }
 
-    /// <summary>Per-node values for a period of whole days, summed from history; a node missing any day is unknown.</summary>
+    /// <summary>Per-node values for whole days; null when any day is missing.</summary>
     private async Task<Dictionary<string, double?>?> PeriodValuesAsync(Config cfg, IReadOnlyCollection<string> nodes, int days, CancellationToken ct)
     {
         if (host.History is not { } history) return null;
@@ -182,12 +182,12 @@ internal sealed class LocationEndpoints(IPluginHost host, IPluginStore? store = 
 
     private const string CurrentMetric = "current";
 
-    /// <summary>Measured amps, never inferred from watts: the breaker's channels, else the node that is the circuit.</summary>
+    /// <summary>A circuit's measured amps, from its breaker's channels or its own node.</summary>
     private static double? CurrentOf(BreakerChain chain, string? node, IFlowValueSource? values) =>
         PanelMap.Power(chain, values, CurrentMetric)
         ?? (node is not null && values is not null && values.TryGetValue(node, CurrentMetric, out var measured) ? measured : null);
 
-    /// <summary>Every node a circuit's current is read from: its breaker's channels, and the node that is the circuit.</summary>
+    /// <summary>Nodes a circuit's current is read from.</summary>
     private static List<string> CurrentNodes(EnergyFlowConfig flow)
     {
         var known = PanelNodes.NodeIds(flow);
@@ -196,7 +196,7 @@ internal sealed class LocationEndpoints(IPluginHost host, IPluginStore? store = 
             .OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
     }
 
-    /// <summary>Each circuit's current through a window, from history, by the same rule as the live load.</summary>
+    /// <summary>Each circuit's current over a window, from history.</summary>
     public async Task<object> LoadSeriesAsync(Config cfg, DateTime? from, DateTime? to, string? step, CancellationToken ct)
     {
         if (host.History is not { } history)
@@ -222,7 +222,7 @@ internal sealed class LocationEndpoints(IPluginHost host, IPluginStore? store = 
         };
     }
 
-    /// <summary>One place's total through a window, from history: the same rollup at every instant.</summary>
+    /// <summary>One place's total over a window, from history.</summary>
     public async Task<object> SeriesAsync(Config cfg, string place, int minutes, string? step, CancellationToken ct)
     {
         if (host.History is not { } history)
@@ -254,7 +254,7 @@ internal sealed class LocationEndpoints(IPluginHost host, IPluginStore? store = 
         };
     }
 
-    /// <summary>Room and area tags: every tag in use with what it looks like, and — given mappings — the plan (#461).</summary>
+    /// <summary>Room and area tags, and the plan for any given mappings (#461).</summary>
     public object Migrate(string? body)
     {
         var cfg = host.Config;

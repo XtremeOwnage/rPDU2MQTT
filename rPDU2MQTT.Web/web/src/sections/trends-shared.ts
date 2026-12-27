@@ -1,4 +1,4 @@
-// Shared by the two Trends pages: the window, interval and metric controls, the fetch, and how the answer is read.
+// Shared by Trends and Node Trends.
 import { api, btn, el, activate, navLink, instanceSelector, withInstance } from '../helpers.js';
 import { hideCard, type Line } from '../charts.js';
 import { followRange, periodWindow, rangeSpan } from '../history-control.js';
@@ -14,7 +14,7 @@ export const PERIOD_WORD: Record<Period, string> = { day: 'Daily', week: 'Weekly
 
 export type Metric = { metric: string; units: string; epoch?: string; additive?: boolean };
 
-/// A window that can be charted: its query, its name, the metric it implies, and roughly how long it is.
+/// A window: query, name, metric and approximate length.
 export type Range = { value: string; text: string; wants: 'power' | 'energy'; seconds: number };
 
 export const RANGES: Range[] = [
@@ -33,10 +33,10 @@ export const RANGES: Range[] = [
   { value: 'days=1826', text: 'last 5 years', wants: 'energy', seconds: 1826 * 86_400 },
 ];
 
-/// The recent windows offered as one click beside the calendar periods.
+/// Recent windows.
 export const RECENT: [string, string][] = [['minutes=60', 'Last hour'], ['minutes=360', 'Last 6 hours'], ['minutes=1440', 'Last 24 hours']];
 
-/// Auto fits the samples to the chart, and days, weeks or months to a longer window.
+/// Auto picks the step to fit the chart.
 export const INTERVALS: [string, string][] = [
   ['auto', 'auto'], ['60', '1 min'], ['300', '5 min'], ['900', '15 min'], ['1800', '30 min'],
   ['3600', '1 hour'], ['10800', '3 hours'], ['21600', '6 hours'], ['43200', '12 hours'], ['day', 'per day'], ['week', 'per week'],
@@ -55,10 +55,10 @@ export const LABELS: Record<string, string> = {
   percent: 'percent', temperature: 'temperature', current_l1: 'current, leg 1', current_l2: 'current, leg 2',
 };
 export const RATES = ['W', 'VA', 'A', 'V', 'Hz'];
-/// A reading of the moment, not a running total.
+/// A reading, not a running total.
 export const isRate = (m: Metric) => (m.epoch ? m.epoch === 'instant' : RATES.includes(m.units));
 
-/// The smallest offered step that fits `seconds` into `points` samples.
+/// The smallest step that fits `seconds` into `points` samples.
 export function stepToFit(seconds: number, points: number) {
   const raw = seconds / Math.max(1, points);
   return NICE_STEPS.find(s => s >= raw) ?? NICE_STEPS[NICE_STEPS.length - 1];
@@ -90,11 +90,11 @@ export type TrendsPage = {
   summable: () => boolean;
   rate: () => boolean;
   metricName: () => string;
-  /// The bars hold a min, max or p90.
+  /// Bars show a min, max or p90.
   extreme: () => boolean;
-  /// Values of several nodes can be added together: not a min, max or p90, nor a voltage or temperature.
+  /// Whether values of several nodes can be summed.
   adds: () => boolean;
-  /// Power samples that can be added up as energy.
+  /// Power samples that can be summed as energy.
   addsAsEnergy: () => boolean;
   /// Energy charted as cost.
   cost: () => boolean;
@@ -111,9 +111,9 @@ export type TrendsPage = {
 export type TrendsSpec = {
   label: string;
   icon: string;
-  /// Whether the page offers the stacked choice; a page whose charts must net their signs always stacks.
+  /// Whether the page offers stacking.
   stackable: boolean;
-  /// Asks for each series' figures over the whole window.
+  /// Requests each series' stats for the window.
   range?: boolean;
   controls?: (page: TrendsPage) => any[];
   above?: (page: TrendsPage) => any[];
@@ -122,7 +122,7 @@ export type TrendsSpec = {
   loaded?: (page: TrendsPage) => void;
   /// On landing here; true when the page started its own load.
   activated?: (page: TrendsPage) => boolean;
-  /// The lines drawn on the timeline over the whole loaded range. A page that gives none has no timeline.
+  /// Timeline series; none means no timeline.
   timeline?: (page: TrendsPage, whole: any) => Line[];
 };
 
@@ -130,7 +130,7 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
   const link = navLink(nav, spec.label, spec.icon);
   const sec = el('div', { class: 'section trends-page' }); sections.appendChild(sec);
   sec.appendChild(el('h2', { text: spec.label }));
-  // Written when the answer arrives, so it describes what was actually charted.
+  // What was charted, set from the response.
   const desc = el('div', { class: 'desc' });
   sec.appendChild(desc);
 
@@ -140,7 +140,7 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
   const status = el('span', { class: 'ld-count' });
   const charts = el('div', { class: 'trend-charts' });
   let body: any = null;
-  // The whole range as loaded, and the stretch of it picked on the timeline. `body` is whichever is shown.
+  // The loaded range and the selected part. `body` is the one shown.
   let whole: any = null;
   let picked: Span | null = null;
   const strip = spec.timeline
@@ -153,11 +153,11 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
     : null;
   const unpick = () => { picked = null; strip?.clear(); };
 
-  // Windows up to now. A past day or run of days is picked in the header, which this page follows.
+  // Windows up to now. Past days are picked in the header.
   const rangeSel = el('select', { title: 'How far back to chart.' }) as HTMLSelectElement;
   RANGES.filter(r => !r.value.includes('back=')).forEach(r => rangeSel.appendChild(el('option', { value: r.value, text: r.text })));
   rangeSel.value = 'days=30';
-  // Hidden while the header shows the past: the header decides the window then.
+  // Hidden while the header shows the past.
   const rangeLab = el('label', { class: 'ld-inst' }, 'Show ', rangeSel);
   // Windows the period buttons add, which RANGES does not list.
   const added = new Map<string, Range>();
@@ -166,14 +166,14 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
   /// Whole days a custom range covers, 0 for any other range.
   const customDays = () => { const sp = spanOfRange(rangeSel.value); return sp ? Math.ceil((sp.to - sp.from) / 86_400_000) : 0; };
   const multiDay = () => rangeSel.value.startsWith('days=') || customDays() >= 2;
-  /// The two instants of a zoomed-to range, or null for any other range.
+  /// The two ends of a zoomed range, or null.
   const spanOfRange = (value: string): Span | null => {
     const m = /^from=([^&]+)&to=([^&]+)$/.exec(value);
     if (!m) return null;
     const from = Date.parse(decodeURIComponent(m[1])), to = Date.parse(decodeURIComponent(m[2]));
     return Number.isFinite(from) && Number.isFinite(to) && to > from ? { from, to } : null;
   };
-  /// A range of two instants, listed in the dropdown so it reads back there.
+  /// A zoomed range, listed in the dropdown.
   const customRange = (s: Span): Range => {
     const value = `from=${encodeURIComponent(new Date(s.from).toISOString())}&to=${encodeURIComponent(new Date(s.to).toISOString())}`;
     const at = (t: number) => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -189,7 +189,7 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
     });
     rangeSel.onchange!({} as any);
   };
-  // The next longer range, which zooming out past the whole timeline loads: a zoomed-to range doubles about its middle.
+  // The next longer range; a zoomed range doubles about its middle.
   const wider = (): Range | undefined => {
     const custom = spanOfRange(rangeSel.value);
     if (!custom) return RANGES.find(r => /^(minutes|days)=/.test(r.value) && r.seconds > rangeOf().seconds);
@@ -204,14 +204,14 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
   INTERVALS.forEach(([v, t]) => intervalSel.appendChild(el('option', { value: v, text: t })));
   intervalSel.value = 'auto';
   const daily = (choice: string) => ['day', 'week', 'month', 'year'].includes(choice);
-  /// The period the days are added up by, or '' for one total per day. Single days go back a year.
+  /// The period days are summed by, or ''. Single days cover up to a year.
   const per = () => {
     const choice = intervalSel.value, days = rangeOf().seconds / 86_400;
     if (daily(choice) && choice !== 'day') return choice;
     if (choice === 'day') return days > 366 ? 'week' : '';
     return days > 732 ? 'month' : days > 120 ? 'week' : '';
   };
-  // Per day and longer only exist across days.
+  // Daily and longer steps need several days.
   const syncIntervals = () => {
     Array.from(intervalSel.children).filter((o: any) => daily(o.value)).forEach((o: any) => { o.disabled = !multiDay(); });
     if (!multiDay() && daily(intervalSel.value)) intervalSel.value = 'auto';
@@ -220,7 +220,7 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
 
   const fitTo = () => charts.clientWidth || 1200;
   const maxPoints = () => Math.max(24, Math.floor((fitTo() - 64) / MIN_BAR_PX));
-  // The step asked for and the step used once the window is fitted to what the chart can draw; null is per day.
+  // The chosen step and the step used; null is per day.
   const plan = (): { asked: number | null; used: number | null } => {
     const choice = intervalSel.value;
     if (daily(choice) || (choice === 'auto' && rangeSel.value.startsWith('days='))) return { asked: null, used: null };
@@ -239,11 +239,11 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
   const unitsOf = (m: string) => (chartable().find(x => x.metric === m) || { units: '' }).units;
   const epochOf = (m: string) => (chartable().find(x => x.metric === m) || {}).epoch || '';
   const rate = () => { const m = chartable().find(x => x.metric === metricSel.value); return !!m && isRate(m); };
-  /// Values of several nodes can be added together.
+  /// Whether values of several nodes can be summed.
   const adds = () => !extreme() && chartable().find(m => m.metric === metricSel.value)?.additive !== false;
   const powerMetric = () => measured().find(m => m.units === 'W') || measured().find(isRate);
   const stat = statSelect(() => {
-    // Energy is a total: any other choice charts the power behind it.
+    // Energy is a total; other statistics use power.
     const power = powerMetric();
     if (!rate() && stat.sel.value !== 'total' && power) { metricSel.value = power.metric; metricChosen = true; }
     syncStack(); load();
@@ -265,7 +265,7 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
     else if (stat.sel.value === 'total') stat.sel.value = 'last';
   };
   const statQuery = () => (statNow() === 'last' ? '' : `&stat=${statNow()}`) + (spec.range && rate() ? '&range=1' : '');
-  /// Notes what the answer supports. True when it has to be asked for again.
+  /// Record what the response supports. True when a new request is needed.
   const readStats = (b: any) => {
     if (rate() && b?.stats === false && !b.ok) { hasStats = false; syncStat(); return true; }
     if (b?.ok && rate()) { hasStats = b.stats !== false; syncStat(); }
@@ -273,15 +273,15 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
   };
   const metricName = () => (statNow() === 'last' ? '' : `${statName(statNow())} `) + (LABELS[metricSel.value] || metricSel.value);
   const cost = () => metricSel.value === 'cost';
-  // Only power and the energy counter are offered; per day is read from its daily totals.
+  // Power and energy only.
   const measured = () => METRICS.filter(m => m.metric !== 'cost' && (m.epoch || '') !== 'period');
   const energyFor = (_range: string) => measured().find(m => !isRate(m));
-  // Cost is the energy counter priced, offered once a price is set.
+  // Cost needs a price.
   const chartable = (): Metric[] => {
     const energy = energyFor(''), price = energyPrice();
     return energy && price ? [...measured(), { metric: 'cost', units: currency(), epoch: energy.epoch }] : measured();
   };
-  // What the history backend is asked for: cost is read as the energy it prices.
+  // Cost is requested as energy.
   const asked = (perDay = false) => {
     const metric = cost() ? (energyFor('')?.metric || 'energy') : metricSel.value;
     return perDay && epochOf(metric) === 'lifetime' ? `${metric}_d` : metric;
@@ -317,9 +317,9 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
   chartSel.onchange = () => { syncStack(); draw(); };
   stackBox.onchange = () => draw();
 
-  // The header's time decides the window; the dropdown is for looking closer while live.
+  // The header's time sets the window.
   let fromHeader = false;
-  // Options added for the header's window, dropped again on the way back to live.
+  // Options for the header's window, removed when live.
   const headerOpts = new Set<string>();
   const headerOption = (value: string, text: string) => {
     if (Array.from(rangeSel.children).some((o: any) => o.value === value)) return;
@@ -369,8 +369,7 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
   rangeSel.onchange = () => {
     unpick(); syncIntervals(); if (!metricChosen) metricSel.value = impliedMetric(); load(); };
 
-  // Counter readings to per-bar differences. A fall is a reset, counted from zero and marked.
-  // A fall that recovers later, or is under 10%, is noise, not a reset.
+  // Counter readings to per-bar differences. A fall is a reset, unless it recovers or is under 10%.
   const toDeltas = (b: any) => {
     let resets = 0;
     (b.series || []).forEach((s: any) => {
@@ -386,7 +385,7 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
         if (i === 0 || raw[i - 1] == null || mark == null) { mark = v; return null; }
         if (v >= mark) { const d = v - mark; mark = v; return d; }
         if (v >= mark * 0.9) { if (ahead[i] < mark) mark = v; return 0; }
-        // A single low reading the next one recovers from is not a reset.
+        // A single low reading is not a reset.
         if ((raw[i + 1] ?? -Infinity) >= mark) return 0;
         s.reset[i] = true;
         resets++;
@@ -404,7 +403,7 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
   const running = () => !rangeSel.value.includes('back=') && !rangeSel.value.includes('at=');
   const leadHeight = () => Math.max(240, Math.min(Math.round((window.innerHeight || 900) * 0.34), 420));
 
-  // A day carries the server's period key; a sampled instant is named in the reader's clock, with its date past a day.
+  // Days use the server's period key; samples use local time.
   const days = (): string[] => {
     if (body?.days) return body.days;
     const at: string[] = body?.at || [];
@@ -442,7 +441,7 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
       box.appendChild(row);
     }
     charts.appendChild(box);
-    // A window still filling opens at its newest bars; one that has ended opens at its start.
+    // Open at the newest bars while filling, else at the start.
     if (running()) scroll.scrollLeft = scroll.scrollWidth;
     return made.gaps;
   };
@@ -464,7 +463,7 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
 
   const showRange = (value: string) => {
     const clean = value.replace(/&step=\d+/g, '');
-    // While the header shows the past, its window is the one charted.
+    // The header's window while it shows the past.
     if (fromHeader || !Array.from(rangeSel.children).some((o: any) => o.value === clean)) return;
     rangeSel.value = clean;
     unpick();
@@ -472,7 +471,7 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
     if (!metricChosen) metricSel.value = impliedMetric();
   };
 
-  /// Where each loaded value sits in time, and the range the timeline spans. A day's total belongs to the day it ends.
+  /// Times of the loaded values. A day's total is at the end of its day.
   const placed = (b: any): { points: number[]; bounds: Span } | null => {
     const ends = ((b?.at || []) as string[]).map(iso => new Date(iso).getTime());
     if (!ends.length) return null;
@@ -493,7 +492,7 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
 
   const draw = () => { hideCard(); charts.innerHTML = ''; describe(); summarise(); spec.render(page); drawStrip(); };
 
-  /// The stretch picked on the timeline, sampled finely enough to fill the chart.
+  /// The selected part, sampled to fill the chart.
   const loadPicked = async () => {
     const span = picked;
     if (!span) return;
@@ -562,7 +561,7 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
     kind: () => chartSel.value as 'bar' | 'line' | 'area', fitTo, leadHeight, section, statusLine, showRange,
   };
 
-  // Phones fold the options behind one button that says what is charted.
+  // Phones put the options behind one button.
   const opts = btn('');
   opts.classList.add('trend-opts');
   opts.onclick = () => { bar.classList.toggle('opts-open'); summarise(); };
@@ -598,7 +597,7 @@ export function trendsPage(nav: any, sections: any, spec: TrendsSpec) {
   };
 
   link.onclick = () => { activate(link, sec); loadMetrics(); if (!spec.activated?.(page) && !body) load(); };
-  // Landing here from another page's click is collected when this section becomes visible.
+  // Apply a click from another page when shown.
   window.addEventListener('rpdu:activate', () => { if (sec.classList.contains('active')) spec.activated?.(page); });
   return { link, sec, page };
 }

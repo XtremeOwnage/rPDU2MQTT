@@ -4,7 +4,7 @@ using rPDU2MQTT.Models.PDU.DummyDevices;
 
 namespace rPDU2MQTT.Core.Transport;
 
-// Wire contract for one poll. A field not listed here is lost on the way to the consumer.
+// Wire contract for one poll. Fields not listed here are not sent.
 
 public sealed record RawSnapshot(string InstanceId, DateTime TimestampUtc, List<RawDevice> Devices);
 
@@ -19,7 +19,7 @@ public sealed record RawDevice(
 public sealed record RawOutlet(
     int Key, string? Name, string? Label, string? EntityName, string? DisplayName,
     string? Make, string? Model, string? State, List<RawMeasurement> Measurements, Alarm? Alarm = null,
-    // Published by PublishOutletConfig and backing the writable delay/power-on entities in Home Assistant.
+    // Outlet settings for Home Assistant's delay and power-on entities.
     long OnDelay = 0, long OffDelay = 0, long RebootDelay = 0, string? PoaAction = null);
 
 public sealed record RawEntity(
@@ -30,10 +30,10 @@ public sealed record RawMeasurement(
     string? Key, string? Type, string? EntityName, string? DisplayName, string? Value, string? Units, string? State,
     Alarm? Alarm = null);
 
-/// <summary>Maps between the live <see cref="PduData"/> model and the <see cref="RawSnapshot"/> wire form.</summary>
+/// <summary>Maps <see cref="PduData"/> to and from <see cref="RawSnapshot"/>.</summary>
 public static class RawSnapshotMapper
 {
-    /// <summary>Producer side: project a transformed snapshot onto the wire contract.</summary>
+    /// <summary>Snapshot to wire.</summary>
     public static RawSnapshot ToWire(string instanceId, DateTime timestampUtc, PduData data) =>
         new(instanceId, timestampUtc, data.Devices.Select(ToWire).ToList());
 
@@ -53,15 +53,10 @@ public static class RawSnapshotMapper
     private static RawMeasurement ToWire(Measurement m) => new(
         m.Key, m.Type, m.Entity_Name, m.Entity_DisplayName, m.Value, m.Units, m.State, m.Alarm);
 
-    /// <summary>
-    /// Restores the topic wiring and identifiers, which are not on the wire. Must match what the poller does.
-    /// </summary>
-    /// <param name="data">The rebuilt graph, straight out of <see cref="ToData"/>.</param>
-    /// <param name="parentTopic">The MQTT parent topic — the root of every path (<c>MQTT.ParentTopic</c>).</param>
-    /// <param name="rootIdentifier">The root's <c>Entity_Identifier</c>, which every child id is built from.</param>
+    /// <summary>Restores topics and identifiers, which are not on the wire. Must match the poller.</summary>
     public static void Rewire(PduData data, string parentTopic, string rootIdentifier)
     {
-        // Stands in for the poller's root document, which is not on the wire.
+        // Stands in for the poller's root document.
         var root = new DummyEntity
         {
             Record_Key = parentTopic ?? "",
@@ -82,7 +77,7 @@ public static class RawSnapshotMapper
         }
     }
 
-    /// <summary>Consumer side: rebuild a ready-to-render <see cref="PduData"/> (keys + computed names restored).</summary>
+    /// <summary>Wire to <see cref="PduData"/>.</summary>
     public static PduData ToData(RawSnapshot snapshot)
     {
         var data = new PduData();

@@ -1,9 +1,9 @@
-// Power map: which outlet feeds which device, laid out top to bottom.
+// Power map: which outlet feeds which device.
 
 export type PmStatus = 'on' | 'warn' | 'bad' | 'off' | 'none';
 export type PmNode = {
   id: string;
-  /// Flow node ids behind this card; two when a device has two feeds.
+  /// Flow node ids of this card; two for dual feeds.
   ids: string[];
   label: string;
   kind: string;
@@ -21,14 +21,14 @@ export type PmNode = {
 export type PmEdge = { from: string; to: string; value: number | null; outlet?: number; outletId?: string; status: PmStatus;
   /// From one input to the next of those in series.
   series?: boolean;
-  /// The last input in series: its node is the frame around it, so no cable is drawn.
+  /// The last input in series; no cable is drawn.
   framed?: boolean;
   /// Room kept for the cable, in drawing units.
   room?: number };
 export type PmMap = { nodes: PmNode[]; edges: PmEdge[] };
 export type PmBox = { x: number; y: number; w: number; h: number; lines: string[] };
 export type PmRoute = { turns: number[][]; x: number; y: number; row: number };
-/// Which way the map runs; auto is whichever shows it larger.
+/// Map direction; auto picks the larger.
 export type PmDirection = 'down' | 'across' | 'auto';
 export type PmRegion = { id: string; title: string; kind: string; x: number; y: number; w: number; h: number };
 export type PmLayout = { width: number; height: number; box: Map<string, PmBox>; routes: PmRoute[]; regions: PmRegion[] };
@@ -41,8 +41,7 @@ const pmWorst = (all: PmStatus[]): PmStatus => {
   return 'warn';
 };
 
-/// The cards and cables for a flow graph and the outlet conditions that go with it.
-/// `wiring` has the links the graph leaves out at zero, in the order they are configured.
+/// Cards and cables for a flow graph. `wiring` adds the links at zero.
 export function powerMap(graph: any, devices: any[], wiring: any[] = [], metric = 'realpower'): PmMap {
   const outlets = new Map<string, any>(), pdus = new Map<string, any>();
   (devices || []).forEach((d: any) => {
@@ -74,7 +73,7 @@ export function powerMap(graph: any, devices: any[], wiring: any[] = [], metric 
     return { status: 'on' };
   };
 
-  // An outlet wired on to one node is that node's cable, not a card of its own.
+  // An outlet feeding one node is drawn as that node's cable.
   const passes = (n: any) => n.kind === 'outlet' && (into.get(n.id) || []).length === 1
     && (out.get(n.id) || []).length === 1;
 
@@ -120,7 +119,7 @@ export function powerMap(graph: any, devices: any[], wiring: any[] = [], metric 
     const rank = (e: PmEdge) => order.get(e.from + '\n' + e.to) ?? Infinity, name = (e: PmEdge) => cards.get(e.from)!.label;
     panels.sort((a, b) => (rank(a) === rank(b) ? 0 : rank(a) - rank(b)) || name(a).localeCompare(name(b), undefined, { numeric: true }));
     string.series = panels.map(e => e.from);
-    // Inputs in series share one current; their watts add up along the string.
+    // Series inputs share current; their watts add up.
     const amps = /^current/.test(metric), seen: number[] = [];
     const known = panels.map(e => e.value).filter((v): v is number => v != null);
     panels.forEach((e, i) => {
@@ -147,7 +146,7 @@ export function pmWrap(label: string): string[] {
   return [head, cut(label.slice(head.length).trim())];
 }
 
-/// Least-squares positions in the given order, each at least its gap from the one before. The heavier stay nearer to what they want.
+/// Weighted least-squares positions, in order, with minimum gaps.
 function pmSpread(want: number[], gap: number[], weight: number[]): number[] {
   const off: number[] = [];
   want.forEach((_, i) => off.push(i ? off[i - 1] + gap[i] : 0));
@@ -167,7 +166,7 @@ function pmSpread(want: number[], gap: number[], weight: number[]): number[] {
 const PM_GAP = 28, PM_PILL_W = 128, PM_PILL_H = 22, PM_ROWS = 5, PM_HEAD = 24, PM_PAD = 14, PM_SIDE = 64, PM_FRAME = 58, PM_LINK = 12;
 const PM_CABLE_MIN = 1.5, PM_CABLE_MAX = 34;
 
-/// Cable width in proportion to the load; the largest load is `widest`.
+/// Cable width by load; the largest is `widest`.
 export const pmCable = (v: number | null, widest: number) =>
   v == null || v <= 0 ? 1.2 : Math.max(PM_CABLE_MIN, PM_CABLE_MAX * Math.min(1, v / widest));
 const pmRoom = (e: PmEdge) => (e.room ?? 2) + 3;
@@ -189,11 +188,11 @@ function pmParts(map: PmMap): PmMap[] {
 
 const PM_IN = 'port-in', PM_OUT = 'port-out';
 const pmIsPort = (n: PmNode) => n.kind === PM_IN || n.kind === PM_OUT;
-/// `w` by `h` with a card or region of `cw` by `ch` in it, `c` right of the middle and `inset` down; `pin` and `pout` are where each cable meets it, `slides` when its cable may leave anywhere along the bottom.
+/// Box `w` by `h` holding a `cw` by `ch` card, offset `c` and `inset`. `pin`/`pout`: cable ends. `slides`: exit can move.
 type PmUnit = { w: number; h: number; c: number; cw: number; ch: number; inset: number; slides?: boolean; pin?: Map<number, number>; pout?: Map<number, number> };
 type PmPlan = { width: number; height: number; box: Map<string, PmBox>; routes: Map<PmEdge, PmRoute>; regions: PmRegion[] };
 type PmGroup = { id: string; title: string; kind: string; ids: Set<string>; root?: string; string?: PmNode; bare?: boolean };
-/// Grid import or battery on the left of a node, grid export on its right. `loads` are the nodes only one of them feeds.
+/// Import and battery left of a node, export right. `loads`: nodes fed only by one of them.
 type PmSide = { of: string; kind: string; title: string; right: boolean; ids: string[]; loads: Map<string, string[]> };
 
 /// `across` sizes are turned: `w` is the card's height.
@@ -209,7 +208,7 @@ function pmCardSize(n: PmNode, edges: PmEdge[], least = n.least || 0, across = f
 const PM_SOURCES = ['grid', 'battery'];
 const PM_WIRING = [...PM_SOURCES, 'inverter', 'panel', 'pdu', 'breaker', 'outlet'];
 
-/// Which nodes share a border, and which stand beside the node they connect to.
+/// Groups in a border, and nodes beside the one they connect to.
 export function pmGroups(map: PmMap, within: string | null): { groups: PmGroup[]; sides: PmSide[] } {
   const nodes = map.nodes.filter(n => !pmIsPort(n)), byId = new Map(map.nodes.map(n => [n.id, n]));
   const kids = new Map<string, string[]>(map.nodes.map(n => [n.id, []])), feeders = new Map<string, string[]>(map.nodes.map(n => [n.id, []]));
@@ -293,7 +292,7 @@ export function pmGroups(map: PmMap, within: string | null): { groups: PmGroup[]
   return { groups, sides };
 }
 
-/// Turns joined end to end, without repeats or points on a straight run.
+/// Joins turns, dropping repeats and points on a straight line.
 function pmJoin(...legs: number[][][]): number[][] {
   const out: number[][] = [], same = (a: number, b: number) => Math.abs(a - b) < 0.01;
   legs.flat().forEach(p => {
@@ -315,7 +314,7 @@ function pmTurned(p: PmPlan): PmPlan {
   };
 }
 
-/// Inputs in series, framed by the node they make up: along a row, then back along the next. Cables meet the frame.
+/// Series inputs in a frame, row by row.
 function pmString(string: PmNode, panels: PmNode[], edges: PmEdge[], rows: number, across: boolean): PmPlan {
   const sizes = panels.map(n => pmCardSize(n, [])), w = Math.max(...sizes.map(s => s.w)), h = Math.max(...sizes.map(s => s.h));
   const cols = Math.ceil(panels.length / rows), dx = w + PM_LINK, dy = h + PM_LINK;
@@ -348,7 +347,7 @@ function pmString(string: PmNode, panels: PmNode[], edges: PmEdge[], rows: numbe
   return across ? pmTurned(plan) : plan;
 }
 
-/// The map laid out left to right, on turned axes: what feeds a node on its left, a charging battery included.
+/// The map laid out left to right.
 function pmAcross(map: PmMap, rows: number): PmPlan {
   const { sides } = pmGroups(map, null), turned = new Map<PmEdge, PmEdge>();
   const edges = map.edges.map(e => {
@@ -366,10 +365,10 @@ function pmAcross(map: PmMap, rows: number): PmPlan {
   return pmTurned(plan);
 }
 
-/// The regions of a map laid out on their own, then placed as one card each.
+/// Regions laid out separately, then placed as cards.
 function pmLevel(map: PmMap, rows: number, within: string | null, inside = false, head = 0, across = false): PmPlan {
   const found = pmGroups(map, within), groups = found.groups, sides = across ? [] : found.sides;
-  // Left to right, sources and exports are regions in the row like any other.
+  // Left to right, sources and exports are ordinary regions.
   if (across) found.sides.forEach(s => groups.push({ id: `region:${s.title.toLowerCase().replace(' ', '-')}:${s.of}`, title: s.title, kind: s.kind, ids: new Set([...s.ids, ...[...s.loads.values()].flat()]) }));
   if (!groups.length && !sides.length) return pmFlat(map, rows, new Map(), inside, head, across);
   const byId = new Map(map.nodes.map(n => [n.id, n]));
@@ -508,7 +507,7 @@ function pmLevel(map: PmMap, rows: number, within: string | null, inside = false
   return { width: plan.width, height: plan.height, box, routes, regions };
 }
 
-/// Card positions and cable routes, arranged to show the map as large as the pane allows.
+/// Card positions and cable routes that best fill the pane.
 export function pmLayout(map: PmMap, paneW = 0, paneH = 0, direction: PmDirection = 'down'): PmLayout {
   if (!map.nodes.length) return { width: 0, height: 0, box: new Map(), routes: [], regions: [] };
   const parts = pmParts(map), scale = (w: number, h: number) => paneW && paneH ? Math.min(paneW / w, paneH / h) : 1 / w;
@@ -542,11 +541,11 @@ export function pmLayout(map: PmMap, paneW = 0, paneH = 0, direction: PmDirectio
   return { width: plan.width, height: plan.height, box, routes: map.edges.map(e => routeOf.get(e)!), regions };
 }
 
-/// One level of the map in layers, top to bottom. `units` are nodes with a size of their own.
+/// One level in layers, top to bottom. `units` have their own size.
 function pmFlat(map: PmMap, rows: number, units: Map<string, PmUnit>, inside: boolean, head: number, across: boolean): PmPlan {
   const between = across ? 14 : PM_GAP, pillW = across ? PM_PILL_H : PM_PILL_W, pillH = across ? PM_PILL_W + 4 : PM_PILL_H, pillUp = across ? PM_PILL_W / 2 + 10 : 17;
   const over = across ? 0 : head, before = across ? head : 0;
-  /// Where one load sits in its block: `dx` is where its cable enters the block's top edge.
+  /// A load's place in its block; `dx` is where its cable enters.
   type Cell = { id: string; x: number; y: number; w: number; h: number; dx: number; turn: number };
   type Slot = Partial<PmUnit> & { id: string; w: number; h: number; x: number; card: boolean; cells?: Map<number, Cell>; outs?: Map<number, Cell> };
   type Seg = { from: Slot; to: Slot; edge: number; sx: number; tx: number; lane: number };
@@ -609,7 +608,7 @@ function pmFlat(map: PmMap, rows: number, units: Map<string, PmUnit>, inside: bo
     lines.set(n.id, text);
     return size;
   };
-  // Cables to the rows further from the top run down the gutter left of each column.
+  // Cables to lower rows use the gutter left of each column.
   const gutters = (ends: number[], cols: number, skip: number, from: (row: number) => number) => {
     const count = Math.ceil(ends.length / cols), used = Array.from({ length: cols }, () => 0), dx = new Map<number, number>();
     ends.map((i, k) => ({ i, col: k % cols, order: from(Math.floor(k / cols)) })).filter(e => e.order !== skip).sort((a, b) => a.order - b.order).forEach(({ i, col }) => {
@@ -721,7 +720,7 @@ function pmFlat(map: PmMap, rows: number, units: Map<string, PmUnit>, inside: bo
   all.forEach(s => { s.x -= left; });
   const width = Math.max(...all.map(s => s.x + s.w / 2)) + margin;
 
-  // Cables leave and arrive side by side, in the order they fan out.
+  // Cables fan out in order.
   const entry = (g: Seg) => g.to.x + offIn(g) + (g.to.cells?.get(g.edge)?.dx ?? 0);
   const leave = (g: Seg) => g.from.x + offOut(g) + (g.from.outs?.get(g.edge)?.dx ?? 0);
   const fan = (s: Slot, list: Seg[], arriving: boolean) => {
@@ -745,7 +744,7 @@ function pmFlat(map: PmMap, rows: number, units: Map<string, PmUnit>, inside: bo
   }));
 
   const routes: PmRoute[] = map.edges.map(() => ({ turns: [], x: 0, y: 0, row: 0 }));
-  // A block may hang past its layer while nothing below is in its way.
+  // A block can overhang its layer when nothing is below.
   const held = new Set<Slot>();
   for (;;) {
     const top: number[] = [ins.length ? 0 : inside ? over + PM_PAD : 24], tall = layers.map(l => Math.max(0, ...l.map(s => s.cells && !held.has(s) ? Math.max(...[...s.cells.values()].filter(c => !c.turn).map(c => c.h)) : s.h)));
@@ -767,14 +766,14 @@ function pmFlat(map: PmMap, rows: number, units: Map<string, PmUnit>, inside: bo
       const bent = list.filter(g => g.sx !== g.tx).sort((a, b) => Math.abs(b.sx - b.tx) - Math.abs(a.sx - a.tx));
       const both = (g: Seg, o: Seg) => (room[g.edge] + room[o.edge]) / 2;
       const spans = (g: Seg, x: number, by: number) => x > Math.min(g.sx, g.tx) - by && x < Math.max(g.sx, g.tx) + by;
-      /// What running `g` above `o` costs: crossings, and cables lying on each other.
+      /// Cost of `g` above `o`: crossings and overlaps.
       const cost = (g: Seg, o: Seg) => +spans(o, g.tx, both(g, o)) + +spans(g, o.sx, both(g, o)) + (Math.abs(g.tx - o.sx) < both(g, o) ? 3 : 0);
       const worse = bent.map(g => bent.map(o => g === o ? 0 : cost(o, g) - cost(g, o)));
       const clear = (g: Seg, o: Seg) => Math.max(g.sx, g.tx) + both(g, o) + 6 < Math.min(o.sx, o.tx) || Math.max(o.sx, o.tx) + both(g, o) + 6 < Math.min(g.sx, g.tx);
       const put: Seg[] = [], at = new Map(bent.map((g, i) => [g, i])), waiting = bent.map((_, i) => i);
       const owed = bent.map((_, i) => pmSum(worse.map(row => Math.max(0, row[i]))));
       while (waiting.length) {
-        // Next is the cable that least needs another above it, the longest first.
+        // Next: the cable that least needs another above it, longest first.
         const i = waiting.reduce((a, b) => owed[b] < owed[a] ? b : a), g = bent[i];
         waiting.splice(waiting.indexOf(i), 1);
         waiting.forEach(j => { owed[j] -= Math.max(0, worse[i][j]); });
@@ -783,7 +782,7 @@ function pmFlat(map: PmMap, rows: number, units: Map<string, PmUnit>, inside: bo
       }
       const lanes = Math.max(0, ...put.map(g => g.lane + 1));
 
-      // Pills stand above the card they feed, stacked where they would touch.
+      // Pills above the card they feed, stacked to avoid overlap.
       const ends = list.filter(g => g.to.card && map.edges[g.edge].outlet != null && !g.to.cells?.get(g.edge)?.turn).sort((a, b) => a.tx - b.tx);
       const rowEnd: number[] = [];
       ends.forEach(g => {

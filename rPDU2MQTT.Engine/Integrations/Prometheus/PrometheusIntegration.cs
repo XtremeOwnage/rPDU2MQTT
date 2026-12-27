@@ -5,20 +5,14 @@ using rPDU2MQTT.Core.Integrations;
 using rPDU2MQTT.Helpers;
 using rPDU2MQTT.Models.Config;
 using rPDU2MQTT.Services;
-// The client library and Core.Flow both define a Gauge; in this file it is always the metric.
+// Core.Flow also defines a Gauge.
 using Gauge = global::Prometheus.Gauge;
 using Metrics = global::Prometheus.Metrics;
 using rPDU2MQTT.Integrations.Prometheus;
 
 namespace rPDU2MQTT.Integrations.Prometheus;
 
-/// <summary>
-/// Prometheus as a destination (scrape endpoint, Pushgateway) and a history provider.
-/// <para>
-/// Gauges live for the process, and every replica serves its own <c>/metrics</c>, so this is the
-/// destination that is deliberately <b>not</b> leader-gated.
-/// </para>
-/// </summary>
+/// <summary>Prometheus export and history. Not leader-gated: every replica serves <c>/metrics</c>.</summary>
 public sealed class PrometheusIntegration : IIntegration, IMeasurementDestination, IMeasurementHistory, IStatusProvider, IDisposable
 {
     private readonly Config cfg;
@@ -28,9 +22,7 @@ public sealed class PrometheusIntegration : IIntegration, IMeasurementDestinatio
     private IMetricServer? pusher;
     private bool started;
 
-    /// <param name="http">
-    /// Optional; a bounded default is used when absent.
-    /// </param>
+    /// <param name="http">Optional; defaults to a client with a timeout.</param>
     public PrometheusIntegration(Config cfg, HttpClient? http = null)
     {
         this.cfg = cfg;
@@ -55,9 +47,7 @@ public sealed class PrometheusIntegration : IIntegration, IMeasurementDestinatio
             ? history.ProbeAsync(ct)
             : Task.FromResult((true, c.Prometheus.Exporter ? $"serving :{c.Prometheus.Port}/metrics" : "push only"));
 
-    /// <summary>
-    /// Healthy when this process is serving or pushing.
-    /// </summary>
+    /// <summary>Healthy when serving or pushing.</summary>
     public IntegrationHealth Status(Config c)
     {
         if (!Enabled(c)) return new(HealthLevel.Off, "Exporter off");
@@ -68,9 +58,7 @@ public sealed class PrometheusIntegration : IIntegration, IMeasurementDestinatio
 
     // --- Destination ----------------------------------------------------------------------------------
 
-    /// <summary>
-    /// Every replica serves its own <c>/metrics</c>.
-    /// </summary>
+    /// <summary>Every replica serves <c>/metrics</c>.</summary>
     public bool LeaderGated => false;
 
     public NodeTagFilter Tags(Config c) => c.Prometheus.NodeTags;
@@ -80,10 +68,10 @@ public sealed class PrometheusIntegration : IIntegration, IMeasurementDestinatio
         EnsureServers();
 
         var labelNames = PrometheusLabels.Names(cfg);
-        // The energy-flow tier feeding each reading — only built when the hierarchy label is wanted.
+        // The node feeding each reading, for the hierarchy label.
         var hierarchy = labelNames.Contains("hierarchy") ? BuildHierarchy(pass) : null;
 
-        // What each gauge was given this pass, so anything it held from a previous one can be dropped below.
+        // Labels written this pass; the rest are dropped below.
         var written = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
 
         foreach (var r in pass.Readings)
@@ -96,7 +84,7 @@ public sealed class PrometheusIntegration : IIntegration, IMeasurementDestinatio
             set.Add(LabelKey(values));
         }
 
-        // An outlet that goes away — unplugged, renamed, a PDU dropped from the config.
+        // Drop outlets that are gone.
         foreach (var (name, set) in written)
             if (gauges.TryGetValue(name, out var g))
                 Prune(g, set);
@@ -108,7 +96,7 @@ public sealed class PrometheusIntegration : IIntegration, IMeasurementDestinatio
 
     private const string DeviceInfoName = "rpdu2mqtt_device_info";
 
-    /// <summary>One series per device, always 1, carrying its addresses as labels.</summary>
+    /// <summary>One series per device, always 1, with its addresses as labels.</summary>
     private void ExportDevices(ExportPass pass)
     {
         if (!gauges.TryGetValue(DeviceInfoName, out var gauge))
@@ -127,9 +115,7 @@ public sealed class PrometheusIntegration : IIntegration, IMeasurementDestinatio
         Prune(gauge, written);
     }
 
-    /// <summary>
-    /// The energy-flow hierarchy as its own metric family: one series per tier, per metric.
-    /// </summary>
+    /// <summary>Energy-flow metrics: one series per node, per metric.</summary>
     private void ExportFlowTiers(ExportPass pass)
     {
         if (pass.Tiers.Count == 0) return;
@@ -171,9 +157,7 @@ public sealed class PrometheusIntegration : IIntegration, IMeasurementDestinatio
 
     // --- The scrape endpoint and the pusher -----------------------------------------------------------
 
-    /// <summary>
-    /// Starts the servers on the first pass.
-    /// </summary>
+    /// <summary>Starts the servers on the first pass.</summary>
     private void EnsureServers()
     {
         if (started) return;
@@ -223,11 +207,10 @@ public sealed class PrometheusIntegration : IIntegration, IMeasurementDestinatio
 
     private static readonly string[] FlowLabelNames = ["node", "name", "kind", "tier"];
 
-    /// <summary>A label set as one comparable string. The separator is a unit separator, which cannot occur
-    /// in a label value, so two different sets can never collide into one key.</summary>
+    /// <summary>A label set as one key, joined by a unit separator.</summary>
     internal static string LabelKey(IReadOnlyList<string> labels) => string.Join('␟', labels);
 
-    /// <summary>Forget every label set this gauge holds that was not written in the pass just finished.</summary>
+    /// <summary>Drop label sets not written this pass.</summary>
     internal static void Prune(Collector<Gauge.Child> gauge, HashSet<string> written)
     {
         foreach (var stale in gauge.GetAllLabelValues().Where(l => !written.Contains(LabelKey(l))).ToList())
@@ -248,9 +231,7 @@ public sealed class PrometheusIntegration : IIntegration, IMeasurementDestinatio
         return gauge;
     }
 
-    /// <summary>
-    /// The gauge for a metric name, created on first use.
-    /// </summary>
+    /// <summary>The gauge for a metric name, created on first use.</summary>
     private Gauge GetGauge(string name, string[] labelNames, MeasurementReading reading)
     {
         if (!gauges.TryGetValue(name, out var gauge))
@@ -267,7 +248,7 @@ public sealed class PrometheusIntegration : IIntegration, IMeasurementDestinatio
         return gauge;
     }
 
-    /// <summary>Flow-node id -> the label of the tier feeding it, from the pass's own power graph.</summary>
+    /// <summary>Node id to the label of the node feeding it.</summary>
     private static Dictionary<string, string> BuildHierarchy(ExportPass pass)
     {
         var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);

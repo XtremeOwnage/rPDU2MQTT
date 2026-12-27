@@ -3,7 +3,7 @@ using rPDU2MQTT.Core.Flow;
 
 namespace rPDU2MQTT.Core.History;
 
-/// <summary>Week, month and year totals of each node's daily energy: one file per node, beside its daily totals.</summary>
+/// <summary>Week, month and year totals: one file per node.</summary>
 public sealed class EnergySummaryStore(string root, SummaryKeep keep)
 {
     private readonly SummaryKeep keep = keep;
@@ -11,7 +11,7 @@ public sealed class EnergySummaryStore(string root, SummaryKeep keep)
     private static readonly DateOnly Epoch = new(2000, 1, 2);
     private const string Name = "summary.rts";
 
-    /// <summary>What the stored totals were worked out from, and how far they reach.</summary>
+    /// <summary>Basis of the stored totals, and the last day covered.</summary>
     public sealed record Built(string Basis, DateOnly Through, IReadOnlyList<string> Nodes, SummaryKeep? Keep = null);
 
     private readonly object gate = new();
@@ -22,7 +22,7 @@ public sealed class EnergySummaryStore(string root, SummaryKeep keep)
     /// <summary>Changes whenever the stored totals are invalidated.</summary>
     public int Generation => Volatile.Read(ref generation);
 
-    /// <summary>Is a file, by its path within a series' directory, one of these?</summary>
+    /// <summary>Whether a file in a series' directory is a summary.</summary>
     public static bool Holds(string relativePath)
         => relativePath == Name;
 
@@ -38,11 +38,11 @@ public sealed class EnergySummaryStore(string root, SummaryKeep keep)
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { return null; }
     }
 
-    /// <summary>The stored totals, or null when they were worked out from something other than <paramref name="basis"/>.</summary>
+    /// <summary>The stored totals, or null when their basis is not <paramref name="basis"/>.</summary>
     public IEnergySummaries? For(string basis)
         => Current() is { } built && built.Basis == basis ? new View(this, built) : null;
 
-    /// <summary>Stop the stored totals being read until they are worked out again.</summary>
+    /// <summary>Invalidate the stored totals.</summary>
     public void Invalidate()
     {
         lock (gate)
@@ -52,7 +52,7 @@ public sealed class EnergySummaryStore(string root, SummaryKeep keep)
         }
     }
 
-    /// <summary>Let the totals written since <paramref name="since"/> be read, unless they were invalidated meanwhile.</summary>
+    /// <summary>Mark the totals valid, unless invalidated after <paramref name="since"/>.</summary>
     public bool Commit(Built built, int since)
     {
         lock (gate)
@@ -72,7 +72,7 @@ public sealed class EnergySummaryStore(string root, SummaryKeep keep)
         Drop(node, today);
         var slots = totals.Where(t => keep.Keeps(t.Span, t.Start.Year, today)).Select(t => (Slot: Slot(t.Span, t.Start), t.Total, t.Days)).Where(t => t.Slot >= 0).ToList();
         if (slots.Count == 0) return;
-        // Slots are found by period, not by time: the header's interval is not used.
+        // Slots are by period; the header's interval is unused.
         var file = SeriesFile.Create(PathFor(node), 1, Epoch.ToDateTime(TimeOnly.MinValue));
         file.WriteMany(slots.SelectMany(t => new[] { (t.Slot, t.Days > 0 ? t.Total : double.NaN), (t.Slot + 1, (double)t.Days) }));
     }
@@ -153,7 +153,7 @@ public sealed class EnergySummaryStore(string root, SummaryKeep keep)
             ? (values[slot], (int)values[slot + 1]) : null;
     }
 
-    // Two slots a period, the total and its days: a century of years, then of months, then weeks.
+    // Two slots per period (total, days): 100 years, then months, then weeks.
     private static long Slot(EnergySpan span, DateOnly start) => start < Epoch.AddDays(-1) || start.Year >= 2100 ? -1 : 2 * (span switch
     {
         EnergySpan.Year => start.Year - 2000,

@@ -2,38 +2,30 @@ using rPDU2MQTT.Classes;
 
 namespace rPDU2MQTT.Core.Integrations;
 
-/// <summary>Actions an integration offers beyond exporting, free of any web types.</summary>
+/// <summary>Actions an integration offers.</summary>
 public interface IIntegrationApi
 {
-    /// <summary>The actions this integration offers, in the order the GUI should present them.</summary>
+    /// <summary>The actions, in display order.</summary>
     IReadOnlyList<IntegrationAction> Actions { get; }
 }
 
-/// <summary>
-/// What an action changes, which decides who may call it and how the GUI presents it.
-/// </summary>
+/// <summary>What an action changes.</summary>
 public enum ActionEffect
 {
-    /// <summary>Answers a question and changes nothing — safe for the read-only API and safe to repeat.</summary>
+    /// <summary>Read-only.</summary>
     Read,
-    /// <summary>Changes something at the far end. Needs a confirmation in the GUI and a writable API.</summary>
+    /// <summary>Writes. Needs confirmation and a writable API.</summary>
     Write,
-    /// <summary>Removes something at the far end. Confirmed, and never offered casually.</summary>
+    /// <summary>Deletes. Needs confirmation.</summary>
     Destructive,
 }
 
-/// <summary>One thing an integration can be asked to do.</summary>
-/// <param name="Name">
-/// Stable, lowercase, unique within the integration ("provision-feeds", "scan"). Combined with the
-/// integration's id this is the whole address: <c>prometheus/probe</c>, <c>emoncms/provision-feeds</c>.
-/// </param>
-/// <param name="Title">What the GUI's button says ("Provision feeds").</param>
-/// <param name="Description">What it will do, shown beside the button — and before a confirmation.</param>
-/// <param name="Effect">Whether it reads, writes, or removes.</param>
-/// <param name="Handler">
-/// Does the work. <c>args</c> holds the caller's parameters — query string, request body fields, or the
-/// GUI's form values, already flattened to strings. Returns anything serialisable; null means "no body".
-/// </param>
+/// <summary>An integration action.</summary>
+/// <param name="Name">Unique, lowercase; addressed as <c>prometheus/probe</c>.</param>
+/// <param name="Title">Button text.</param>
+/// <param name="Description">Shown beside the button and in the confirmation.</param>
+/// <param name="Effect">Read, write or delete.</param>
+/// <param name="Handler">Returns anything serialisable; null means no body.</param>
 /// <param name="Listed">False: no GUI button.</param>
 public sealed record IntegrationAction(
     string Name,
@@ -43,29 +35,23 @@ public sealed record IntegrationAction(
     Func<IntegrationActionContext, CancellationToken, Task<object?>> Handler,
     bool Listed = true);
 
-/// <summary>
-/// What an action is given when it runs: the live configuration and the caller's arguments.
-/// </summary>
-/// <remarks>
-/// A record rather than a bare dictionary so an action can later be handed more (the current snapshot, the
-/// export pass) without every existing handler changing shape.
-/// </remarks>
-/// <param name="Config">The live configuration, so an action reads current values rather than startup ones.</param>
-/// <param name="Args">Caller-supplied arguments, flattened to strings. Missing keys are absent, not empty.</param>
+/// <summary>An action's input.</summary>
+/// <param name="Config">The live configuration.</param>
+/// <param name="Args">Arguments as strings.</param>
 /// <param name="Body">Raw JSON request body, if any.</param>
 public sealed record IntegrationActionContext(Config Config, IReadOnlyDictionary<string, string?> Args, string? Body = null)
 {
-    /// <summary>The settings classes loaded plugins declare, when the caller knows them.</summary>
+    /// <summary>Settings classes declared by loaded plugins, if known.</summary>
     public Services.Gui.PluginSchemaSections? Plugins { get; init; }
 
     /// <summary>An argument, or null when the caller did not supply it.</summary>
     public string? Arg(string name) => Args.TryGetValue(name, out var v) ? v : null;
 
-    /// <summary>An integer argument, or <paramref name="fallback"/> when absent or unparseable.</summary>
+    /// <summary>An integer argument, or <paramref name="fallback"/>.</summary>
     public int Int(string name, int fallback = 0)
         => int.TryParse(Arg(name), out var v) ? v : fallback;
 
-    /// <summary>A boolean argument. Accepts "true"/"1"/"yes"; anything else is false.</summary>
+    /// <summary>A boolean argument: "true", "1" or "yes".</summary>
     public bool Flag(string name)
         => Arg(name) is { } v && (v.Equals("true", StringComparison.OrdinalIgnoreCase) || v is "1" || v.Equals("yes", StringComparison.OrdinalIgnoreCase));
 }

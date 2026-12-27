@@ -1,17 +1,9 @@
 namespace rPDU2MQTT.Core.Flow;
 
-/// <summary>
-/// Reads what a set of nodes read at a past instant (#372) — the third capability an integration can carry,
-/// paired with <c>IMeasurementSource</c> and <c>IMeasurementDestination</c>.
-///
-/// <para>
-/// Node-addressed, so it answers for a PDU outlet (<c>outlet:rack_pdu_1:3</c>) exactly as it does for a
-/// virtual tier: whatever a destination stored, this reads back.
-/// </para>
-/// </summary>
+/// <summary>Reads stored node values (#372).</summary>
 public interface IMeasurementHistory
 {
-    /// <summary>Which backend this is, as named in config ("prometheus", "emoncms").</summary>
+    /// <summary>Backend name in config ("prometheus", "emoncms").</summary>
     string Id { get; }
 
     /// <summary>One reading per node at each of <paramref name="steps"/>.</summary>
@@ -23,7 +15,7 @@ public interface IMeasurementHistory
         return out_;
     }
 
-    /// <summary>The readings each node has in [from, to), at most one per interval, and none where the backend holds none.</summary>
+    /// <summary>Each node's readings in [from, to), at most one per interval.</summary>
     async Task<IReadOnlyDictionary<string, IReadOnlyList<(DateTime At, double Value)>>> ReadingsAsync(
         IReadOnlyCollection<string> nodeIds, string metric, DateTime fromUtc, DateTime toUtc, int intervalSeconds, CancellationToken ct)
     {
@@ -37,17 +29,17 @@ public interface IMeasurementHistory
         return found.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<(DateTime, double)>)kv.Value, StringComparer.OrdinalIgnoreCase);
     }
 
-    /// <summary>The value each node held at <paramref name="atUtc"/>; nodes with no data are omitted.</summary>
+    /// <summary>Each node's value at <paramref name="atUtc"/>; nodes with no data are omitted.</summary>
     Task<IReadOnlyDictionary<string, double>> ValuesAtAsync(
         IReadOnlyCollection<string> nodeIds, string metric, DateTime atUtc, CancellationToken ct);
 
-    /// <summary>Stored week, month and year energy totals worked out from <paramref name="basis"/>, or null when there are none.</summary>
+    /// <summary>Stored week, month and year totals for <paramref name="basis"/>, or null.</summary>
     IEnergySummaries? Summaries(string basis) => null;
 
-    /// <summary>Can <see cref="Stats"/> answer for a metric?</summary>
+    /// <summary>Whether <see cref="Stats"/> supports a metric.</summary>
     bool HasStats(string metric) => false;
 
-    /// <summary>A node's min, max, average, last and p90 over each [from, to), oldest first; null where nothing was recorded.</summary>
+    /// <summary>A node's stats over each [from, to), oldest first; null where nothing was recorded.</summary>
     IReadOnlyList<ReadingStats?> Stats(string node, string metric, IReadOnlyList<(DateTime From, DateTime To)> ranges, bool p90)
         => new ReadingStats?[ranges.Count];
 
@@ -55,23 +47,20 @@ public interface IMeasurementHistory
     Task<(bool Ok, string Detail)> ProbeAsync(CancellationToken ct);
 }
 
-/// <summary>
-/// A point-in-time answer dressed as the live source, so <see cref="FlowGraphBuilder"/> needs no notion of
-/// history at all: it asks the same question and gets the values for that instant.
-/// </summary>
+/// <summary>Values at one past instant, as a live source for <see cref="FlowGraphBuilder"/>.</summary>
 public sealed class HistoricalFlowValueSource : IFlowValueSource
 {
-    /// <summary>Nothing else may fill a gap in a past instant — least of all the present.</summary>
+    /// <summary>No other source may fill gaps.</summary>
     public bool Exclusive => true;
 
-    /// <summary>The untracked figures held were worked out from the nodes around them, not read back.</summary>
+    /// <summary>Untracked values are calculated, not read.</summary>
     public bool SlicesWorkedOut { get; init; }
 
     private readonly IReadOnlyDictionary<string, double> values;
     private readonly string metric;
 
-    /// <param name="values">Node id -> value, for one metric.</param>
-    /// <param name="metric">The metric those values are in. A request for any other metric finds nothing.</param>
+    /// <param name="values">Node id to value.</param>
+    /// <param name="metric">The metric of those values.</param>
     public HistoricalFlowValueSource(IReadOnlyDictionary<string, double> values, string metric)
     {
         this.values = values;
@@ -82,7 +71,7 @@ public sealed class HistoricalFlowValueSource : IFlowValueSource
     {
         value = 0;
 
-        // The in-direction is asked for as a metric suffix (energy_d#in) but stored as a node of its own.
+        // energy_d#in is stored as its own node.
         if (metric.EndsWith(FlowMetricKey.InSuffix, StringComparison.Ordinal))
         {
             var baseMetric = metric[..^FlowMetricKey.InSuffix.Length];
@@ -90,7 +79,7 @@ public sealed class HistoricalFlowValueSource : IFlowValueSource
             return values.TryGetValue(nodeId + FlowMetricKey.InSuffix, out value);
         }
 
-        // Answering a metric these values are not in would hand the power roll-up an energy figure.
+        // Only answers for its own metric.
         if (!string.Equals(metric, this.metric, StringComparison.OrdinalIgnoreCase)) return false;
         return values.TryGetValue(nodeId, out value);
     }

@@ -3,10 +3,7 @@ using Xunit;
 
 namespace rPDU2MQTT.Tests;
 
-/// <summary>
-/// Settings that only apply to one choice of another setting. The form hides them the rest of the time, so
-/// a rule that names the wrong sibling hides its setting permanently — with no error anywhere.
-/// </summary>
+/// <summary>Settings shown only for one choice of another setting.</summary>
 public class VisibleWhenTests
 {
     private static IEnumerable<(string Path, SchemaNode Node, List<SchemaNode> Siblings)> Walk(
@@ -41,7 +38,7 @@ public class VisibleWhenTests
     [Fact]
     public void EveryRuleNamesValuesThatSettingCanHold()
     {
-        // A value outside the deciding setting's choices can never match, which hides the setting for good.
+        // A value that is not a choice would always hide the setting.
         foreach (var (path, node, siblings) in Walk(ConfigSchema.Build()))
         {
             if (node.VisibleWhen is not { } rule) continue;
@@ -53,12 +50,7 @@ public class VisibleWhenTests
         }
     }
 
-    /// <summary>
-    /// A source can be bound to every metric the bridge understands. The list used to be retyped on the
-    /// setting, so a metric added to the table — temperature — was recorded by the history and offered
-    /// by nothing.
-    /// </summary>
-    /// <summary>A setting's label is words, not the property name the code uses.</summary>
+    /// <summary>Sources can bind every known metric.</summary>
     [Fact]
     public void SettingsAreLabelledForReading()
     {
@@ -72,7 +64,7 @@ public class VisibleWhenTests
 
         var history = ConfigSchema.Build().Single(n => n.Key == "History");
         Assert.Equal("Prometheus URL", history.Properties!.Single(p => p.Key == "PrometheusUrl").Label);
-        // The retention settings are one group, named for what they are.
+        // Retention settings are one group.
         var retention = history.Properties!.Where(p => p.Group == "Retention").ToList();
         Assert.Equal(7, retention.Count);
         Assert.Equal(["Raw retention (days)", "Minutely retention (days)", "Hourly retention (days)", "Daily retention (days)",
@@ -94,7 +86,7 @@ public class VisibleWhenTests
         // The ones a retyped list left out, temperature among them.
         foreach (var missed in new[] { "temperature", "percent" })
             Assert.Contains(missed, metric.EnumValues!);
-        // …and still not the day's energy, which is derived from a counter's rise rather than published.
+        // Daily energy is calculated, not published.
         Assert.DoesNotContain("energy_d", metric.EnumValues!);
     }
 
@@ -107,9 +99,7 @@ public class VisibleWhenTests
         Assert.Equal("Provider", url.VisibleWhen!.Key);
         Assert.Equal(["prometheus"], url.VisibleWhen.Values);
 
-        // Where the bridge keeps its own readings, and for how long, is not a backend's setting: it records
-        // whatever the pages read from, so hiding those behind the provider would hide a store that is still
-        // being written to.
+        // Local store settings show for every provider.
         var own = history.Properties!.Where(p => p.Key.StartsWith("Local", StringComparison.Ordinal)).ToList();
         Assert.NotEmpty(own);
         Assert.DoesNotContain(own, p => p.VisibleWhen is not null);

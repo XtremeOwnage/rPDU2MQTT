@@ -74,7 +74,7 @@ if (split2.map(l => l.label).join() !== 'b,a') fail('loads with no common hub ' 
 
 if (run("kkViewId('/kiosk')") !== null || run("kkViewId('/kiosk/')") !== null || run("kkViewId('/kiosk/floor-plan')") !== 'floor-plan') fail('the view an address names');
 
-// Every flow view draws, and asks only for what a signed-out kiosk may read.
+// Every flow view draws using only signed-out requests.
 for (const type of ['sankey', 'sunburst', 'treemap', 'map']) {
   asked.length = 0;
   run(`globalThis.box = el('div'); globalThis.shown = flowView(box, kkFlowSettings({ Type: '${type}', Node: 'panel' }));`);
@@ -86,7 +86,7 @@ for (const type of ['sankey', 'sunburst', 'treemap', 'map']) {
   const extra = asked.filter(u => !['/api/flow', '/api/flow/devices', '/api/flow/readings'].includes(u));
   if (extra.length) fail(`${type} asks for ${extra.join()}`);
 }
-// Expand all covers groups added later; without it groups start collapsed.
+// Expand all includes groups added later.
 run('globalThis.kept = state.data; state.data = { EnergyFlow: { Groups: [{ Id: "ga", Members: [] }] } }; fixFlowView(kkFlowSettings({ ExpandAll: true })); ensureGroupState();');
 if (run('collapsedGroups.has("ga")')) fail('Expand all leaves a group collapsed');
 run('state.data.EnergyFlow.Groups.push({ Id: "gb", Members: [] }); ensureGroupState();');
@@ -106,7 +106,7 @@ for (const type of ['sunburst', 'treemap']) for (const [off, there, gone] of [['
 }
 flow.nodes.pop(); flow.links.pop();
 
-// Adaptive hides small nodes on a small display and none on a large one.
+// Adaptive hides small nodes only on small displays.
 for (const [w, h, all] of [[2600, 1500, true], [320, 60, false]]) {
   run(`globalThis.box = el('div'); globalThis.shown = flowView(box, kkFlowSettings({ Type: 'treemap', HideAdaptive: true })); shown.sec.clientWidth = ${w}; shown.sec.clientHeight = ${h};`);
   flow.nodes.push({ id: 'tiny', label: 'Tiny', kind: 'node', value: 40 }); flow.links.push({ source: 'panel', target: 'tiny', value: 40 });
