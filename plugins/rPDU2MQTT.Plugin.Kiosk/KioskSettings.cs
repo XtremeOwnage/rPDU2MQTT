@@ -70,7 +70,7 @@ public sealed class KioskView
     public bool HideEmpty { get; set; } = true;
     public bool HideNoData { get; set; }
     public double HideSmall { get; set; }
-    /// <summary>Hide small nodes only while the view is too full for its text size.</summary>
+    /// <summary>Hide small nodes only when the view is too full.</summary>
     public bool HideAdaptive { get; set; }
     public bool Unmeasured { get; set; } = true;
     public bool Animate { get; set; } = true;

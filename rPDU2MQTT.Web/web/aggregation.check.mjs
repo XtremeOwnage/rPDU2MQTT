@@ -1,4 +1,4 @@
-// The aggregation picker on Trends, Node Trends and the node history window.
+// Aggregation picker on Trends, Node Trends and node history.
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { makeDom, query } from './domstub.mjs';
@@ -54,7 +54,7 @@ for (const link of pages) {
   const hidden = () => query(sec, 'label', true).find(l => (l.children || []).includes(use)).hidden;
   if (hidden() || use.value !== 'total') fail(`${name}: energy does not show the picker on total`);
   if (/stat=/.test(asked.at(-1))) fail(`${name}: asked for an aggregation of energy: ${asked.at(-1)}`);
-  // Any other choice charts the power behind the energy, over the same days.
+  // Other choices chart power over the same days.
   await pick(use, 'max');
   if (!/days=30&metric=realpower&stat=max/.test(asked.at(-1))) fail(`${name}: max on energy did not chart the max power: ${asked.at(-1)}`);
   if (selectWith(sec, 'realpower').value !== 'realpower') fail(`${name}: the measurement still says energy`);
@@ -71,14 +71,14 @@ for (const link of pages) {
   if (/Sources|Total energy by node|Base load/.test(sec.textContent)) fail(`${name}: peaks were added up as energy`);
 
   if (name === 'Trends') {
-    // Two solar nodes peak at different times, so each has its own line.
+    // One line per solar node.
     solars = 2;
     await pick(use, 'max');
     if (use.value !== 'max' || !/pv2/.test(sec.textContent)) fail('Trends: the max of two solar nodes is not drawn node by node');
     solars = 1;
   } else if (!/4,?321/.test(sec.textContent) || !/777/.test(sec.textContent)) fail('Node Trends: the table does not give the peak and p90 of the whole window');
 
-  // Any recorded reading takes them, and volts are never stacked.
+  // Volts are never stacked.
   await pick(selectWith(sec, 'realpower'), 'voltage');
   if (!/metric=voltage&stat=max/.test(asked.at(-1)) || !/Max voltage by/.test(sec.textContent)) fail(`${name}: max voltage was not charted: ${asked.at(-1)}`);
   if (/Sources|Energy \(kWh|Other/.test(sec.textContent)) fail(`${name}: voltages were added up`);

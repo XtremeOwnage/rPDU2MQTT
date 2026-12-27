@@ -8,7 +8,7 @@ let dirtyBaseline: any = {};
 let dirtyChanges: any[] = [];
 let outOfRange: RangeError[] = [];
 const dirtyWatchers = new Set<(changes: any[]) => void>();
-// path.join('.') -> the .field element, so an edited setting can be marked where it lives.
+// Path to .field element.
 const dirtyFields = new Map<string, any>();
 // Paths whose values must never be shown in the review list.
 const dirtySecrets = new Set<string>();
@@ -17,26 +17,26 @@ let renames: [string, string][] = [];
 
 export function pathKey(path: string[]) { return path.join('.'); }
 
-// Node renames since the last save, chained so a→b then b→c is a→c.
+// Node renames since the last save, chained.
 export function noteRename(from: string, to: string) {
   const prior = renames.find(r => r[1] === from);
   if (prior) prior[1] = to; else renames.push([from, to]);
   renames = renames.filter(([a, b]) => a !== b);
 }
 
-// The save URL, carrying pending renames so the server moves their history.
+// The save URL, with pending renames.
 export function configSaveUrl() {
   return renames.length ? `/api/config?renames=${encodeURIComponent(JSON.stringify(renames))}` : '/api/config';
 }
 
-// Take the current document as "saved" — on load, and again after a successful save.
+// Set the saved state, on load and after a save.
 export function setBaseline(data?: any) {
   dirtyBaseline = JSON.parse(JSON.stringify(data ?? exportData()));
   renames = [];
   refreshDirty();
 }
 
-// Register a rendered scalar field so it can be marked when its value differs from the baseline.
+// Register a field so changes can be marked.
 export function registerField(path: string[], fieldEl: any, secret?: boolean) {
   dirtyFields.set(pathKey(path), fieldEl);
   if (secret) dirtySecrets.add(pathKey(path));
@@ -45,7 +45,7 @@ export function clearFieldRegistry() { dirtyFields.clear(); dirtySecrets.clear()
 
 export function changes() { return dirtyChanges; }
 export const invalidSettings = () => outOfRange;
-/// "Yearly retention (days): must be at least 731", with how many more there are.
+/// The first range error, and how many more.
 export function invalidText() {
   const [first, ...more] = outOfRange;
   return first ? `${first.label}: ${first.message.toLowerCase()}${more.length ? ` (and ${more.length} more)` : ''}` : '';
@@ -58,7 +58,7 @@ export function onDirty(fn: (changes: any[]) => void) {
   return () => dirtyWatchers.delete(fn);
 }
 
-// Recompute the diff and tell everyone. Called after any edit, and after load/save/discard.
+// Recompute the changes after an edit, load, save or discard.
 export function refreshDirty() {
   const now = exportData();
   dirtyChanges = diffConfig(dirtyBaseline, now);
@@ -67,7 +67,7 @@ export function refreshDirty() {
 
   const changed = new Set(dirtyChanges.map(c => pathKey(c.path)));
   dirtyFields.forEach((fieldEl, key) => {
-    // A container's field is marked when anything under it changed, so a nested edit isn't invisible.
+    // A container is marked when anything in it changed.
     const hit = changed.has(key) || [...changed].some(c => c.startsWith(key + '.'));
     if (fieldEl.classList) fieldEl.classList[hit ? 'add' : 'remove']('dirty');
     markInvalid(fieldEl, wrong.get(key) || '');
@@ -76,7 +76,7 @@ export function refreshDirty() {
   dirtyWatchers.forEach(fn => { try { fn(dirtyChanges); } catch { /* one bad watcher must not block the rest */ } });
 }
 
-// The message under a field that is out of range.
+// Range error under a field.
 function markInvalid(fieldEl: any, message: string) {
   let note = fieldEl.rangeNote;
   if (!note && !message) return;
@@ -92,14 +92,14 @@ function markInvalid(fieldEl: any, message: string) {
   fieldEl.querySelector('input')?.setAttribute('aria-invalid', String(!!message));
 }
 
-// Throw the edits away and go back to the last saved document. The caller rebuilds the form from it.
+// Discard edits. The caller rebuilds the form.
 export function discardChanges() {
   state.data = JSON.parse(JSON.stringify(dirtyBaseline));
   renames = [];
   return state.data;
 }
 
-// Pending edits under a nav entry's paths ("EnergyFlow.Groups,EnergyFlow.Nodes").
+// Pending edits under a nav entry's paths.
 export function changeCountFor(spec: string, claimed: string[] = []) {
   const under = (path: string[], p: string) => p.split('.').every((k, i) => path[i] === k);
   const prefixes = spec.split(',').map(s => s.trim()).filter(Boolean);
@@ -136,13 +136,13 @@ export function diffConfig(before: any, after: any) {
   return out;
 }
 
-/// What names an entry of a list of objects, for the review sheet: "Types › energy_d" rather than "Types › 2".
+/// Name of a list entry on the review sheet.
 function entryName(entry: any, index: number) {
   for (const k of ['Type', 'Id', 'Name', 'Key']) if (entry && typeof entry[k] === 'string' && entry[k]) return entry[k];
   return `#${index + 1}`;
 }
 
-// `path` matches the form's field registry (list entries by index); `label` is how the review sheet names it.
+// `path` matches the form's fields; `label` is shown on the review sheet.
 function walk(a: any, b: any, path: string[], label: string[], out: any[]) {
   if (same(a, b)) return;
 
@@ -154,7 +154,7 @@ function walk(a: any, b: any, path: string[], label: string[], out: any[]) {
     return;
   }
 
-  // Same length on both sides: an entry was edited in place, so report that entry's setting, not the list.
+  // Same length: report the edited setting, not the list.
   if (Array.isArray(a) && Array.isArray(b) && a.length === b.length && [...a, ...b].every(isPlainObject)) {
     a.forEach((_: any, i: number) => walk(a[i], b[i], [...path, String(i)], [...label, entryName(b[i], i)], out));
     return;
@@ -165,7 +165,7 @@ function walk(a: any, b: any, path: string[], label: string[], out: any[]) {
 
 // --- Display ---------------------------------------------------------------------------------------
 
-// One change's value, as a short readable string. Secrets never show their contents.
+// A change's value as text. Secrets are masked.
 export function formatValue(v: any, secret?: boolean) {
   if (v === undefined || v === null) return '(not set)';
   if (secret) return '••••••';

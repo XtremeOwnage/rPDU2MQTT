@@ -11,22 +11,19 @@ using System.Diagnostics.CodeAnalysis;
 
 namespace rPDU2MQTT.Services;
 
-/// <summary>
-/// This class publishes metrics from the PDU, to MQTT.
-/// </summary>
+/// <summary>Publishes Home Assistant discovery messages.</summary>
 public class HomeAssistantDiscoveryService : baseDiscoveryService
 {
     private readonly SemaphoreSlim discoveryLock = new(1, 1);
 
-    // Built each discovery run: "deviceKey/outletIndex" -> (outlet, owning device), for mirroring
-    // group member switches with an identifying name.
+    // "deviceKey/outletIndex" to outlet and device, for group member switches.
     private Dictionary<string, (Outlet Outlet, Device Device)> memberOutletLookup = new();
-    /// <summary>The room name of each PDU and outlet by its discovery identifier, for the current pass.</summary>
+    /// <summary>Room name per PDU and outlet, by discovery identifier.</summary>
     private Dictionary<string, string> deviceAreas = new();
 
     private readonly Core.Integrations.ExportContributions contributions;
     private readonly Core.Integrations.IntegrationRegistry? integrations;
-    /// <summary>Set while discovering a plugin's devices: whether that plugin switches outlets.</summary>
+    /// <summary>Whether the current plugin switches outlets.</summary>
     private bool? pluginSwitches;
 
     public HomeAssistantDiscoveryService(MQTTServiceDependencies deps, DiscoveryCoordinator coordinator,
@@ -34,10 +31,10 @@ public class HomeAssistantDiscoveryService : baseDiscoveryService
     {
         this.contributions = contributions ?? Core.Integrations.ExportContributions.None;
         this.integrations = integrations;
-        // Allow the "Rediscover" diagnostic button to trigger an on-demand republish.
+        // "Rediscover" button.
         coordinator.PublishedDevices = () => (HasPublished, PublishedDeviceIds);
         coordinator.RediscoverRequested += Execute;
-        // Allow the "Clear discovery" action (GUI) to remove the retained discovery messages.
+        // "Clear discovery" action.
         coordinator.ClearRequested += ClearDiscoveries;
     }
 
@@ -57,14 +54,14 @@ public class HomeAssistantDiscoveryService : baseDiscoveryService
 
     protected override async Task Execute(CancellationToken cancellationToken)
     {
-        // Turning discovery off does not retract what is already retained.
+        // Retained messages stay when discovery is turned off.
         if (!cfg.HASS.DiscoveryEnabled)
         {
             Log.Debug("Home Assistant discovery is disabled; skipping this pass.");
             return;
         }
 
-        // The timer and the on-demand rediscover trigger can both call this; don't overlap.
+        // The timer and the rediscover button can overlap.
         if (!await discoveryLock.WaitAsync(0, cancellationToken))
         {
             Log.Debug("Discovery already in progress; skipping this request.");
@@ -75,7 +72,7 @@ public class HomeAssistantDiscoveryService : baseDiscoveryService
         {
             Log.Debug("Starting discovery job.");
 
-            // Collect every entity, then publish one device-based discovery message per device.
+            // One discovery message per device.
             var components = new List<baseEntity>();
             PduData? data = null;
 
@@ -84,7 +81,7 @@ public class HomeAssistantDiscoveryService : baseDiscoveryService
 
             var pluginSnapshots = FreshSnapshotsWithId().Where(s => s.Data.PDUs.Length == 0 && s.Data.Devices.Count > 0).ToList();
 
-            // The room each PDU and outlet is in, by its discovery identifier (#467).
+            // Room of each PDU and outlet, by discovery identifier (#467).
             var placed = new PduData();
             if (data is not null) placed.Devices.AddRange(data.Devices);
             foreach (var s in pluginSnapshots) placed.Devices.AddRange(s.Data.Devices);
@@ -98,7 +95,7 @@ public class HomeAssistantDiscoveryService : baseDiscoveryService
 
             if (data is not null)
             {
-                // Lookup (deviceKey/index -> outlet) so group devices can mirror their member switches.
+                // "deviceKey/index" to outlet, for group member switches.
                 memberOutletLookup = data.Devices
                     .SelectMany(d => d.Outlets.Select(o => (key: $"{d.Key}/{o.Key}", value: (Outlet: o, Device: d))))
                     .ToDictionary(x => x.key, x => x.value);
@@ -116,7 +113,7 @@ public class HomeAssistantDiscoveryService : baseDiscoveryService
                     collectDiscovery(data.Groups, firstPDU, components);
             }
 
-            // Plugin devices have no rPDU document; their parent is built from the instance.
+            // Plugin devices use the instance as parent.
             foreach (var snapshot in pluginSnapshots)
             {
                 var switches = PluginSwitches(snapshot.InstanceId);
@@ -142,9 +139,7 @@ public class HomeAssistantDiscoveryService : baseDiscoveryService
         }
     }
 
-    /// <summary>
-    /// The Home Assistant device a plugin's devices hang under, keyed by instance id.
-    /// </summary>
+    /// <summary>The parent device of a plugin's devices, by instance id.</summary>
     private DiscoveryDevice PluginDiscoveryDevice(Core.PduSnapshot snapshot)
     {
         var first = snapshot.Data.Devices[0];
@@ -168,7 +163,7 @@ public class HomeAssistantDiscoveryService : baseDiscoveryService
         => integrations?.All.Any(i => i is Core.Integrations.IDeviceSourcePlugin d && i is Core.Integrations.IDeviceControlPlugin c
             && Core.Integrations.DeviceSourcePluginExtensions.Owns(d, cfg, instanceId) && c.Supports("on") && c.Supports("off")) == true;
 
-    /// <summary>Buttons for the bridge device: rediscover and restart (see DiagnosticService).</summary>
+    /// <summary>Bridge buttons: rediscover and restart (see DiagnosticService).</summary>
     private IEnumerable<baseEntity> BuildDiagnosticButtons()
     {
         var bridge = new DiscoveryDevice
@@ -185,13 +180,10 @@ public class HomeAssistantDiscoveryService : baseDiscoveryService
             MQTTHelper.JoinPaths(cfg.MQTT.ParentTopic, MQTTHelper.RestartSuffix), bridge, deviceClass: "restart");
     }
 
-    // Power-on action options (Geist values; "last" restores the pre-outage state).
+    // Power-on actions; "last" restores the previous state.
     private static readonly string[] PowerOnActions = { "on", "off", "last" };
 
-    /// <summary>
-    /// Write-action entities for a controllable outlet: switch, reboot button, on/off/reboot delays
-    /// (number), power-on action (select), and a reset-statistics button.
-    /// </summary>
+    /// <summary>Control entities for an outlet.</summary>
     private void collectOutletOperations(Outlet outlet, DiscoveryDevice parent, List<baseEntity> components)
     {
         var id = outlet.Entity_Identifier;
@@ -219,8 +211,7 @@ public class HomeAssistantDiscoveryService : baseDiscoveryService
             return;
         else if (entity is Device device)
         {
-            // Create a device, to represent this device. It's the physical PDU shown in HA, so it
-            // inherits the MAC/IP connections from the PDU-level device.
+            // The physical PDU, with its MAC and IP.
             var newParent = parent.CreateChild(device, inheritConnections: true);
             ApplyMakeModelOverride(newParent, device);
             ApplyDeviceDetails(newParent, device);
@@ -233,7 +224,7 @@ public class HomeAssistantDiscoveryService : baseDiscoveryService
             collectDiscovery(device.Outlets, newParent, components);
 
             #region Hack - Discover Entities
-            // Only the root entity (layout[0], e.g. "entity/phase0") is discovered.
+            // Only layout[0] (e.g. "entity/phase0") is discovered.
             string? rootEntityName = null;
             if (device.Layout is not null && device.Layout.TryGetValue(0, out var rootLayout) && rootLayout.Length > 0)
                 rootEntityName = rootLayout[0].Split("/", StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).LastOrDefault();
@@ -248,18 +239,17 @@ public class HomeAssistantDiscoveryService : baseDiscoveryService
         }
         else if (entity is Outlet outlet)
         {
-            // Create a device to represent the outlet. Prefix with the PDU name so outlets
-            // stay distinguishable across multiple PDUs (e.g. "Rack-PDU-1 Dell: r730XD").
+            // Outlet device, prefixed with the PDU name.
             var newParent = parent.CreateChild(outlet, prefixWithParentName: true);
 
             newParent.SuggestedArea = deviceAreas.GetValueOrDefault(outlet.Entity_Identifier ?? "");
 
-            // Surface the physical outlet number (1-based, matching the PDU UI) in the device info.
+            // Outlet number, from 1.
             newParent.SerialNumber = $"Outlet {outlet.Key + 1}";
 
             // Remap Make/Model, IF specified in the configuration.
             RemapColumns(newParent, "Outlet", outlet.Name);
-            // Per-outlet Make/Model override wins over the remap/inherited values.
+            // Per-outlet Make/Model overrides win.
             ApplyMakeModelOverride(newParent, outlet);
 
             // Discover outlet's state.
@@ -268,8 +258,7 @@ public class HomeAssistantDiscoveryService : baseDiscoveryService
             // Outlet-level alarm.
             components.Add(BuildAlarm(outlet, newParent));
 
-            // When write-actions are enabled, expose the controllable switch plus the outlet
-            // operations: reboot, configurable delays, power-on action, and a reset-stats button.
+            // Outlet controls, when write actions are enabled.
             if (pluginSwitches is { } switches)
             {
                 if (switches) components.Add(BuildSwitch(outlet, newParent));
@@ -309,11 +298,10 @@ public class HomeAssistantDiscoveryService : baseDiscoveryService
             RemapColumns(newParent, "Oneview Group", group.Label);
             ApplyMakeModelOverride(newParent, group);
 
-            // Discover measurements (per-group aggregate, and the cluster-wide PduTotal rollup).
+            // Group and PduTotal measurements.
             collectDiscovery(group.Entity.Outlets.Concat(group.Entity.PduTotal).SelectMany(o => o.Measurements), newParent, components);
 
-            // Group actions (fan out to member outlets). The "Total"/"Unassigned" pseudo-groups have
-            // no member mapping, so only offer actions on real groups.
+            // Group actions. "Total" and "Unassigned" have no members.
             if (cfg.Primary.ActionsEnabled && group.MemberOutlets.Count > 0)
             {
                 var control = MQTTHelper.JoinPaths(group.GetTopicPath(), "control");
@@ -321,8 +309,7 @@ public class HomeAssistantDiscoveryService : baseDiscoveryService
                 components.Add(BuildButton(group.Entity_Identifier + "_allOff", "All Off", control, newParent, payloadPress: "off"));
                 components.Add(BuildButton(group.Entity_Identifier + "_rebootAll", "Reboot All", control, newParent, deviceClass: "restart", payloadPress: "reboot"));
 
-                // Mirror each member outlet's switch onto the group device (distinct id; shares the
-                // outlet's real state/command topics so it controls the actual outlet).
+                // Each member outlet's switch, on the group device.
                 foreach (var (deviceId, index) in group.MemberOutlets)
                     if (memberOutletLookup.TryGetValue($"{deviceId}/{index}", out var member))
                     {
@@ -330,14 +317,14 @@ public class HomeAssistantDiscoveryService : baseDiscoveryService
                         // unique_id stays raw-key based (stable across renames).
                         sw.ID = group.Entity_Identifier + "_" + member.Outlet.Entity_Identifier + "_switch";
                         var number = (member.Outlet.Key + 1).ToString();
-                        // entity/object_id — stable + templated (defaults to serial_outlet_number).
+                        // Object id; defaults to serial_outlet_number.
                         sw.Name = (string.IsNullOrWhiteSpace(cfg.HASS.GroupMemberObjectIdTemplate) ? "{serial}_outlet_{number}" : cfg.HASS.GroupMemberObjectIdTemplate)
                             .Replace("{serial}", member.Device.Key)
                             .Replace("{number}", number)
                             .Replace("{device}", member.Device.Entity_DisplayName)
                             .Replace("{group}", group.Entity_DisplayName)
                             .FormatName();
-                        // Friendly display name (names can repeat across members); customizable.
+                        // Display name.
                         sw.DisplayName = (string.IsNullOrWhiteSpace(cfg.HASS.GroupMemberNameTemplate) ? "{device} — Outlet {number} ({outlet})" : cfg.HASS.GroupMemberNameTemplate)
                             .Replace("{device}", member.Device.Entity_DisplayName)
                             .Replace("{outlet}", member.Outlet.Entity_DisplayName)

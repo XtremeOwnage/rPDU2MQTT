@@ -1,7 +1,4 @@
-// The "show a past moment" control on the Flow page (#372).
-//
-// A historical view is the same diagram built from the values of that instant, so the risk is that it
-// looks exactly like the live one. The page has to request the moment and then say it is showing one.
+// Past moments on the Flow page (#372).
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { makeDom, query, pickRange } from './domstub.mjs';
@@ -25,7 +22,7 @@ const past = {
   links: [{ source: 'grid', target: 'panel', value: 1234 }],
 };
 
-// A week of daily totals, summed by the server, with one node short of the window.
+// A week of daily totals, one node short.
 const week = {
   ok: true, metric: 'energy_d', units: 'kWh', historical: true,
   at: '2026-08-08T04:59:59Z', source: 'prometheus', spanDays: 7,
@@ -63,9 +60,7 @@ const { sandbox, getEl } = makeDom({
       : { ok: true };
   },
 });
-// This check is the one place the push channel has to be real: the bug it guards against is a live push
-// landing on a page that is showing a past moment. The shared stub leaves EventSource out so every other
-// check exercises the polling fallback, so the stream is supplied here and nowhere else.
+// The shared stub has no EventSource; this check needs one.
 const streams = [];
 sandbox.EventSource = class {
   constructor(url) { this.url = url; this._on = {}; streams.push(this); setTimeout(() => this.onopen?.(), 0); }
@@ -86,8 +81,7 @@ await new Promise(r => setTimeout(r, 50));
 query(getEl('nav'), 'a', true).find(a => a.dataset.label === 'Flow').click();
 await new Promise(r => setTimeout(r, 300));
 
-// Both the Flow and Energy pages carry the control, so scope to the Flow section — its gesture footer is
-// the marker. Matched by class, not by the sentence in it: the wording is copy and changes.
+// Scope to the Flow section by its footer's class.
 const flowSection = () => query(getEl('sections'), '.section', true)
   .find(x => query(x, '.flow-gestures', true).length > 0);
 if (!flowSection()) fail('could not find the Flow section');
@@ -95,13 +89,12 @@ if (!flowSection()) fail('could not find the Flow section');
 const labels = () => query(flowSection(), 'text', true).map(t => t.textContent).join(' ');
 if (!labels().includes('7.08 kW')) fail(`the live view did not render: ${labels().slice(0, 120)}`);
 
-// Which of the two you are looking at, said in one place. An empty date reads as "not set yet" as easily
-// as "now", and a diagram of last Tuesday looks exactly like a diagram of this second.
+// The page shows whether it is live or past.
 const badge = () => query(flowSection(), 'span', true).find(x => /^(LIVE|HISTORICAL)$/.test(x.textContent));
 if (!badge()) fail('nothing says whether the page is showing live or historical data');
 if (badge().textContent !== 'LIVE') fail(`the page opened on live data but reads "${badge().textContent}"`);
 
-// The moment is picked once, in the app bar, for every page: the page carries no date controls of its own.
+// The moment is picked in the app bar.
 if (query(flowSection(), 'input', true).some(i => (i.attrs?.type || i.type) === 'date'))
   fail('the Flow page has its own date picker beside the app bar\'s');
 const rangeBtn = (cls) => query(getEl('st-range'), 'button', true).find(b => String(b.className || b.attrs?.class || '').includes(cls));
@@ -109,7 +102,7 @@ const rangeBtn = (cls) => query(getEl('st-range'), 'button', true).find(b => Str
 // A day with no time picked asks for the day's totals.
 await pickRange(getEl, { day: '2026-08-03' });
 
-// The request carried the moment, as an absolute instant rather than the browser's wall clock.
+// The request has the moment in UTC.
 const withAt = asked.filter(u => u.includes('at='));
 if (!withAt.length) fail(`no request carried the day: ${asked.join(' | ')}`);
 if (!/at=\d{4}-\d{2}-\d{2}T[^&]*Z/.test(decodeURIComponent(withAt.at(-1))))
@@ -119,7 +112,7 @@ if (!withAt.at(-1).includes('metric=energy_d'))
   fail(`choosing a day did not switch the metric to energy: ${withAt.at(-1)}`);
 
 if (badge().textContent !== 'HISTORICAL') fail('a past moment is still badged as live data');
-// The app bar says which moment every page is showing, and offers the way back.
+// The app bar shows the moment and a way back.
 if (!/Aug 3, 2026/.test(rangeBtn('range-open')?.textContent || '')) fail(`the app bar does not name the day shown: ${rangeBtn('range-open')?.textContent}`);
 if (rangeBtn('range-live')?.hidden !== false) fail('no Back to live button beside a past moment');
 
@@ -132,29 +125,26 @@ if (!/Aug 2, 2026/.test(rangeBtn('range-open').textContent)) fail(`the previous-
 
 // The diagram is the past one...
 if (!labels().includes('1.23 kW')) fail('the diagram did not switch to the historical values');
-// ...and the page says so, rather than looking exactly like the live view.
+// The page shows the moment.
 const shown = query(flowSection(), 'span', true).map(s => s.textContent).join(' ');
 if (!/showing .* from prometheus/.test(shown)) fail(`the page does not say it is showing a past moment: ${shown.slice(0, 160)}`);
 
-// A live push must not overwrite a past view: it carries the current readings, and painting them under a
-// chosen date shows live figures labelled as that date.
+// Live pushes do not overwrite a past view.
 pushLive(live);
 await new Promise(r => setTimeout(r, 100));
 if (labels().includes('7.08 kW')) fail('a live update replaced the historical view');
 if (!labels().includes('1.23 kW')) fail('the historical view was lost');
 
-// An optional time: blank means the end of the day, so the day's totals are complete.
+// A blank time is the end of the day.
 const instantOf = (u) => Date.parse(decodeURIComponent(u).match(/at=([^&]+)/)[1]);
 const endOfDay = instantOf(asked.filter(u => u.includes('at=')).at(-1));
 await pickRange(getEl, { day: '2026-08-02', time: '06:30:00' });
 const withTime = instantOf(asked.filter(u => u.includes('at=')).at(-1));
-// 06:30:00 rather than the 23:59:59 a blank time means — the same day, 17h29m59s earlier.
+// 06:30:00, not 23:59:59.
 if (endOfDay - withTime !== 62999_000)
   fail(`a chosen time was not the moment asked for: ${new Date(withTime).toISOString()} vs end of day ${new Date(endOfDay).toISOString()}`);
 
-// Power at a chosen moment is a legitimate question, so the metric stays yours once you set it. Picking a
-// day defaults to energy, but the default was re-imposed on every load: choosing Power put the diagram back
-// on energy the moment anything refreshed.
+// The chosen metric survives a reload.
 const metricSel = query(flowSection(), 'select', true)
   .find(x => (x.children || []).some(o => (o.value || (o.attrs && o.attrs.value)) === 'energy_d'));
 if (!metricSel) fail('no metric selector on the Flow page');
@@ -164,7 +154,7 @@ await new Promise(r => setTimeout(r, 300));
 const asPower = decodeURIComponent(asked.filter(u => u.includes('at=')).at(-1));
 if (asPower.includes('metric=energy_d')) fail(`choosing Power at a past moment was overridden: ${asPower}`);
 
-// ...and stepping to another day keeps it, rather than snapping back to energy on every press.
+// Stepping to another day keeps the metric.
 stepBack.onclick();
 await new Promise(r => setTimeout(r, 300));
 if (metricSel.value !== 'realpower') fail('stepping a day discarded the chosen metric');
@@ -173,14 +163,13 @@ metricSel.value = 'energy_d';
 metricSel.onchange({});
 await new Promise(r => setTimeout(r, 300));
 
-// A span adds up whole days: a week is the sum of seven daily totals, which is a question the single-instant
-// view could not ask at all.
+// A week sums seven daily totals.
 await pickRange(getEl, { day: '2026-08-01', days: '7' });
 
 const spanned = decodeURIComponent(asked.filter(u => u.includes('span=')).at(-1) || '');
 if (!spanned) fail(`choosing a span asked for no window: ${asked.slice(-3).join(' | ')}`);
 if (!spanned.includes('span=7')) fail(`the window was not requested: ${spanned}`);
-// Only the daily total can be added across days, so asking for a week asks for that metric.
+// Longer spans request the daily total.
 if (!spanned.includes('metric=energy_d')) fail(`a span was requested on a metric that cannot be summed: ${spanned}`);
 if (!labels().includes('210')) fail('the diagram does not show the summed window');
 
@@ -189,8 +178,7 @@ const spanNote = query(flowSection(), 'span', true).map(x => x.textContent).join
 if (!/7 days to/.test(spanNote)) fail(`the page does not say it is showing a window: ${spanNote.slice(0, 160)}`);
 if (!/panel 5\/7d/.test(spanNote)) fail(`a short window is not declared: ${spanNote.slice(0, 200)}`);
 
-// The arrows move by what is on screen: a week at a time on a week, not a day at a time. Stepping one day
-// through a 30-day window is 30 presses, each of them a fresh set of history queries.
+// The arrows step by the span shown.
 const dayOf = (u) => new Date(instantOf(u)).toISOString().slice(0, 10);
 const beforeStep = dayOf(asked.filter(u => u.includes('span=')).at(-1));
 stepBack.onclick();
@@ -208,9 +196,7 @@ if (/showing .* from/.test(query(flowSection(), 'span', true).map(s => s.textCon
   fail('the historical note survived returning to live');
 if (rangeBtn('range-live')?.hidden !== true) fail('Back to live is still offered while live');
 
-// --- The settings page shows the chosen provider's settings, and only those --------------------------
-//
-// It carried the Prometheus URL whichever provider was picked, which reads as the URL that will be queried.
+// --- Only the chosen provider's settings show ------------------------------------------------------
 const historyLink = query(getEl('nav'), 'a', true).find(a => a.dataset.section === 'History');
 if (!historyLink) fail('no History settings page');
 historyLink.click();
@@ -225,20 +211,20 @@ const localField = fieldFor('LocalPath');
 if (!promField) fail('the History page does not render the Prometheus URL at all');
 if (!emonPointer) fail('the History page never points at where EmonCMS is configured');
 if (!localField) fail('the History page does not say where the bridge keeps its own readings');
-// Each resolution's retention is a setting of its own, and all of them belong to the local store.
+// Retention settings belong to the local store.
 const keepFields = ['LocalRawKeepDays', 'LocalMinuteKeepDays', 'LocalHourKeepDays', 'LocalDayKeepDays', 'LocalWeekKeepDays', 'LocalMonthKeepDays', 'LocalYearKeepDays']
   .map((name, i) => {
     const field = fieldFor(name);
     if (!field) fail(`the History page has no retention setting for ${name} readings`);
     return field;
   });
-// …drawn together in a box of their own, named for what they are.
+// Retention settings share one box.
 const boxes = query(historySection, '.setting-group', true);
 const boxNamed = name => boxes.find(b => (query(b, 'legend')?.textContent || '') === name);
 const box = boxNamed('Retention');
 if (!box) fail(`the retention settings are not in a Retention box; the boxes are: ${boxes.map(b => query(b, 'legend')?.textContent).join(' | ')}`);
 if (keepFields.some(f => !box.contains(f))) fail('a retention setting is outside the retention box');
-// Every setting on the page sits in a box with the settings it belongs with.
+// Every setting is in a group.
 for (const [name, keys] of [['Reading', ['Provider', 'PrometheusUrl', 'ToleranceSeconds', 'ValueFallback']], ['Local storage', ['LocalEnabled', 'LocalPath']]]) {
   const group = boxNamed(name);
   if (!group) fail(`the History page has no ${name} box`);
@@ -255,16 +241,14 @@ if ((query(fieldFor('PrometheusUrl'), 'label')?.textContent || '') !== 'Promethe
 if (!/Use Local Recording/.test(query(fieldFor('LocalEnabled'), 'label')?.textContent || ''))
   fail('LocalEnabled is still labelled with its property name');
 
-// Recording is a destination, not a backend: the store's own settings are on the page whatever the pages
-// read from, while a backend's settings belong to that backend.
+// Local store settings show for every provider.
 if (hidden(localField)) fail('the local store\'s directory is hidden');
 if (!hidden(promField)) fail('the Prometheus URL shows while the bridge keeps its own history');
 if (keepFields.some(f => hidden(f))) fail('a retention setting is hidden');
 if (!hidden(emonPointer)) fail('the EmonCMS pointer shows while the bridge keeps its own history');
 if (!fieldFor('LocalEnabled')) fail('there is no way to say whether the bridge keeps its own copy of the readings');
 
-// An empty LocalPath resolves at runtime, so the page says what it resolved to rather than showing a blank
-// box on a bridge that is writing readings somewhere.
+// An empty LocalPath shows the resolved path.
 const where = query(boxNamed('Local storage'), '.history-facts');
 const whereText = where?.textContent || '';
 if (!/\/data\/history/.test(whereText)) fail(`the Local storage box does not say where the readings are being written: ${whereText}`);
@@ -273,7 +257,7 @@ if (!/Series\s*42/.test(whereText) || !/28\.0 MB/.test(whereText)) fail(`the pag
 
 if (query(fieldFor('LocalPath'), 'input').placeholder !== '/data/history') fail('the empty directory box does not show the directory in use');
 
-// A row per stored set: its switch, its retention, what it holds, and clearing or rebuilding it.
+// One row per stored set.
 if (boxNamed('Summaries') && query(historySection, '.setting-group', true).some(b => query(b, 'legend')?.textContent === 'Summaries')) fail('an empty Summaries box is left behind');
 const holds = 'min, max, avg, last, p90, energy total';
 for (const want of [/4 of 9 series/, /Backfilling/, /every reading/, /42\s*336\s*123,456\s*27\.0 MB/, /40\s*80\s*1,234\s*10 KB/, /41\s*shared\s*77\s*4 KB\s*2026-07-01/, /0\s*0\s*0\s*0 B\s*(First saved|—)/])
@@ -346,7 +330,7 @@ provider.value = 'prometheus';
 provider.onchange({});
 await new Promise(r => setTimeout(r, 100));
 if (hidden(promField)) fail('the Prometheus URL is hidden while Prometheus is the provider');
-// …and they stay on the page: the readings are kept whatever is being read from.
+// Local store settings stay on the page.
 if (hidden(localField)) fail('the local store\'s directory went away when another backend was chosen');
 if (keepFields.some(f => hidden(f))) fail('a retention setting went away when another backend was chosen');
 
@@ -361,15 +345,13 @@ provider.onchange({});
 await new Promise(r => setTimeout(r, 100));
 if (hidden(promField)) fail('switching back to Prometheus did not bring its URL back');
 
-// …and back to the bridge's own store, which is where a fresh install starts.
+// Back to the local store, the default.
 provider.value = 'local';
 provider.onchange({});
 await new Promise(r => setTimeout(r, 100));
 if (!hidden(promField)) fail('the Prometheus URL stayed on the page after switching to the local store');
 
-// A test button has to end with a verdict. The action toasted `r.body.message`, so an answer carrying no
-// message toasted nothing and a fetch that threw never got there — leaving "Testing…" on screen, which
-// reads as a test still running rather than one that failed.
+// The test button always ends with a result.
 const testBtn = query(historySection, 'button', true).find(b => b.textContent === 'Test history backend');
 if (!testBtn) fail('no Test button on the History page');
 testBtn.click();

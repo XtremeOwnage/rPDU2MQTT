@@ -1,4 +1,4 @@
-// Temperatures are stored in °C and shown in the unit picked under Gui.TemperatureUnits.
+// Temperatures are stored in °C and shown in Gui.TemperatureUnits.
 import { state } from './state.js';
 
 export function tempIsF(): boolean {
@@ -10,7 +10,7 @@ export function tempIsF(): boolean {
 }
 export const tempUnit = () => (tempIsF() ? '°F' : '°C');
 export const toTemp = (c: number) => (tempIsF() ? c * 9 / 5 + 32 : c);
-/// Puts a temperature answer's values into the picked unit.
+/// Converts a response's temperatures.
 export function tempSeries(b: any) {
   if (!b?.ok || b.units !== '°C') return;
   (b.series || []).forEach((s: any) => {

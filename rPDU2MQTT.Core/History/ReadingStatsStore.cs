@@ -3,10 +3,10 @@ using rPDU2MQTT.Core.Flow;
 
 namespace rPDU2MQTT.Core.History;
 
-/// <summary>Min, max, average, last and p90 of each series per day, week, month and year: one file per series per year.</summary>
+/// <summary>Stats of each series per day, week, month and year: one file per series per year.</summary>
 public sealed class ReadingStatsStore
 {
-    // Min, when, max, when, average, last, p90, seconds covered. Covered is 0 where there was nothing to read, and empty until worked out.
+    // Min, when, max, when, average, last, p90, seconds covered (0 = no readings).
     private const int Fields = 8;
     private const int Covered = 7;
     private const int Weeks = 366, Months = Weeks + 53, Year = Months + 12;
@@ -26,7 +26,7 @@ public sealed class ReadingStatsStore
         folder = "stats" + days.Folder["day".Length..];
     }
 
-    /// <summary>Is <paramref name="metric"/> a reading rather than a running total?</summary>
+    /// <summary>Whether <paramref name="metric"/> is a reading, not a running total.</summary>
     public static bool Holds(string metric) => FlowUnits.Epoch(metric) == "instant";
 
     private string Directory(string node, string metric) => Path.Combine(store.Root, LocalSeriesStore.FolderFor(node, metric), folder);
@@ -69,14 +69,14 @@ public sealed class ReadingStatsStore
                 (at + 4, stats.Avg), (at + 5, stats.Last), (at + 6, stats.P90), (at + Covered, stats.CoveredSeconds)];
     }
 
-    /// <summary>Work out the finished days a series lacks, then the weeks, months and years they complete. Returns the days added.</summary>
+    /// <summary>Calculate missing days, then weeks, months and years. Returns the days added.</summary>
     public int Fill(string node, string metric, DateTime nowUtc) => Holds(metric) ? Fill(LocalSeriesStore.FolderFor(node, metric), nowUtc) : 0;
 
-    // The metric ends a folder's name, but for a name too long to keep whole.
+    // The metric ends the folder name, unless the name was shortened.
     private static readonly string[] Endings = [.. FlowUnits.Metrics.Where(Holds).Select(m => $"_{m}")];
     internal static bool HoldsFolder(string series) => Endings.Any(e => Path.GetFileNameWithoutExtension(series).EndsWith(e, StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>Work out what the series in a folder lacks, also for one no longer recorded.</summary>
+    /// <summary>Calculate what the series in a folder lacks.</summary>
     internal int Fill(string series, DateTime nowUtc)
     {
         var last = DayOf(nowUtc).AddDays(-1);
@@ -93,7 +93,7 @@ public sealed class ReadingStatsStore
             => (writes.TryGetValue(start.Year, out var list) ? list : writes[start.Year] = []).AddRange(Encode(Slot(span, start), stats));
 
         bool Keeps(EnergySpan? span, DateOnly start) => keep.Keeps(span, start.Year, last.AddDays(1));
-        // A day that is not kept is still worked out for a longer period that needs it.
+        // Longer periods need days that are not kept.
         bool Needed(DateOnly day) => Keeps(null, day) || EnergySpans.All.Any(s => EnergySpans.StartOf(s, day) is var start
             && Keeps(s, start) && EnergySpans.Next(s, start).AddDays(-1) <= last && !Known(Of(start.Year), Slot(s, start)));
         var missing = new List<DateOnly>();
@@ -132,7 +132,7 @@ public sealed class ReadingStatsStore
         return missing.Count;
     }
 
-    // The days of a period, or a stored month or week in it that covers as much: its days may since have been worked out again from fewer readings.
+    // Uses a stored month or week when it covers as much as its days.
     private static IEnumerable<ReadingStats> Parts(EnergySpan of, DateOnly from, DateOnly to, Func<int, double[]> file, Func<DateOnly, ReadingStats?> day)
     {
         for (var at = from; at < to;)
@@ -173,7 +173,7 @@ public sealed class ReadingStatsStore
         => store.CoarserFrom(store.FinestFor(from, nowUtc))
             .Select(tier => Work(store.Points(series, tier, from, to), tier.IntervalSeconds)).FirstOrDefault(s => s is not null);
 
-    /// <summary>The p90 over [from, to), from readings no finer than its length needs.</summary>
+    /// <summary>The p90 over [from, to).</summary>
     private double P90(string series, DateTime from, DateTime to, DateTime nowUtc)
     {
         var finest = store.FinestFor(from, nowUtc);
@@ -185,7 +185,7 @@ public sealed class ReadingStatsStore
         return double.NaN;
     }
 
-    /// <summary>A series' stats over each [from, to), oldest first. A p90 over several periods is only worked out when asked for.</summary>
+    /// <summary>Stats over each [from, to), oldest first. A p90 over several periods only on request.</summary>
     public IReadOnlyList<ReadingStats?> Read(string node, string metric, IReadOnlyList<(DateTime From, DateTime To)> ranges, bool p90, DateTime nowUtc)
     {
         var series = LocalSeriesStore.FolderFor(node, metric);
@@ -195,7 +195,7 @@ public sealed class ReadingStatsStore
             : p90 && double.IsNaN(s.P90) ? s with { P90 = P90(series, r.From, r.To < nowUtc ? r.To : nowUtc, nowUtc) } : s)];
     }
 
-    // Short stretches: the readings of all of them are read together, from the finest tier kept.
+    // Short periods: read together from the finest tier.
     private ReadingStats?[] WithinDays(string series, IReadOnlyList<(DateTime From, DateTime To)> ranges, DateTime nowUtc)
     {
         var found = new ReadingStats?[ranges.Count];
@@ -233,7 +233,7 @@ public sealed class ReadingStatsStore
         return (from, to) =>
         {
             if (to > nowUtc) to = nowUtc;
-            // Stored figures outlast the readings they came from.
+            // Stored stats outlast their readings.
             if ((began is null || from < began) && !looked)
             {
                 looked = true;
@@ -264,7 +264,7 @@ public sealed class ReadingStatsStore
         };
     }
 
-    /// <summary>Forget the days readings were changed on and the longer periods they fall in, or every longer period when null. <see cref="Fill"/> works them out again.</summary>
+    /// <summary>Clear the changed days and the periods holding them, or every longer period when null.</summary>
     internal void Reset(string node, string metric, IEnumerable<DateTime>? changed = null)
     {
         done.TryRemove(LocalSeriesStore.FolderFor(node, metric), out _);
@@ -283,7 +283,7 @@ public sealed class ReadingStatsStore
         {
             if (!int.TryParse(Path.GetFileNameWithoutExtension(path), out var year)) continue;
             var values = SeriesFile.Load(path);
-            // Days first: a month's first day can be earlier than its first reading.
+            // Days first: a month can begin before its first reading.
             foreach (var span in Spans)
                 foreach (var start in Starts(span, year))
                     if (Decode(values, Slot(span, start)) is not null) return StartOf(start);
@@ -291,7 +291,7 @@ public sealed class ReadingStatsStore
         return null;
     }
 
-    /// <summary>Forget the periods of these lengths, or of all, that the readings still kept replace without losing detail.</summary>
+    /// <summary>Clear the periods that can be recalculated from the readings kept.</summary>
     internal void Forget(DateTime nowUtc, IReadOnlyList<EnergySpan?>? only = null)
     {
         foreach (var name in store.Folders().Where(HoldsFolder))
@@ -316,7 +316,7 @@ public sealed class ReadingStatsStore
         var files = System.IO.Directory.GetFiles(directory, "*.rts").Where(p => int.TryParse(Path.GetFileNameWithoutExtension(p), out _))
             .ToDictionary(p => int.Parse(Path.GetFileNameWithoutExtension(p)), p => (Path: p, Values: SeriesFile.Load(p)));
         bool DayKnown(DateOnly day) => files.TryGetValue(day.Year, out var f) && Known(f.Values, Slot(null, day));
-        // Can a period be worked out again? One the first reading falls in begins there. Not when what is stored covers more than its parts do.
+        // Whether a period can be recalculated without losing coverage.
         bool Whole(EnergySpan span, DateOnly start, double[] values)
         {
             var next = EnergySpans.Next(span, start);
@@ -325,7 +325,7 @@ public sealed class ReadingStatsStore
                 && values[Slot(span, start) * Fields + Covered] <= Parts(span, start, next, y => files.TryGetValue(y, out var f) ? f.Values : [],
                     d => files.TryGetValue(d.Year, out var f) ? Decode(f.Values, Slot(null, d)) : null).Sum(p => p.CoveredSeconds) * 1.05 + 60;
         }
-        // Decided before anything is cleared: a week can reach into the next year.
+        // Decide before clearing: a week can span two years.
         var clear = files.Select(f => (f.Value.Path, Slots: Spans.SelectMany(span => Starts(span, f.Key).Select(start => (span, start)))
             .Where(p => Known(f.Value.Values, Slot(p.span, p.start)) && forget(p.span, p.start, p.span is not { } s || Whole(s, p.start, f.Value.Values)))
             .Select(p => ((long)Slot(p.span, p.start) * Fields + Covered, double.NaN)).ToList())).ToList();
@@ -342,7 +342,7 @@ public sealed class ReadingStatsStore
         for (; start.Year == year; start = After(start)) yield return start;
     }
 
-    // Clear what is no longer kept, and delete a year with nothing left.
+    // Clear expired periods and delete empty years.
     private void Drop(string directory, DateOnly today)
     {
         if (!System.IO.Directory.Exists(directory)) return;
@@ -359,7 +359,7 @@ public sealed class ReadingStatsStore
         }
     }
 
-    /// <summary>What is stored per day, week, month and year, and how many of the series being recorded are filled up to yesterday.</summary>
+    /// <summary>What is stored per period, and how many series are up to date.</summary>
     internal (IReadOnlyList<StoredTier> Tiers, int Due, int UpToDate) Measure(IReadOnlyList<string> folders, DateTime nowUtc)
     {
         var series = new int[4];

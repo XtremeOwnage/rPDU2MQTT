@@ -4,7 +4,7 @@ using rPDU2MQTT.Core.History;
 
 namespace rPDU2MQTT.Integrations.Local;
 
-/// <summary>History the bridge keeps itself, in a directory of fixed-interval files (#502).</summary>
+/// <summary>History from the local store (#502).</summary>
 public sealed class LocalFlowHistory(Config cfg, LocalSeriesStore store) : IMeasurementHistory
 {
     public string Id => "local";

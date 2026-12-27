@@ -10,7 +10,7 @@ using rPDU2MQTT.Models.PDU;
 
 namespace rPDU2MQTT.Plugin.Kasa;
 
-/// <summary>TP-Link Kasa plugs and power strips as devices with switchable outlets, metered where the hardware has a meter.</summary>
+/// <summary>TP-Link Kasa plugs and power strips.</summary>
 public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginSettings, IProbesUnsavedSettings, IDeviceSourcePlugin, IDeviceControlPlugin, IStatusProvider,
     IIntegrationApi, IGuiPageProvider
 {
@@ -30,7 +30,7 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
 
     public KasaPlugin() : this(null) { }
 
-    /// <param name="connect">Makes a transport for a strip and protocol ("Legacy" or "Klap"); tests supply fakes.</param>
+    /// <param name="connect">Makes a transport for a strip and protocol; tests supply fakes.</param>
     public KasaPlugin(Func<KasaDevice, string, IKasaTransport>? connect)
         => this.connect = connect ?? ((d, protocol) => protocol == "Klap"
             ? new KasaKlapTransport(d.Host.Trim(), d.Username, d.Password)
@@ -58,7 +58,7 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
         return dup is not null ? $"Two devices share the id '{dup.Key}'." : null;
     }
 
-    /// <summary>Settings from <paramref name="c"/>, parsed once per distinct section; never changes another config's.</summary>
+    /// <summary>Settings from <paramref name="c"/>, parsed once per section.</summary>
     private KasaSettings Current(Config c)
     {
         if (c.Plugins is null || !c.Plugins.TryGetValue(Id, out var raw) || raw is null) return settings;
@@ -198,7 +198,7 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
         });
     }
 
-    /// <summary>The strip's own reading: the sum of its outlets, or nothing when any outlet is unread.</summary>
+    /// <summary>The sum of the strip's outlets, or null when any is unread.</summary>
     private static void AddTotal(Entity total, string device, string type, IEnumerable<double?> values, string units)
     {
         var list = values.ToList();
@@ -239,7 +239,7 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
         _ => "Auto",
     };
 
-    /// <summary>Runs <paramref name="work"/> on the strip's transport; Auto tries legacy, then KLAP, and keeps whichever answered.</summary>
+    /// <summary>Runs <paramref name="work"/> on the strip's transport. Auto tries legacy, then KLAP.</summary>
     private async Task<T> WithTransportAsync<T>(KasaDevice d, StripState state, Func<IKasaTransport, Task<T>> work, CancellationToken ct)
     {
         var sig = Signature(d);
@@ -366,7 +366,7 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
         }).ToList();
     }
 
-    /// <summary>Writes <paramref name="alias"/> to the plug, or to outlet <paramref name="outlet"/> (from 0) of a strip.</summary>
+    /// <summary>Sets the alias of the plug, or of outlet <paramref name="outlet"/> (from 0).</summary>
     internal async Task<string> RenameAsync(Config cfg, string deviceId, int? outlet, string alias, CancellationToken ct)
     {
         alias = alias.Trim();

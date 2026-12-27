@@ -452,7 +452,7 @@ function withInstance(path        , instSel     ) {
 }
 
 // ── temp-units.ts ───────────────────────────────────────────────
-// Temperatures are stored in °C and shown in the unit picked under Gui.TemperatureUnits.
+// Temperatures are stored in °C and shown in Gui.TemperatureUnits.
 
 function tempIsF()          {
   const pref = state.data?.Gui?.TemperatureUnits;
@@ -463,7 +463,7 @@ function tempIsF()          {
 }
 const tempUnit = () => (tempIsF() ? '°F' : '°C');
 const toTemp = (c        ) => (tempIsF() ? c * 9 / 5 + 32 : c);
-/// Puts a temperature answer's values into the picked unit.
+/// Converts a response's temperatures.
 function tempSeries(b     ) {
   if (!b?.ok || b.units !== '°C') return;
   (b.series || []).forEach((s     ) => {
@@ -710,11 +710,11 @@ function holdWhileBusy(sec     , handler                     , maxHoldMs = 60_00
 }
 
 // ── ranges.ts ───────────────────────────────────────────────────
-// Settings outside the range their schema allows.
+// Settings outside their schema's range.
 
 const NO_LIMIT = 2_147_483_647;
 
-/// What is wrong with a number setting's value, or '' when nothing is.
+/// A number setting's range error, or ''.
 function rangeMessage(node     , value     )         {
   if ((node.type !== 'int' && node.type !== 'double') || value === null || value === undefined || value === '') return '';
   const n = Number(value);
@@ -725,7 +725,7 @@ function rangeMessage(node     , value     )         {
   return '';
 }
 
-/// Every setting in the document that is out of range.
+/// Every setting out of range.
 function rangeErrors(schema       , data     )               {
   const found               = [];
   const walk = (node     , value     , path          , label        ) => {
@@ -749,7 +749,7 @@ let dirtyBaseline      = {};
 let dirtyChanges        = [];
 let outOfRange               = [];
 const dirtyWatchers = new Set                          ();
-// path.join('.') -> the .field element, so an edited setting can be marked where it lives.
+// Path to .field element.
 const dirtyFields = new Map             ();
 // Paths whose values must never be shown in the review list.
 const dirtySecrets = new Set        ();
@@ -758,26 +758,26 @@ let renames                     = [];
 
 function pathKey(path          ) { return path.join('.'); }
 
-// Node renames since the last save, chained so a→b then b→c is a→c.
+// Node renames since the last save, chained.
 function noteRename(from        , to        ) {
   const prior = renames.find(r => r[1] === from);
   if (prior) prior[1] = to; else renames.push([from, to]);
   renames = renames.filter(([a, b]) => a !== b);
 }
 
-// The save URL, carrying pending renames so the server moves their history.
+// The save URL, with pending renames.
 function configSaveUrl() {
   return renames.length ? `/api/config?renames=${encodeURIComponent(JSON.stringify(renames))}` : '/api/config';
 }
 
-// Take the current document as "saved" — on load, and again after a successful save.
+// Set the saved state, on load and after a save.
 function setBaseline(data      ) {
   dirtyBaseline = JSON.parse(JSON.stringify(data ?? exportData()));
   renames = [];
   refreshDirty();
 }
 
-// Register a rendered scalar field so it can be marked when its value differs from the baseline.
+// Register a field so changes can be marked.
 function registerField(path          , fieldEl     , secret          ) {
   dirtyFields.set(pathKey(path), fieldEl);
   if (secret) dirtySecrets.add(pathKey(path));
@@ -786,7 +786,7 @@ function clearFieldRegistry() { dirtyFields.clear(); dirtySecrets.clear(); }
 
 function changes() { return dirtyChanges; }
 const invalidSettings = () => outOfRange;
-/// "Yearly retention (days): must be at least 731", with how many more there are.
+/// The first range error, and how many more.
 function invalidText() {
   const [first, ...more] = outOfRange;
   return first ? `${first.label}: ${first.message.toLowerCase()}${more.length ? ` (and ${more.length} more)` : ''}` : '';
@@ -799,7 +799,7 @@ function onDirty(fn                          ) {
   return () => dirtyWatchers.delete(fn);
 }
 
-// Recompute the diff and tell everyone. Called after any edit, and after load/save/discard.
+// Recompute the changes after an edit, load, save or discard.
 function refreshDirty() {
   const now = exportData();
   dirtyChanges = diffConfig(dirtyBaseline, now);
@@ -808,7 +808,7 @@ function refreshDirty() {
 
   const changed = new Set(dirtyChanges.map(c => pathKey(c.path)));
   dirtyFields.forEach((fieldEl, key) => {
-    // A container's field is marked when anything under it changed, so a nested edit isn't invisible.
+    // A container is marked when anything in it changed.
     const hit = changed.has(key) || [...changed].some(c => c.startsWith(key + '.'));
     if (fieldEl.classList) fieldEl.classList[hit ? 'add' : 'remove']('dirty');
     markInvalid(fieldEl, wrong.get(key) || '');
@@ -817,7 +817,7 @@ function refreshDirty() {
   dirtyWatchers.forEach(fn => { try { fn(dirtyChanges); } catch { /* one bad watcher must not block the rest */ } });
 }
 
-// The message under a field that is out of range.
+// Range error under a field.
 function markInvalid(fieldEl     , message        ) {
   let note = fieldEl.rangeNote;
   if (!note && !message) return;
@@ -833,14 +833,14 @@ function markInvalid(fieldEl     , message        ) {
   fieldEl.querySelector('input')?.setAttribute('aria-invalid', String(!!message));
 }
 
-// Throw the edits away and go back to the last saved document. The caller rebuilds the form from it.
+// Discard edits. The caller rebuilds the form.
 function discardChanges() {
   state.data = JSON.parse(JSON.stringify(dirtyBaseline));
   renames = [];
   return state.data;
 }
 
-// Pending edits under a nav entry's paths ("EnergyFlow.Groups,EnergyFlow.Nodes").
+// Pending edits under a nav entry's paths.
 function changeCountFor(spec        , claimed           = []) {
   const under = (path          , p        ) => p.split('.').every((k, i) => path[i] === k);
   const prefixes = spec.split(',').map(s => s.trim()).filter(Boolean);
@@ -877,13 +877,13 @@ function diffConfig(before     , after     ) {
   return out;
 }
 
-/// What names an entry of a list of objects, for the review sheet: "Types › energy_d" rather than "Types › 2".
+/// Name of a list entry on the review sheet.
 function entryName(entry     , index        ) {
   for (const k of ['Type', 'Id', 'Name', 'Key']) if (entry && typeof entry[k] === 'string' && entry[k]) return entry[k];
   return `#${index + 1}`;
 }
 
-// `path` matches the form's field registry (list entries by index); `label` is how the review sheet names it.
+// `path` matches the form's fields; `label` is shown on the review sheet.
 function walk(a     , b     , path          , label          , out       ) {
   if (same(a, b)) return;
 
@@ -895,7 +895,7 @@ function walk(a     , b     , path          , label          , out       ) {
     return;
   }
 
-  // Same length on both sides: an entry was edited in place, so report that entry's setting, not the list.
+  // Same length: report the edited setting, not the list.
   if (Array.isArray(a) && Array.isArray(b) && a.length === b.length && [...a, ...b].every(isPlainObject)) {
     a.forEach((_     , i        ) => walk(a[i], b[i], [...path, String(i)], [...label, entryName(b[i], i)], out));
     return;
@@ -906,7 +906,7 @@ function walk(a     , b     , path          , label          , out       ) {
 
 // --- Display ---------------------------------------------------------------------------------------
 
-// One change's value, as a short readable string. Secrets never show their contents.
+// A change's value as text. Secrets are masked.
 function formatValue(v     , secret          ) {
   if (v === undefined || v === null) return '(not set)';
   if (secret) return '••••••';
@@ -2769,11 +2769,11 @@ function makeMenu(host     , cls = 'ctx-menu', onClose             ) {
 
 // ── aggregation.ts ──────────────────────────────────────────────
 
-/// How a stretch of readings becomes one value.
+/// A statistic over a period.
 
 const STATS                   = [['last', 'latest'], ['avg', 'average'], ['min', 'min'], ['max', 'max'], ['p90', 'p90']];
 
-/// Those of several nodes cannot be added up: they happen at different times.
+/// Not additive across nodes.
 const isExtreme = (stat        ) => stat === 'min' || stat === 'max' || stat === 'p90';
 
 const statName = (stat        ) => STATS.find(([v]) => v === stat)?.[1] || stat;
@@ -2785,7 +2785,7 @@ function statSelect(changed            ) {
   sel.onchange = changed;
   return {
     sel,
-    /// Offers min, max and p90, or puts the choice back to latest. True when the choice changed.
+    /// Offers min, max and p90, or resets to latest. True when the choice changed.
     allowExtremes: (on         ) => {
       Array.from(sel.children).forEach((o     ) => { o.disabled = !on && isExtreme(o.value); });
       if (on || !isExtreme(sel.value)) return false;
@@ -2842,7 +2842,7 @@ function openHistorySheet(o                ) {
   const note = el('div', { class: 'desc' });
   const breakdown = el('div', { class: 'hs-parts' });
   const parts = (o.parts || []).filter(id => id && !(nodes.length === 1 && nodes[0] === id));
-  // The header's past time wins over the sheet's own windows, which look back from now.
+  // The header's past time overrides the sheet's windows.
   const fromHeader = headerWindow();
   let window = fromHeader || (o.window && HISTORY_WINDOWS.some(([q]) => q === o.window) ? o.window : rememberedWindow());
   let metricNow = metric;
@@ -2854,7 +2854,7 @@ function openHistorySheet(o                ) {
   logBox.type = 'checkbox';
   logBox.onchange = () => load();
   const stat = statSelect(() => load());
-  // Several nodes are added up into one line.
+  // Several nodes are summed.
   stat.allowExtremes(nodes.length < 2);
   const statLab = el('label', { class: 'ld-inst' }, 'use ', stat.sel);
   let hasStats = true;
@@ -3402,7 +3402,7 @@ function toggleGroup(g     ) {
   ids.forEach(id => expand ? collapsedGroups.delete(id) : collapsedGroups.add(id));
 }
 
-// Drawn node ids an expanded group stands for: its members and its nested groups' members.
+// Drawn node ids in an expanded group, nested groups included.
 function drawnMembers(g     , present             )           {
   const ids = new Set        ();
   [g, ...descendantGroups(g)].forEach((x     ) => {
@@ -3413,7 +3413,7 @@ function drawnMembers(g     , present             )           {
   return [...ids];
 }
 
-// An expanded group in 'parents' or 'children' mode keeps a group node beside its members.
+// 'parents' and 'children' modes keep the group node.
 function nestExpandedGroups(nodes       , links       )                                 {
   const depth = (g     ) => { let d = 0; for (let p = g, seen = new Set        (); p?.Parent && !seen.has(p.Id); d++) { seen.add(p.Id); p = flowGroups().find((x     ) => x.Id === p.Parent); } return d; };
   const groups = flowGroups().filter((g     ) => expandMode(g) !== 'replace' && !collapsedGroups.has(g.Id) && !foldedInto(g))
@@ -3454,7 +3454,7 @@ function nestExpandedGroups(nodes       , links       )                         
   return { nodes: outNodes, links: outLinks };
 }
 
-// Groups start collapsed, unless a full-screen view expands them all.
+// Groups start collapsed, unless the view expands all.
 let expandAll = false;
 function ensureGroupState() {
   flowGroups().forEach((g     ) => { if (!seenGroups.has(g.Id)) { seenGroups.add(g.Id); if (!expandAll) collapsedGroups.add(g.Id); } });
@@ -3485,7 +3485,7 @@ function collapsedMemberMap()                      {
   return map;
 }
 
-// An expanded anchor group is replaced by its members, when the anchor feeds a single target.
+// Members replace an expanded anchor group that feeds one target.
 function explodeExpandedGroups(nodes       , links       )                                 {
   const groups = flowGroups().filter((g     ) => g && g.Id && !collapsedGroups.has(g.Id) && expandMode(g) === 'replace');
   if (!groups.length) return { nodes, links };
@@ -3555,7 +3555,7 @@ function setShowUnmeasured(on         ) {
   try { localStorage.setItem('rpdu-flow-unmeasured', on ? '1' : '0'); } catch { /* private mode: this session only */ }
 }
 
-/// Drop the unmetered-remainder nodes and their links when the view is switched off.
+/// Drop unmetered remainders when switched off.
 function applyUnmeasuredPref(nodes       , links       )                                 {
   if (showUnmeasured) return { nodes, links };
   const hidden = new Set(nodes.filter((n     ) => String(n.id || '').endsWith('#unmeasured')).map((n     ) => n.id));
@@ -3566,7 +3566,7 @@ function applyUnmeasuredPref(nodes       , links       )                        
   };
 }
 
-/// What a full-screen view draws, in place of this browser's own switches.
+/// A full-screen view's settings.
 
 function fixFlowView(v          ) {
   hideEmpty = v.hideEmpty; hideNoData = v.hideNoData; hideSmallPercent = v.hideSmall; showUnmeasured = v.unmeasured;
@@ -3583,7 +3583,7 @@ function setHideEmpty(on         ) {
   try { localStorage.setItem('rpdu-flow-hide-empty', on ? '1' : '0'); } catch { /* private mode: this session only */ }
 }
 
-/// Drop zero nodes with nothing live downstream. Nodes with no value stay.
+/// Drop zero nodes with nothing live downstream. Unknown values stay.
 function applyHideEmptyPref(nodes       , links       )                                 {
   if (!hideEmpty) return { nodes, links };
 
@@ -3619,7 +3619,7 @@ function applyHideEmptyPref(nodes       , links       )                         
   };
 }
 
-/// "Hide small" threshold, as a share of the total; below zero is adaptive.
+/// "Hide small" share of the total; below zero is adaptive.
 const HIDE_SMALL_CHOICES                     = [[0, 'Off'], [-1, 'Adaptive'], [0.5, 'under 0.5%'], [1, 'under 1%'], [2, 'under 2%'], [5, 'under 5%']];
 let hideSmallPercent = (() => {
   try {
@@ -3633,10 +3633,10 @@ function setHideSmall(percent        ) {
   try { localStorage.setItem('rpdu-flow-hide-small', String(percent)); } catch { /* private mode: this session only */ }
 }
 
-/// Hide only what does not fit the view.
+/// Hide only what does not fit.
 const adaptiveHide = () => hideSmallPercent < 0;
 
-/// Drop nodes under the share of the total with nothing larger downstream; returns how many went.
+/// Drop small nodes with nothing larger downstream; returns the count.
 function applyHideSmallPref(nodes       , links       , percent = hideSmallPercent)                                                 {
   if (!(percent > 0)) return { nodes, links, hidden: 0 };
 
@@ -3677,7 +3677,7 @@ function applyHideSmallPref(nodes       , links       , percent = hideSmallPerce
   };
 }
 
-/// The "Hide small" view picker. Per-viewer, like the other switches.
+/// "Hide small" picker, per browser.
 function hideSmallSelect(onChange            )              {
   const lbl = el('label', {
     class: 'desc',
@@ -3700,7 +3700,7 @@ function setHideNoData(on         ) {
   try { localStorage.setItem('rpdu-flow-hide-no-data', on ? '1' : '0'); } catch { /* private mode: this session only */ }
 }
 
-/// Drop no-data nodes with no data downstream; returns how many went.
+/// Drop no-data nodes with no data downstream; returns the count.
 function applyHideNoDataPref(nodes       , links       )                                                 {
   if (!hideNoData) return { nodes, links, hidden: 0 };
 
@@ -3729,7 +3729,7 @@ function applyHideNoDataPref(nodes       , links       )                        
   };
 }
 
-/// The "Unmeasured load" view switch, shown wherever the group chips are.
+/// "Unmeasured load" switch.
 function unmeasuredToggle(onToggle            )              {
   const lbl = el('label', {
     class: 'desc',
@@ -3861,7 +3861,7 @@ function groupToggles(onToggle            , drawn = true)                     {
   return row;
 }
 
-// The candidate node universe for wiring: the built graph's nodes (pdu/outlet/…) plus the custom defs.
+// Nodes available for wiring: drawn nodes plus custom ones.
 
 /// "Hide no data" switch.
 function hideNoDataToggle(onToggle            )              {
@@ -6058,9 +6058,9 @@ function drawTreemap(nodes       , links       , opts                           
 }
 
 // ── power-map.ts ────────────────────────────────────────────────
-// Power map: which outlet feeds which device, laid out top to bottom.
+// Power map: which outlet feeds which device.
 
-/// Which way the map runs; auto is whichever shows it larger.
+/// Map direction; auto picks the larger.
 
 const pmPlainOutlet = (label        ) => /^outlet[\s_#-]*\d*$/i.test(label.trim());
 const pmWorst = (all            )           => {
@@ -6070,8 +6070,7 @@ const pmWorst = (all            )           => {
   return 'warn';
 };
 
-/// The cards and cables for a flow graph and the outlet conditions that go with it.
-/// `wiring` has the links the graph leaves out at zero, in the order they are configured.
+/// Cards and cables for a flow graph. `wiring` adds the links at zero.
 function powerMap(graph     , devices       , wiring        = [], metric = 'realpower')        {
   const outlets = new Map             (), pdus = new Map             ();
   (devices || []).forEach((d     ) => {
@@ -6103,7 +6102,7 @@ function powerMap(graph     , devices       , wiring        = [], metric = 'real
     return { status: 'on' };
   };
 
-  // An outlet wired on to one node is that node's cable, not a card of its own.
+  // An outlet feeding one node is drawn as that node's cable.
   const passes = (n     ) => n.kind === 'outlet' && (into.get(n.id) || []).length === 1
     && (out.get(n.id) || []).length === 1;
 
@@ -6149,7 +6148,7 @@ function powerMap(graph     , devices       , wiring        = [], metric = 'real
     const rank = (e        ) => order.get(e.from + '\n' + e.to) ?? Infinity, name = (e        ) => cards.get(e.from) .label;
     panels.sort((a, b) => (rank(a) === rank(b) ? 0 : rank(a) - rank(b)) || name(a).localeCompare(name(b), undefined, { numeric: true }));
     string.series = panels.map(e => e.from);
-    // Inputs in series share one current; their watts add up along the string.
+    // Series inputs share current; their watts add up.
     const amps = /^current/.test(metric), seen           = [];
     const known = panels.map(e => e.value).filter((v)              => v != null);
     panels.forEach((e, i) => {
@@ -6176,7 +6175,7 @@ function pmWrap(label        )           {
   return [head, cut(label.slice(head.length).trim())];
 }
 
-/// Least-squares positions in the given order, each at least its gap from the one before. The heavier stay nearer to what they want.
+/// Weighted least-squares positions, in order, with minimum gaps.
 function pmSpread(want          , gap          , weight          )           {
   const off           = [];
   want.forEach((_, i) => off.push(i ? off[i - 1] + gap[i] : 0));
@@ -6196,7 +6195,7 @@ function pmSpread(want          , gap          , weight          )           {
 const PM_GAP = 28, PM_PILL_W = 128, PM_PILL_H = 22, PM_ROWS = 5, PM_HEAD = 24, PM_PAD = 14, PM_SIDE = 64, PM_FRAME = 58, PM_LINK = 12;
 const PM_CABLE_MIN = 1.5, PM_CABLE_MAX = 34;
 
-/// Cable width in proportion to the load; the largest load is `widest`.
+/// Cable width by load; the largest is `widest`.
 const pmCable = (v               , widest        ) =>
   v == null || v <= 0 ? 1.2 : Math.max(PM_CABLE_MIN, PM_CABLE_MAX * Math.min(1, v / widest));
 const pmRoom = (e        ) => (e.room ?? 2) + 3;
@@ -6218,9 +6217,9 @@ function pmParts(map       )          {
 
 const PM_IN = 'port-in', PM_OUT = 'port-out';
 const pmIsPort = (n        ) => n.kind === PM_IN || n.kind === PM_OUT;
-/// `w` by `h` with a card or region of `cw` by `ch` in it, `c` right of the middle and `inset` down; `pin` and `pout` are where each cable meets it, `slides` when its cable may leave anywhere along the bottom.
+/// Box `w` by `h` holding a `cw` by `ch` card, offset `c` and `inset`. `pin`/`pout`: cable ends. `slides`: exit can move.
 
-/// Grid import or battery on the left of a node, grid export on its right. `loads` are the nodes only one of them feeds.
+/// Import and battery left of a node, export right. `loads`: nodes fed only by one of them.
 
 /// `across` sizes are turned: `w` is the card's height.
 function pmCardSize(n        , edges          , least = n.least || 0, across = false) {
@@ -6235,7 +6234,7 @@ function pmCardSize(n        , edges          , least = n.least || 0, across = f
 const PM_SOURCES = ['grid', 'battery'];
 const PM_WIRING = [...PM_SOURCES, 'inverter', 'panel', 'pdu', 'breaker', 'outlet'];
 
-/// Which nodes share a border, and which stand beside the node they connect to.
+/// Groups in a border, and nodes beside the one they connect to.
 function pmGroups(map       , within               )                                         {
   const nodes = map.nodes.filter(n => !pmIsPort(n)), byId = new Map(map.nodes.map(n => [n.id, n]));
   const kids = new Map                  (map.nodes.map(n => [n.id, []])), feeders = new Map                  (map.nodes.map(n => [n.id, []]));
@@ -6319,7 +6318,7 @@ function pmGroups(map       , within               )                            
   return { groups, sides };
 }
 
-/// Turns joined end to end, without repeats or points on a straight run.
+/// Joins turns, dropping repeats and points on a straight line.
 function pmJoin(...legs              )             {
   const out             = [], same = (a        , b        ) => Math.abs(a - b) < 0.01;
   legs.flat().forEach(p => {
@@ -6341,7 +6340,7 @@ function pmTurned(p        )         {
   };
 }
 
-/// Inputs in series, framed by the node they make up: along a row, then back along the next. Cables meet the frame.
+/// Series inputs in a frame, row by row.
 function pmString(string        , panels          , edges          , rows        , across         )         {
   const sizes = panels.map(n => pmCardSize(n, [])), w = Math.max(...sizes.map(s => s.w)), h = Math.max(...sizes.map(s => s.h));
   const cols = Math.ceil(panels.length / rows), dx = w + PM_LINK, dy = h + PM_LINK;
@@ -6374,7 +6373,7 @@ function pmString(string        , panels          , edges          , rows       
   return across ? pmTurned(plan) : plan;
 }
 
-/// The map laid out left to right, on turned axes: what feeds a node on its left, a charging battery included.
+/// The map laid out left to right.
 function pmAcross(map       , rows        )         {
   const { sides } = pmGroups(map, null), turned = new Map                ();
   const edges = map.edges.map(e => {
@@ -6392,10 +6391,10 @@ function pmAcross(map       , rows        )         {
   return pmTurned(plan);
 }
 
-/// The regions of a map laid out on their own, then placed as one card each.
+/// Regions laid out separately, then placed as cards.
 function pmLevel(map       , rows        , within               , inside = false, head = 0, across = false)         {
   const found = pmGroups(map, within), groups = found.groups, sides = across ? [] : found.sides;
-  // Left to right, sources and exports are regions in the row like any other.
+  // Left to right, sources and exports are ordinary regions.
   if (across) found.sides.forEach(s => groups.push({ id: `region:${s.title.toLowerCase().replace(' ', '-')}:${s.of}`, title: s.title, kind: s.kind, ids: new Set([...s.ids, ...[...s.loads.values()].flat()]) }));
   if (!groups.length && !sides.length) return pmFlat(map, rows, new Map(), inside, head, across);
   const byId = new Map(map.nodes.map(n => [n.id, n]));
@@ -6534,7 +6533,7 @@ function pmLevel(map       , rows        , within               , inside = false
   return { width: plan.width, height: plan.height, box, routes, regions };
 }
 
-/// Card positions and cable routes, arranged to show the map as large as the pane allows.
+/// Card positions and cable routes that best fill the pane.
 function pmLayout(map       , paneW = 0, paneH = 0, direction              = 'down')           {
   if (!map.nodes.length) return { width: 0, height: 0, box: new Map(), routes: [], regions: [] };
   const parts = pmParts(map), scale = (w        , h        ) => paneW && paneH ? Math.min(paneW / w, paneH / h) : 1 / w;
@@ -6568,11 +6567,11 @@ function pmLayout(map       , paneW = 0, paneH = 0, direction              = 'do
   return { width: plan.width, height: plan.height, box, routes: map.edges.map(e => routeOf.get(e) ), regions };
 }
 
-/// One level of the map in layers, top to bottom. `units` are nodes with a size of their own.
+/// One level in layers, top to bottom. `units` have their own size.
 function pmFlat(map       , rows        , units                     , inside         , head        , across         )         {
   const between = across ? 14 : PM_GAP, pillW = across ? PM_PILL_H : PM_PILL_W, pillH = across ? PM_PILL_W + 4 : PM_PILL_H, pillUp = across ? PM_PILL_W / 2 + 10 : 17;
   const over = across ? 0 : head, before = across ? head : 0;
-  /// Where one load sits in its block: `dx` is where its cable enters the block's top edge.
+  /// A load's place in its block; `dx` is where its cable enters.
 
   const box = new Map               ();
   if (!map.nodes.length) return { width: 0, height: 0, box, routes: new Map(), regions: [] };
@@ -6633,7 +6632,7 @@ function pmFlat(map       , rows        , units                     , inside    
     lines.set(n.id, text);
     return size;
   };
-  // Cables to the rows further from the top run down the gutter left of each column.
+  // Cables to lower rows use the gutter left of each column.
   const gutters = (ends          , cols        , skip        , from                         ) => {
     const count = Math.ceil(ends.length / cols), used = Array.from({ length: cols }, () => 0), dx = new Map                ();
     ends.map((i, k) => ({ i, col: k % cols, order: from(Math.floor(k / cols)) })).filter(e => e.order !== skip).sort((a, b) => a.order - b.order).forEach(({ i, col }) => {
@@ -6745,7 +6744,7 @@ function pmFlat(map       , rows        , units                     , inside    
   all.forEach(s => { s.x -= left; });
   const width = Math.max(...all.map(s => s.x + s.w / 2)) + margin;
 
-  // Cables leave and arrive side by side, in the order they fan out.
+  // Cables fan out in order.
   const entry = (g     ) => g.to.x + offIn(g) + (g.to.cells?.get(g.edge)?.dx ?? 0);
   const leave = (g     ) => g.from.x + offOut(g) + (g.from.outs?.get(g.edge)?.dx ?? 0);
   const fan = (s      , list       , arriving         ) => {
@@ -6769,7 +6768,7 @@ function pmFlat(map       , rows        , units                     , inside    
   }));
 
   const routes            = map.edges.map(() => ({ turns: [], x: 0, y: 0, row: 0 }));
-  // A block may hang past its layer while nothing below is in its way.
+  // A block can overhang its layer when nothing is below.
   const held = new Set      ();
   for (;;) {
     const top           = [ins.length ? 0 : inside ? over + PM_PAD : 24], tall = layers.map(l => Math.max(0, ...l.map(s => s.cells && !held.has(s) ? Math.max(...[...s.cells.values()].filter(c => !c.turn).map(c => c.h)) : s.h)));
@@ -6791,14 +6790,14 @@ function pmFlat(map       , rows        , units                     , inside    
       const bent = list.filter(g => g.sx !== g.tx).sort((a, b) => Math.abs(b.sx - b.tx) - Math.abs(a.sx - a.tx));
       const both = (g     , o     ) => (room[g.edge] + room[o.edge]) / 2;
       const spans = (g     , x        , by        ) => x > Math.min(g.sx, g.tx) - by && x < Math.max(g.sx, g.tx) + by;
-      /// What running `g` above `o` costs: crossings, and cables lying on each other.
+      /// Cost of `g` above `o`: crossings and overlaps.
       const cost = (g     , o     ) => +spans(o, g.tx, both(g, o)) + +spans(g, o.sx, both(g, o)) + (Math.abs(g.tx - o.sx) < both(g, o) ? 3 : 0);
       const worse = bent.map(g => bent.map(o => g === o ? 0 : cost(o, g) - cost(g, o)));
       const clear = (g     , o     ) => Math.max(g.sx, g.tx) + both(g, o) + 6 < Math.min(o.sx, o.tx) || Math.max(o.sx, o.tx) + both(g, o) + 6 < Math.min(g.sx, g.tx);
       const put        = [], at = new Map(bent.map((g, i) => [g, i])), waiting = bent.map((_, i) => i);
       const owed = bent.map((_, i) => pmSum(worse.map(row => Math.max(0, row[i]))));
       while (waiting.length) {
-        // Next is the cable that least needs another above it, the longest first.
+        // Next: the cable that least needs another above it, longest first.
         const i = waiting.reduce((a, b) => owed[b] < owed[a] ? b : a), g = bent[i];
         waiting.splice(waiting.indexOf(i), 1);
         waiting.forEach(j => { owed[j] -= Math.max(0, worse[i][j]); });
@@ -6807,7 +6806,7 @@ function pmFlat(map       , rows        , units                     , inside    
       }
       const lanes = Math.max(0, ...put.map(g => g.lane + 1));
 
-      // Pills stand above the card they feed, stacked where they would touch.
+      // Pills above the card they feed, stacked to avoid overlap.
       const ends = list.filter(g => g.to.card && map.edges[g.edge].outlet != null && !g.to.cells?.get(g.edge)?.turn).sort((a, b) => a.tx - b.tx);
       const rowEnd           = [];
       ends.forEach(g => {
@@ -7076,7 +7075,7 @@ function pmDots(canvas     , live               , lines                         
 }
 
 // ── flow-map.ts ─────────────────────────────────────────────────
-// Flow drawn as a map: a card per node, cables between them, live states from the PDUs.
+// Flow map: a card per node, with cables between them.
 
 const PM_STATUS                           = { on: 'On', warn: 'Degraded', bad: 'Alarm', off: 'Off', none: 'No data' };
 const PM_ICONS                         = {
@@ -7100,9 +7099,9 @@ function makeFlowMap(menu     , active               , onStill            ) {
   let solar = new Set        ();
   let boxes                                     = new Map();
   let traced                = null, sought = '', widest = 0;
-  /// Room each cable was given, so a rising load only moves the cards when it outgrows it.
+  /// Cable room, so cards move only when a load outgrows it.
   const rooms = new Map                ();
-  /// Nodes and links already drawn in this view, which stay when they drop to zero.
+  /// Nodes and links already drawn, kept at zero.
   const seenNodes = new Map             (), seenLinks = new Map             ();
   const parts = { node: new Map             (), edge: []          };
 
@@ -7138,12 +7137,12 @@ function makeFlowMap(menu     , active               , onStill            ) {
   };
   const tintOf = (n                    )         => !n ? KIND_COLOR.load
     : solar.has(n.id) ? SOURCE_COLOR.solar : sourceColor(n.kind, !fedBy(n.id).length) || KIND_COLOR[n.kind] || KIND_COLOR.load;
-  /// A cable takes the colour of what feeds it, or of the grid or battery it feeds.
+  /// Cable colour: its source, or the grid or battery it feeds.
   const cableTint = (e        ) => {
     const [from, to] = [e.from, e.to].map(id => map.nodes.find(n => n.id === id));
     return tintOf(to?.kind === 'grid' || to?.kind === 'battery' ? to : from);
   };
-  /// The cable stops short of the card and an arrowhead covers the rest.
+  /// The cable ends at the arrowhead.
   const shape = (p     ) => {
     const t = p.turns              , [x, y] = t[t.length - 1], [a, b] = t[t.length - 2], leg = Math.hypot(x - a, y - b) || 1;
     const ux = (x - a) / leg, uy = (y - b) / leg, long = p.flowing ? Math.min(leg * 0.7, 5 + p.width * 0.4) : 0, half = p.width / 2 + 3;
@@ -7212,7 +7211,7 @@ function makeFlowMap(menu     , active               , onStill            ) {
     map.edges.forEach((e, i) => {
       const p = parts.edge[i];
       if (!p) return;
-      // The frame says what is in series, so its links only show the order.
+      // Links inside a series frame only show order.
       p.width = e.series ? 3 : pmCable(e.value, widest);
       p.flowing = !e.series && e.status !== 'off' && (e.value ?? 0) > 0;
       put(p.g, 'class', `pm-cable is-${e.status}` + (p.g.classList.contains('on-path') ? ' on-path' : ''));
@@ -7236,7 +7235,7 @@ function makeFlowMap(menu     , active               , onStill            ) {
       .map(([name, colour]) => el('span', { class: 'pm-legend-item' }, el('span', { class: 'pm-key-tint', style: { background: colour } }), name)),
     ...(Object.keys(PM_STATUS)              ).map(s => el('span', { class: 'pm-legend-item' }, el('span', { class: `pm-key is-${s}` }), PM_STATUS[s])));
 
-  /// The card nearest the middle of the pane, to hold still over a redraw.
+  /// The card nearest the middle, kept still over a redraw.
   const centre = (v        , pane     , has                         ) => {
     const x = (pane.clientWidth / 2 - v.x) / v.z, y = (pane.clientHeight / 2 - v.y) / v.z;
     let best                = null, least = Infinity;
@@ -7351,7 +7350,7 @@ function makeFlowMap(menu     , active               , onStill            ) {
     host.appendChild(root);
   };
 
-  /// This draw's graph, with whatever was already shown and has since gone quiet.
+  /// The graph, plus nodes that went quiet.
   const steady = (d             ) => {
     const nodes = new Map             (d.nodes.map(n => [n.id, n])), links = new Map             (d.links.filter(l => !l.unaccounted).map(l => [pair(l), l]));
     const poolNodes = new Map             (d.pool.nodes.map(n => [n.id, n])), poolLinks = new Map             (d.pool.links.filter(l => !l.unaccounted).map(l => [pair(l), l]));
@@ -7577,12 +7576,12 @@ async function exportFlow(stage     , type               , name        )        
 }
 
 // ── sections/flow.ts ────────────────────────────────────────────
-// The Sankey: the energy hierarchy drawn as ribbons for one metric at one moment.
+// Flow page.
 
 const FLOW_STRIP_POINTS = 300;
 const FLOW_STRIP_COLOURS = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)', 'var(--series-4)', 'var(--series-5)'];
 
-// Bring an EnergyFlow config up to the current shape in place (idempotent).
+// Migrate an EnergyFlow config in place (idempotent).
 function migrateEnergyFlow(flow     ) {
   const links = ensure(flow, 'Links', []);
   const legacy = ensure(flow, 'Parents', {});
@@ -7608,16 +7607,16 @@ async function saveConfig(onSaved            ) {
 }
 
 const CONTRADICTION_SHARE = 0.25;
-/// Height of the Sources and Destinations titles in a full-screen view.
+/// Height of the Sources and Destinations titles.
 const FIXED_TITLE = 26;
 
-/// A diagram with its settings given and no controls.
+/// A diagram with fixed settings and no controls.
 
-/// The least scale a map on the Flow page is fitted at.
+/// Minimum fit scale for the map.
 const ADAPTIVE_ZOOM = 0.8;
-/// Shares of the total tried in turn, in percent.
+/// Shares tried in turn, in percent.
 const ADAPTIVE_STEPS = [0, 0.25, 0.5, 1, 1.5, 2, 3, 4, 5];
-/// The least a treemap box and a sunburst arc need for a name, in pixels.
+/// Minimum pixels for a name in a treemap box or sunburst arc.
 const ADAPTIVE_BOX = 70 * 34, ADAPTIVE_ARC = 14;
 
 function addFlowSection(nav     , sections     , fixed            ) {
@@ -7631,7 +7630,7 @@ function addFlowSection(nav     , sections     , fixed            ) {
   const bar = document.createElement('div'); bar.className = 'ld-toolbar';
   const refresh = btn('Refresh');
   const instSel = fixed ? { wrap: el('span'), get: () => '' } : instanceSelector(() => load());
-  // Which measurement the flow is drawn by — link widths follow it.
+  // The metric that sets link width.
   const metricSel = el('select', { title: 'Draw the flow by this measurement.' })                     ;
   [['realpower', 'Power (W)'], ['energy_d', 'Energy (kWh)'],
    ['apparentpower', 'Apparent (VA)'], ['current', 'Current (A)']]
@@ -7646,7 +7645,7 @@ function addFlowSection(nav     , sections     , fixed            ) {
   };
   syncCostOptions();
   if (fixed) metricSel.value = energyPrice() ? fixed.metric : COST_OF[fixed.metric] || fixed.metric;
-  /// What the bridge is asked for: cost is read as the energy it prices.
+  /// Cost is requested as energy.
   const measured = () => COST_OF[metricSel.value] || metricSel.value;
   const priced = (g     ) => { const price = energyPrice(); return COST_OF[metricSel.value] && price && g?.ok ? priceGraph(g, price) : g; };
   const count = document.createElement('span'); count.className = 'ld-count';
@@ -7913,7 +7912,7 @@ function addFlowSection(nav     , sections     , fixed            ) {
     draw(held);
   }, 0));
 
-  /// `grow` is how much larger than the pane a full-screen Sankey is laid out, to be scaled down to it.
+  /// `grow`: how much larger than the pane the Sankey is laid out before scaling down.
   let resized      = null;
   if (!fixed) window.addEventListener('resize', () => {
     clearTimeout(resized);
@@ -7950,12 +7949,12 @@ function addFlowSection(nav     , sections     , fixed            ) {
       const emptied = applyHideSmallPref(zeroed.nodes, zeroed.links, percent);
       return { emptied, folded: applyHideNoDataPref(emptied.nodes, emptied.links) };
     };
-    // More is hidden at once, less is hidden at most once a minute.
+    // Hide more at once; hide less at most once a minute.
     const adaptive = adaptiveHide();
     if (!adaptive) adaptiveFor = '';
     const direction = fixed ? fixed.direction : mapDirection;
     const view = JSON.stringify([direction, paneW, (globalThis       ).innerHeight, modeSel.value, metricSel.value, historyQuery(hist), instSel.get(), drillTo, hideEmpty, hideNoData, showUnmeasured, [...collapsedGroups]]);
-    // A map someone has zoomed is left as it is.
+    // Keep the user's zoom.
     const ease = adaptive && grow === 1 && !(mapped && flowMap.chosen()) && (view !== adaptiveFor || Date.now() - adaptiveAt > (adaptiveRuns < 4 ? 4_000 : 60_000));
     if (ease && (!mapped || flowMap.stage())) { if (view !== adaptiveFor) adaptiveRuns = 0; adaptiveFor = view; adaptiveAt = Date.now(); adaptiveRuns++; if (!mapped) adaptiveStep = 0; }
     if (ease && mapped && flowMap.stage()) {
@@ -8040,7 +8039,7 @@ function addFlowSection(nav     , sections     , fixed            ) {
       wrap.appendChild(stage);
       treeZooms = zooms;
       if (fixed) {
-        // Both sunbursts at one scale, with no room kept for rings they do not have.
+        // Both sunbursts at one scale.
         const suns = sunburst ? [...stage.querySelectorAll('.sunburst-svg')] : [];
         const boxes = suns.map((s     ) => s.getBBox?.()).filter((b     ) => b?.width);
         const w = Math.max(...boxes.map((b     ) => b.width)), h = Math.max(...boxes.map((b     ) => b.height));
@@ -8172,7 +8171,7 @@ function addFlowSection(nav     , sections     , fixed            ) {
       return;
     }
 
-    // Column index = longest path from a root (a node with no incoming links).
+    // Column = longest path from a root.
     const colMemo      = {};
     const col = (id        , seen              )         => {
       if (colMemo[id] != null) return colMemo[id];
@@ -8233,7 +8232,7 @@ function addFlowSection(nav     , sections     , fixed            ) {
     const bary = (id        ) => { let w = 0, s = 0; (incoming[id] || []).forEach((l     ) => { const sp = pos[l.source]; if (sp) { s += (sp.y + sp.h / 2) * linkW(l); w += linkW(l); } }); return w ? s / w : Infinity; };
     const obary = (id        ) => { let w = 0, s = 0; (outgoing[id] || []).forEach((l     ) => { const tp = pos[l.target]; if (tp) { s += (tp.y + tp.h / 2) * linkW(l); w += linkW(l); } }); return w ? s / w : Infinity; };
 
-    // Stack one column top-to-bottom in its current order; returns the y it ended at.
+    // Stack a column in its current order; returns its bottom y.
     const placeColumn = (cn       , c        ) => {
       let y = padTop;
       cn.forEach((n     ) => {
@@ -8254,7 +8253,7 @@ function addFlowSection(nav     , sections     , fixed            ) {
     const orderOf = () => cols.map(cn => (cn || []).map((n     ) => n.id).join(',')).join('|');
     for (let sweep = 0; sweep < 4; sweep++) {
       const before = orderOf();
-      // Forward: roots stack by size, downstream columns follow their feeders.
+      // Roots stack by size; other columns follow their feeders.
       cols.forEach((cn, c) => {
         if (c === 0) { if (sweep === 0) cn.sort((a     , b     ) => tieBreak(a, b)); }
         else cn.sort((a     , b     ) => cmp(bary(a.id), bary(b.id)) || tieBreak(a, b));
@@ -8481,7 +8480,7 @@ function addFlowSection(nav     , sections     , fixed            ) {
     const groupById                      = {};
     flowGroups().forEach((g     ) => { groupById[g.Id] = g; (g.Members || []).forEach((m        ) => { memberGroup[m] = g; }); });
 
-    // Outline around the members of each expanded 'replace' group, with a collapse tab.
+    // Outline around an expanded 'replace' group, with a collapse tab.
     outlines.forEach((g     ) => {
       const ids = drawnMembers(g, shownIds).filter(id => pos[id]);
       if (!ids.length) return;
@@ -8578,7 +8577,7 @@ function addFlowSection(nav     , sections     , fixed            ) {
         const name = lab.textContent || '';
         const x = lab.getAttribute('x') || '0';
         lab.textContent = '';
-        // One line per leg where the bar is tall enough, else both legs on one line.
+        // One line per leg where it fits.
         const lines = p.h >= labelRow * (1 + legs.length) ? legs : [legs.join(' · ')];
         lab.appendChild(Object.assign(svgEl('tspan', { x, dy: `${-0.6 * lines.length}em` }), { textContent: name }));
         lines.forEach((line        ) => lab.appendChild(Object.assign(svgEl('tspan', { x, dy: '1.2em', 'font-weight': '400' }), { textContent: line })));
@@ -8721,7 +8720,7 @@ function addFlowSection(nav     , sections     , fixed            ) {
     wrap.style.minHeight = '';
   };
 
-  // --- Settings: everything under EnergyFlow that isn't a node, a link or a group.
+  // --- EnergyFlow settings
   const renderSettings = () => {
     const flow = ensure(state.data, 'EnergyFlow', {});
     migrateEnergyFlow(flow);
@@ -8825,7 +8824,7 @@ function addFlowSection(nav     , sections     , fixed            ) {
       '“Hide empty”, “Hide small”, “Unmeasured load” and “Animate flow” are on the Flow page and saved per browser.'));
   };
 
-  // --- Hierarchy editor: a layered, left→right arrow graph (energy flows source → target).
+  // --- Hierarchy editor
   const colors = ['#4f8cff', '#46c46a', '#fa4', '#f49', '#9f4', '#4ff'];
   const NW = 190, NH = 46;
 
@@ -8851,7 +8850,7 @@ function addFlowSection(nav     , sections     , fixed            ) {
 
     const autoParent = (id        ) => { const m = /^outlet:(.+):\d+$/.exec(id); return m ? 'pdu:' + m[1] : null; };
 
-    // Edges: explicit directed Links, plus the auto PDU → outlet feed.
+    // Edges: Links, plus PDU to outlet.
     const customTo = new Set(links.map((l     ) => l.To));
     const edges        = [];
     cand.forEach((c     ) => { const ap = autoParent(c.id); if (ap && cand.has(ap) && !customTo.has(c.id)) edges.push({ from: ap, to: c.id, custom: false }); });
@@ -8877,10 +8876,10 @@ function addFlowSection(nav     , sections     , fixed            ) {
     });
     const minC = Math.min(...([...cand.keys()].map(id => colX[id])            ));
     if (minC > 0) [...cand.keys()].forEach(id => { colX[id] -= minC; });
-    // Would adding from→to create a loop? (can `to` already reach `from`?)
+    // Whether from→to creates a loop.
     const reaches = (a        , b        ) => { const stack = [a], seen = new Set(); while (stack.length) { const x = stack.pop() ; if (x === b) return true; if (seen.has(x)) continue; seen.add(x); (outgoing[x] || []).forEach((e     ) => stack.push(e.to)); } return false; };
 
-    // Layout: stack each column top-to-bottom; order downstream columns by feeder barycenter.
+    // Stack each column; order by the feeders' average position.
     const padX = 22, padY = 18, rowGap = 16, step = NW + 96;
     const cols        = [];
     [...cand.keys()].forEach(id => { const c = colX[id]; (cols[c] = cols[c] || []).push(id); });
@@ -13499,12 +13498,12 @@ function timelineStrip(onPick                             , widen        , opts 
 }
 
 // ── sections/trends-shared.ts ───────────────────────────────────
-// Shared by the two Trends pages: the window, interval and metric controls, the fetch, and how the answer is read.
+// Shared by Trends and Node Trends.
 
 /// day -> Daily.
 const PERIOD_WORD                         = { day: 'Daily', week: 'Weekly', month: 'Monthly', year: 'Yearly' };
 
-/// A window that can be charted: its query, its name, the metric it implies, and roughly how long it is.
+/// A window: query, name, metric and approximate length.
 
 const RANGES          = [
   { value: 'today=1', text: 'today so far', wants: 'power', seconds: 86_400 },
@@ -13522,10 +13521,10 @@ const RANGES          = [
   { value: 'days=1826', text: 'last 5 years', wants: 'energy', seconds: 1826 * 86_400 },
 ];
 
-/// The recent windows offered as one click beside the calendar periods.
+/// Recent windows.
 const RECENT                     = [['minutes=60', 'Last hour'], ['minutes=360', 'Last 6 hours'], ['minutes=1440', 'Last 24 hours']];
 
-/// Auto fits the samples to the chart, and days, weeks or months to a longer window.
+/// Auto picks the step to fit the chart.
 const INTERVALS                     = [
   ['auto', 'auto'], ['60', '1 min'], ['300', '5 min'], ['900', '15 min'], ['1800', '30 min'],
   ['3600', '1 hour'], ['10800', '3 hours'], ['21600', '6 hours'], ['43200', '12 hours'], ['day', 'per day'], ['week', 'per week'],
@@ -13544,10 +13543,10 @@ const LABELS                         = {
   percent: 'percent', temperature: 'temperature', current_l1: 'current, leg 1', current_l2: 'current, leg 2',
 };
 const RATES = ['W', 'VA', 'A', 'V', 'Hz'];
-/// A reading of the moment, not a running total.
+/// A reading, not a running total.
 const isRate = (m        ) => (m.epoch ? m.epoch === 'instant' : RATES.includes(m.units));
 
-/// The smallest offered step that fits `seconds` into `points` samples.
+/// The smallest step that fits `seconds` into `points` samples.
 function stepToFit(seconds        , points        ) {
   const raw = seconds / Math.max(1, points);
   return NICE_STEPS.find(s => s >= raw) ?? NICE_STEPS[NICE_STEPS.length - 1];
@@ -13571,7 +13570,7 @@ function trendsPage(nav     , sections     , spec            ) {
   const link = navLink(nav, spec.label, spec.icon);
   const sec = el('div', { class: 'section trends-page' }); sections.appendChild(sec);
   sec.appendChild(el('h2', { text: spec.label }));
-  // Written when the answer arrives, so it describes what was actually charted.
+  // What was charted, set from the response.
   const desc = el('div', { class: 'desc' });
   sec.appendChild(desc);
 
@@ -13581,7 +13580,7 @@ function trendsPage(nav     , sections     , spec            ) {
   const status = el('span', { class: 'ld-count' });
   const charts = el('div', { class: 'trend-charts' });
   let body      = null;
-  // The whole range as loaded, and the stretch of it picked on the timeline. `body` is whichever is shown.
+  // The loaded range and the selected part. `body` is the one shown.
   let whole      = null;
   let picked              = null;
   const strip = spec.timeline
@@ -13594,11 +13593,11 @@ function trendsPage(nav     , sections     , spec            ) {
     : null;
   const unpick = () => { picked = null; strip?.clear(); };
 
-  // Windows up to now. A past day or run of days is picked in the header, which this page follows.
+  // Windows up to now. Past days are picked in the header.
   const rangeSel = el('select', { title: 'How far back to chart.' })                     ;
   RANGES.filter(r => !r.value.includes('back=')).forEach(r => rangeSel.appendChild(el('option', { value: r.value, text: r.text })));
   rangeSel.value = 'days=30';
-  // Hidden while the header shows the past: the header decides the window then.
+  // Hidden while the header shows the past.
   const rangeLab = el('label', { class: 'ld-inst' }, 'Show ', rangeSel);
   // Windows the period buttons add, which RANGES does not list.
   const added = new Map               ();
@@ -13607,14 +13606,14 @@ function trendsPage(nav     , sections     , spec            ) {
   /// Whole days a custom range covers, 0 for any other range.
   const customDays = () => { const sp = spanOfRange(rangeSel.value); return sp ? Math.ceil((sp.to - sp.from) / 86_400_000) : 0; };
   const multiDay = () => rangeSel.value.startsWith('days=') || customDays() >= 2;
-  /// The two instants of a zoomed-to range, or null for any other range.
+  /// The two ends of a zoomed range, or null.
   const spanOfRange = (value        )              => {
     const m = /^from=([^&]+)&to=([^&]+)$/.exec(value);
     if (!m) return null;
     const from = Date.parse(decodeURIComponent(m[1])), to = Date.parse(decodeURIComponent(m[2]));
     return Number.isFinite(from) && Number.isFinite(to) && to > from ? { from, to } : null;
   };
-  /// A range of two instants, listed in the dropdown so it reads back there.
+  /// A zoomed range, listed in the dropdown.
   const customRange = (s      )        => {
     const value = `from=${encodeURIComponent(new Date(s.from).toISOString())}&to=${encodeURIComponent(new Date(s.to).toISOString())}`;
     const at = (t        ) => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -13630,7 +13629,7 @@ function trendsPage(nav     , sections     , spec            ) {
     });
     rangeSel.onchange ({}       );
   };
-  // The next longer range, which zooming out past the whole timeline loads: a zoomed-to range doubles about its middle.
+  // The next longer range; a zoomed range doubles about its middle.
   const wider = ()                    => {
     const custom = spanOfRange(rangeSel.value);
     if (!custom) return RANGES.find(r => /^(minutes|days)=/.test(r.value) && r.seconds > rangeOf().seconds);
@@ -13645,14 +13644,14 @@ function trendsPage(nav     , sections     , spec            ) {
   INTERVALS.forEach(([v, t]) => intervalSel.appendChild(el('option', { value: v, text: t })));
   intervalSel.value = 'auto';
   const daily = (choice        ) => ['day', 'week', 'month', 'year'].includes(choice);
-  /// The period the days are added up by, or '' for one total per day. Single days go back a year.
+  /// The period days are summed by, or ''. Single days cover up to a year.
   const per = () => {
     const choice = intervalSel.value, days = rangeOf().seconds / 86_400;
     if (daily(choice) && choice !== 'day') return choice;
     if (choice === 'day') return days > 366 ? 'week' : '';
     return days > 732 ? 'month' : days > 120 ? 'week' : '';
   };
-  // Per day and longer only exist across days.
+  // Daily and longer steps need several days.
   const syncIntervals = () => {
     Array.from(intervalSel.children).filter((o     ) => daily(o.value)).forEach((o     ) => { o.disabled = !multiDay(); });
     if (!multiDay() && daily(intervalSel.value)) intervalSel.value = 'auto';
@@ -13661,7 +13660,7 @@ function trendsPage(nav     , sections     , spec            ) {
 
   const fitTo = () => charts.clientWidth || 1200;
   const maxPoints = () => Math.max(24, Math.floor((fitTo() - 64) / MIN_BAR_PX));
-  // The step asked for and the step used once the window is fitted to what the chart can draw; null is per day.
+  // The chosen step and the step used; null is per day.
   const plan = ()                                                => {
     const choice = intervalSel.value;
     if (daily(choice) || (choice === 'auto' && rangeSel.value.startsWith('days='))) return { asked: null, used: null };
@@ -13680,11 +13679,11 @@ function trendsPage(nav     , sections     , spec            ) {
   const unitsOf = (m        ) => (chartable().find(x => x.metric === m) || { units: '' }).units;
   const epochOf = (m        ) => (chartable().find(x => x.metric === m) || {}).epoch || '';
   const rate = () => { const m = chartable().find(x => x.metric === metricSel.value); return !!m && isRate(m); };
-  /// Values of several nodes can be added together.
+  /// Whether values of several nodes can be summed.
   const adds = () => !extreme() && chartable().find(m => m.metric === metricSel.value)?.additive !== false;
   const powerMetric = () => measured().find(m => m.units === 'W') || measured().find(isRate);
   const stat = statSelect(() => {
-    // Energy is a total: any other choice charts the power behind it.
+    // Energy is a total; other statistics use power.
     const power = powerMetric();
     if (!rate() && stat.sel.value !== 'total' && power) { metricSel.value = power.metric; metricChosen = true; }
     syncStack(); load();
@@ -13706,7 +13705,7 @@ function trendsPage(nav     , sections     , spec            ) {
     else if (stat.sel.value === 'total') stat.sel.value = 'last';
   };
   const statQuery = () => (statNow() === 'last' ? '' : `&stat=${statNow()}`) + (spec.range && rate() ? '&range=1' : '');
-  /// Notes what the answer supports. True when it has to be asked for again.
+  /// Record what the response supports. True when a new request is needed.
   const readStats = (b     ) => {
     if (rate() && b?.stats === false && !b.ok) { hasStats = false; syncStat(); return true; }
     if (b?.ok && rate()) { hasStats = b.stats !== false; syncStat(); }
@@ -13714,15 +13713,15 @@ function trendsPage(nav     , sections     , spec            ) {
   };
   const metricName = () => (statNow() === 'last' ? '' : `${statName(statNow())} `) + (LABELS[metricSel.value] || metricSel.value);
   const cost = () => metricSel.value === 'cost';
-  // Only power and the energy counter are offered; per day is read from its daily totals.
+  // Power and energy only.
   const measured = () => METRICS.filter(m => m.metric !== 'cost' && (m.epoch || '') !== 'period');
   const energyFor = (_range        ) => measured().find(m => !isRate(m));
-  // Cost is the energy counter priced, offered once a price is set.
+  // Cost needs a price.
   const chartable = ()           => {
     const energy = energyFor(''), price = energyPrice();
     return energy && price ? [...measured(), { metric: 'cost', units: currency(), epoch: energy.epoch }] : measured();
   };
-  // What the history backend is asked for: cost is read as the energy it prices.
+  // Cost is requested as energy.
   const asked = (perDay = false) => {
     const metric = cost() ? (energyFor('')?.metric || 'energy') : metricSel.value;
     return perDay && epochOf(metric) === 'lifetime' ? `${metric}_d` : metric;
@@ -13758,9 +13757,9 @@ function trendsPage(nav     , sections     , spec            ) {
   chartSel.onchange = () => { syncStack(); draw(); };
   stackBox.onchange = () => draw();
 
-  // The header's time decides the window; the dropdown is for looking closer while live.
+  // The header's time sets the window.
   let fromHeader = false;
-  // Options added for the header's window, dropped again on the way back to live.
+  // Options for the header's window, removed when live.
   const headerOpts = new Set        ();
   const headerOption = (value        , text        ) => {
     if (Array.from(rangeSel.children).some((o     ) => o.value === value)) return;
@@ -13810,8 +13809,7 @@ function trendsPage(nav     , sections     , spec            ) {
   rangeSel.onchange = () => {
     unpick(); syncIntervals(); if (!metricChosen) metricSel.value = impliedMetric(); load(); };
 
-  // Counter readings to per-bar differences. A fall is a reset, counted from zero and marked.
-  // A fall that recovers later, or is under 10%, is noise, not a reset.
+  // Counter readings to per-bar differences. A fall is a reset, unless it recovers or is under 10%.
   const toDeltas = (b     ) => {
     let resets = 0;
     (b.series || []).forEach((s     ) => {
@@ -13827,7 +13825,7 @@ function trendsPage(nav     , sections     , spec            ) {
         if (i === 0 || raw[i - 1] == null || mark == null) { mark = v; return null; }
         if (v >= mark) { const d = v - mark; mark = v; return d; }
         if (v >= mark * 0.9) { if (ahead[i] < mark) mark = v; return 0; }
-        // A single low reading the next one recovers from is not a reset.
+        // A single low reading is not a reset.
         if ((raw[i + 1] ?? -Infinity) >= mark) return 0;
         s.reset[i] = true;
         resets++;
@@ -13845,7 +13843,7 @@ function trendsPage(nav     , sections     , spec            ) {
   const running = () => !rangeSel.value.includes('back=') && !rangeSel.value.includes('at=');
   const leadHeight = () => Math.max(240, Math.min(Math.round((window.innerHeight || 900) * 0.34), 420));
 
-  // A day carries the server's period key; a sampled instant is named in the reader's clock, with its date past a day.
+  // Days use the server's period key; samples use local time.
   const days = ()           => {
     if (body?.days) return body.days;
     const at           = body?.at || [];
@@ -13883,7 +13881,7 @@ function trendsPage(nav     , sections     , spec            ) {
       box.appendChild(row);
     }
     charts.appendChild(box);
-    // A window still filling opens at its newest bars; one that has ended opens at its start.
+    // Open at the newest bars while filling, else at the start.
     if (running()) scroll.scrollLeft = scroll.scrollWidth;
     return made.gaps;
   };
@@ -13905,7 +13903,7 @@ function trendsPage(nav     , sections     , spec            ) {
 
   const showRange = (value        ) => {
     const clean = value.replace(/&step=\d+/g, '');
-    // While the header shows the past, its window is the one charted.
+    // The header's window while it shows the past.
     if (fromHeader || !Array.from(rangeSel.children).some((o     ) => o.value === clean)) return;
     rangeSel.value = clean;
     unpick();
@@ -13913,7 +13911,7 @@ function trendsPage(nav     , sections     , spec            ) {
     if (!metricChosen) metricSel.value = impliedMetric();
   };
 
-  /// Where each loaded value sits in time, and the range the timeline spans. A day's total belongs to the day it ends.
+  /// Times of the loaded values. A day's total is at the end of its day.
   const placed = (b     )                                            => {
     const ends = ((b?.at || [])            ).map(iso => new Date(iso).getTime());
     if (!ends.length) return null;
@@ -13934,7 +13932,7 @@ function trendsPage(nav     , sections     , spec            ) {
 
   const draw = () => { hideCard(); charts.innerHTML = ''; describe(); summarise(); spec.render(page); drawStrip(); };
 
-  /// The stretch picked on the timeline, sampled finely enough to fill the chart.
+  /// The selected part, sampled to fill the chart.
   const loadPicked = async () => {
     const span = picked;
     if (!span) return;
@@ -14003,7 +14001,7 @@ function trendsPage(nav     , sections     , spec            ) {
     kind: () => chartSel.value                           , fitTo, leadHeight, section, statusLine, showRange,
   };
 
-  // Phones fold the options behind one button that says what is charted.
+  // Phones put the options behind one button.
   const opts = btn('');
   opts.classList.add('trend-opts');
   opts.onclick = () => { bar.classList.toggle('opts-open'); summarise(); };
@@ -14039,20 +14037,20 @@ function trendsPage(nav     , sections     , spec            ) {
   };
 
   link.onclick = () => { activate(link, sec); loadMetrics(); if (!spec.activated?.(page) && !body) load(); };
-  // Landing here from another page's click is collected when this section becomes visible.
+  // Apply a click from another page when shown.
   window.addEventListener('rpdu:activate', () => { if (sec.classList.contains('active')) spec.activated?.(page); });
   return { link, sec, page };
 }
 
 // ── sections/trends.ts ──────────────────────────────────────────
 
-/// Amps at different voltages do not add up either.
+/// Amps at different voltages are not additive.
 const apart = (p            ) => !p.adds() || p.body()?.units === 'A';
 const ROLE_COLOR                         = { grid: KIND_COLOR.grid, solar: KIND_COLOR.solar, battery: KIND_COLOR.battery, home: KIND_COLOR.load };
 
 const SPARE = ['var(--series-1)', 'var(--series-3)', 'var(--series-5)', 'var(--series-6)', 'var(--series-7)', 'var(--series-2)'];
 
-/// A line per grid, solar, battery and home node.
+/// One line per grid, solar, battery and home node.
 function byNode(all       )         {
   const used = new Set        ();
   let spare = 0;
@@ -14102,7 +14100,7 @@ function addTrendsSection(nav     , sections     ) {
       };
       let drawn = 0;
 
-      // What cannot be added up is drawn node by node.
+      // Values that are not additive are drawn per node.
       if (apart(p)) {
         tableBox.innerHTML = '';
         const lines = byNode(all);
@@ -14114,7 +14112,6 @@ function addTrendsSection(nav     , sections     ) {
       }
 
       // --- Shares of the window ----------------------------------------------------------------------
-      // Power samples are added up as energy.
       const step = Number(body.stepSeconds) || 0;
       const each = p.summable() ? 1 : p.addsAsEnergy() ? step / 3_600_000 : 0;
       if (each) {
@@ -14172,7 +14169,7 @@ function addTrendsSection(nav     , sections     ) {
         }
       }
 
-      // --- Where the energy came from -------------------------------------------------------------
+      // --- Energy sources ----------------------------------------------------------------------
       const supplyLines         = [];
       ([['solar', 'Solar'], ['battery', 'Battery out'], ['grid', 'Grid import']]                      )
         .forEach(([k, label]) => {
@@ -14193,7 +14190,7 @@ function addTrendsSection(nav     , sections     ) {
         drawn++;
       }
 
-      // --- The same thing as a table ---------------------------------------------------------------
+      // --- Table -------------------------------------------------------------------------------
       tableBox.innerHTML = '';
       const positive = (list       ) => sumOf(list).map(v => (v == null ? null : Math.abs(v)));
       const resetOn = (list       ) => days.map((_, d) => list.some((x     ) => x.reset?.[d]));
@@ -16575,7 +16572,7 @@ async function loadPluginPages() {
   } catch { pluginPages = []; }
 }
 
-/// A page's mount function, its styles already in the document.
+/// A page's mount function, with its styles loaded.
 async function fetchPluginPage(integration        , id        )                                            {
   const base = `/api/integrations/${encodeURIComponent(integration)}/pages/${encodeURIComponent(id)}`;
   const [js, css] = await Promise.all([fetch(base + '.js', { cache: 'no-cache' }).then(r => r.ok ? r.text() : Promise.reject(new Error('HTTP ' + r.status))),
@@ -16611,8 +16608,7 @@ function pluginPageTool(p            ) {
       activate(link, sec);
       const first = !page;
       await mount();
-      // A page mounted just now missed the activation: let it pick up the header's time, and drop the
-      // "live only" banner if it follows that time.
+      // A page mounted late still gets the header's time.
       if (first) try { window.dispatchEvent?.(new CustomEvent('rpdu:activate')); } catch { /* no CustomEvent */ }
       page?.show?.();
     };
@@ -16621,12 +16617,12 @@ function pluginPageTool(p            ) {
 }
 
 // ── full-page.ts ────────────────────────────────────────────────
-// A plugin's page on its own, in place of the shell.
+// Full-screen plugin pages.
 
-/// "{integration}/{page}" when the server opened this address as a plugin's page.
+/// "{integration}/{page}" when this address is a plugin page.
 const fullPageId = ()         => (document.querySelector?.('meta[name="full-page"]')       )?.content || '';
 
-/// Flow with its settings fixed, filling `into`.
+/// Flow with fixed settings.
 function flowView(into     , fixed           ) {
   const page = addFlowSection(el('nav'), el('div'), fixed);
   page.sec.classList.add('flow-fixed');
@@ -16634,7 +16630,7 @@ function flowView(into     , fixed           ) {
   return page;
 }
 
-/// Another plugin's page filling `into`, with `fixed` in place of what this browser remembers.
+/// Another plugin's page with `fixed` settings.
 async function pluginView(into     , integration        , id        , fixed                        ) {
   const mount = await fetchPluginPage(integration, id);
   const sec = el('div', { class: 'section active' });
@@ -16721,7 +16717,7 @@ function scalarInput(node     , obj     )      {
     if (obj[node.key] != null) el.value = obj[node.key];
     else if (node.default != null) el.value = node.default;
     if (node.default != null) el.placeholder = node.default;
-    // Checked as it is typed; an emptied setting goes back to its default.
+    // Validated while typing; empty resets to the default.
     el.oninput = el.onchange = () => {
       obj[node.key] = el.value !== '' ? Number(el.value) : node.default != null ? undefined : null;
       touched();
@@ -16731,7 +16727,7 @@ function scalarInput(node     , obj     )      {
     if (obj[node.key] != null) el.value = obj[node.key];
     el.onchange = () => { obj[node.key] = el.value === '' ? null : el.value; touched(); };
   }
-  // Settings whose "off" would lock the GUI out are shown disabled (schema notEditableReason).
+  // Read-only settings (schema notEditableReason).
   if (node.notEditableReason) {
     el.disabled = true;
     el.title = node.notEditableReason;
@@ -16748,8 +16744,7 @@ function switchWrap(input     ) {
   return wrap;
 }
 
-// Render an object's properties: scalars in a multi-column grid, collections full-width.
-// `path` locates `target` in the config document.
+// Render an object's properties. `path` is its place in the config.
 function renderObjectBody(properties       , target     , container     , path           = []) {
   const isComplex = (c     ) => c.type === 'object' || c.type === 'list' || c.type === 'dictionary';
   properties = (properties || []).filter(c => !c.hidden);
@@ -16757,7 +16752,7 @@ function renderObjectBody(properties       , target     , container     , path  
   const complex = properties.filter(isComplex);
   const fields = new Map             ();
 
-  // Schema-grouped settings render together in a box, in first-appearance order.
+  // Grouped settings share a box, in order of appearance.
   const into = (list       , host     ) => {
     const grid = document.createElement('div'); grid.className = 'grid';
     list.forEach(child => {
@@ -16783,7 +16778,7 @@ function renderObjectBody(properties       , target     , container     , path  
   complex.forEach(child => renderNode(child, target, container, path));
 }
 
-// Shown only when another setting has a given value (schema visibleWhen).
+// Shown only for given values of another setting (schema visibleWhen).
 function wireVisibility(props       , target     , fields                  ) {
   props.filter(p => p.visibleWhen).forEach(p => {
     const field = fields.get(p.key);
@@ -16804,12 +16799,12 @@ let visibilitySyncs                 = [];
 let visibilityOff      = null;
 const runVisibilitySyncs = () => visibilitySyncs.forEach(s => s());
 
-// Re-evaluate feature-hidden nav entries on page change; registered once.
+// Update hidden nav entries on page change.
 window.addEventListener?.('rpdu:activate', runVisibilitySyncs);
 
 function show(elm     , on         ) { elm.classList[on ? 'remove' : 'add']('is-hidden'); }
 
-/// PreferEmonCms -> "Prefer EmonCMS"; acronyms are restored after the split.
+/// "PreferEmonCms" to "Prefer EmonCMS".
 function humanise(value        ) {
   return value
     .replace(/([a-z])([A-Z])/g, '$1 $2')
@@ -16817,7 +16812,7 @@ function humanise(value        ) {
     .replace(/^./, c => c.toUpperCase());
 }
 
-/// A radio group for a small closed set, each choice with its own tooltip.
+/// A radio group with a tooltip per choice.
 function radioGroup(node     , obj     ) {
   const wrap = document.createElement('div');
   wrap.className = 'radio-group';
@@ -16881,7 +16876,7 @@ function renderNode(node     , obj     , container     , path           = []) {
     f.dataset.key = node.key;
     // Config path of this control, for devtools and checks.
     f.dataset.path = here.join('.');
-    // A blank label means something beside the control already names it.
+    // Blank label: the control is already named.
     if (node.label !== '') { const lab = document.createElement('label'); lab.textContent = node.label; f.appendChild(lab); }
     if (node.description) { const d = document.createElement('div'); d.className = 'desc'; d.textContent = node.description; f.appendChild(d); }
     const input = node.radio ? radioGroup(node, obj) : scalarInput(node, obj);
@@ -16899,31 +16894,31 @@ function renderNode(node     , obj     , container     , path           = []) {
   }
 }
 
-// A templated field's placeholders: what each means, an example, and a preview of the result.
+// A template field's placeholders, example and preview.
 function templateVarChips(vars          , input     , _obj     , node     ) {
   return templateHelp(input, vars, { blankTemplate: typeof node.default === 'string' ? node.default : undefined });
 }
 
-/// The same schema minus the field that names the entry, which is shown as its heading instead.
+/// The schema without the field shown as the heading.
 function withoutKey(valueSchema     , key        ) {
   if (!valueSchema || valueSchema.type !== 'object' || !valueSchema.properties) return valueSchema;
   return Object.assign({}, valueSchema, { properties: valueSchema.properties.filter((p     ) => p.key !== key) });
 }
 
-/// A measurement type as it is written down, in the words the rest of the GUI uses for it.
+/// A measurement type's display name.
 const TYPE_LABELS                         = {
   realpower: 'Power', apparentpower: 'Apparent power', energy: 'Energy', energy_d: 'Energy Daily',
   current: 'Current', voltage: 'Voltage', frequency: 'Frequency', powerfactor: 'Power factor',
 };
 function labelFor(value        ) { return TYPE_LABELS[value] || value; }
 
-// Render a dictionary/list element's value; `path` addresses the element.
+// Render a dictionary or list element.
 /// Returns the node the control is bound to.
 function renderValue(valueSchema     , holder     , keyName     , container     , path          , inline = false) {
   const node = Object.assign({}, valueSchema, { key: keyName, label: inline ? '' : 'value' });
   if (node.type === 'object') {
     const target = ensure(holder, keyName, {});
-    // A dictionary/list entry's fields (e.g. each PDU instance): scalars in columns, collections full-width.
+    // A dictionary or list entry's fields.
     renderObjectBody(node.properties, target, container, path);
   } else {
     renderNode(node, holder, container, path.slice(0, -1));
@@ -16941,7 +16936,7 @@ function renderMap(node     , mapObj     , path          ) {
   }
   const entries = document.createElement('div'); fs.appendChild(entries);
 
-  // A map of scalars renders one row per entry; a map of objects renders cards.
+  // Scalar maps render rows; object maps render cards.
   const inline = !node.valueSchema || node.valueSchema.type !== 'object';
 
   const drawEntry = (key        ) => {
@@ -17035,7 +17030,7 @@ function renderList(node     , arr       , path          ) {
   }
 
   const entries = document.createElement('div'); fs.appendChild(entries);
-  // A fixed list: entries are titled by fixedListKey, with no Add or Remove.
+  // A fixed list, titled by fixedListKey: no Add or Remove.
   const fixedKey                     = node.fixedListKey;
   const draw = (idx        ) => {
     const wrap = document.createElement('div'); wrap.className = 'list-entry';
@@ -17048,7 +17043,7 @@ function renderList(node     , arr       , path          ) {
       const del = btn('Remove', 'danger');
       del.onclick = () => { arr.splice(idx, 1); rebuild(); refreshDirty(); };
       wrap.appendChild(del);
-      // A plugin list entry (e.g. Plugins.kasa.Devices[n]) can be tested alone, unsaved.
+      // A plugin list entry can be tested before saving.
       if (path[0] === 'Plugins' && path.length === 3) {
         const [, pid, listKey] = path;
         const test = btn('Test');
@@ -17074,17 +17069,15 @@ function renderList(node     , arr       , path          ) {
   return fs;
 }
 
-// Nav groups; ungrouped schema sections fall into System. The pages for reading data come first, setup after.
-/// `after` names the schema section(s) a tool follows; without it a tool goes to the end of its group.
-/// `pdu` drops a tool when the Vertiv plugin is not loaded.
-/// `page` holds a plugin page's place; it is dropped when that plugin is not loaded.
+// Nav groups. Ungrouped sections go to System.
+/// `after`: section(s) a tool follows. `pdu`: needs the Vertiv plugin. `page`: a plugin page's place.
 
 /** Anchors for the PDU tabs, in order of preference. */
 const PDU_BLOCK = ['Overrides', 'Pdus'];
 const NAV_GROUPS                                        = [
   { title: 'Dashboards', items: [{ tool: addEnergyOverviewSection }, { tool: addFlowSection }, { tool: addLiveDataSection, pdu: true }, { tool: addTrendsSection }, { tool: addNodeTrendsSection }, { tool: addPanelScheduleSection }, { page: 'locations' }, { page: 'floor-plans' }, { page: 'solar-array' }] },
   { title: 'Tools', items: [{ tool: addCircuitFinderSection }, { tool: addNodeDataSection }] },
-  // Flow's Hierarchy and Settings pages join this group too (see FLOW_SETUP_GROUP).
+  // Flow's Hierarchy and Settings pages join this group (see FLOW_SETUP_GROUP).
   { title: 'Energy Setup', items: [{ tool: addNodesSection }, { tool: addGroupsSection, child: true }, { tool: addBalanceSection, child: true }, { tool: addTagsSection }] },
   // Sources: the PDU tabs are children of the Vertiv rPDU page.
   { title: 'Sources', items: [{ tool: addControlSection, child: true, after: PDU_BLOCK, pdu: true }, { tool: addPathsSection, child: true, after: PDU_BLOCK, pdu: true }] },
@@ -17092,13 +17085,13 @@ const NAV_GROUPS                                        = [
   { title: 'Destinations', items: [{ tool: addHaEnergySection, child: true, after: 'HomeAssistant' }] },
   { title: 'System', items: [{ tool: addHomeSection }, { tool: addPluginsSection }, { tool: addExportSection }, { tool: addDiagnosticsSection }] },
 ];
-/** Group titles plugins may still declare, mapped to where those pages now live. */
+/** Old plugin group titles and where they moved. */
 const NAV_GROUP_ALIASES                         = { 'Energy Flow': 'Energy Setup' };
 
 // Display-label fixes, keyed by schema section key.
 const LABEL_OVERRIDES                         = { Pdus: 'Vertiv rPDU', Api: 'API', Gui: 'GUI', Modbus: 'Modbus TCP', HomeAssistant: 'Home Assistant' };
 
-// A leading glyph per schema-driven page; unlisted sections get the neutral bullet.
+// Icon per page; a bullet otherwise.
 const NAV_ICONS                         = {
   'Vertiv rPDU': '▤', 'Overrides': '✎', 'MQTT': '⇅', 'Modbus TCP': '⧉', 'EmonCMS': '▦',
   'Home Assistant': '⌂', 'Prometheus': '◎', 'GUI': '▭', 'API': '⚙',
@@ -17106,7 +17099,7 @@ const NAV_ICONS                         = {
 };
 function navIcon(label        ) { return NAV_ICONS[label] || '•'; }
 
-// A collapsible nav group; returns the container its links are appended into.
+// A collapsible nav group; returns the link container.
 function navGroup(nav     , title        ) {
   const wrap = el('div', { class: 'nav-group-wrap' });
   const header = el('div', { class: 'nav-group', text: title });
@@ -17142,7 +17135,7 @@ function historyBox(sec     , name        ) {
   return box;
 }
 
-// Link to the EmonCMS export page, whose feeds EmonCMS history reads.
+// Link to the EmonCMS export page.
 function wireHistoryProvider(sec     ) {
   const wrap = el('div', { class: 'desc feature-pointer' });
   wrap.appendChild(el('span', { text: 'EmonCMS history reads the feeds the EmonCMS export writes. Its server, API key and feed names are configured on the EmonCMS page. ' }));
@@ -17155,7 +17148,7 @@ function wireHistoryProvider(sec     ) {
   sync();
   visibilitySyncs.push(sync);
 
-  // An empty LocalPath resolves at runtime; show where readings actually go.
+  // Show the resolved path when LocalPath is empty.
   const where = el('div', { class: 'history-facts' });
   historyBox(sec, 'Local storage').appendChild(where);
   api('/api/history/store').then((r     ) => {
@@ -17172,7 +17165,7 @@ function wireHistoryProvider(sec     ) {
   }).catch(() => { where.hidden = true; });
 
   historyBox(sec, 'Retention').appendChild(historyStoredPanel(sec));
-  // Their switches moved into the table.
+  // Shown in the table instead.
   const emptied = historyBox(sec, 'Summaries');
   emptied.remove();
   historyBox(sec, 'Copy history').appendChild(historyCopyPanel());
@@ -17197,7 +17190,7 @@ function duration(ms        ) {
 }
 
 const SUMMARY_HOLDS = 'min, max, avg, last, p90, energy total';
-/// The sets the store keeps: what each holds, its settings, and what clearing it means.
+/// The stored sets: contents, settings and what clearing does.
 const STORED_SETS = [
   { name: 'raw', label: 'Raw', holds: 'every reading', keep: 'LocalRawKeepDays', summary: false,
     lost: 'Peaks shorter than a minute that are not in a finished day yet are lost. Minute and longer figures stay.' },
@@ -17214,7 +17207,7 @@ const STORED_SETS = [
   { name: 'year', label: 'Year', holds: SUMMARY_HOLDS, keep: 'LocalYearKeepDays', on: 'LocalYearSummaries', summary: true, next: (d      ) => new Date(d.getFullYear() + 1, 0, 1) },
 ];
 
-/// One Day row: its min, max, avg and p90 are stored in files of their own.
+/// Day statistics have their own files.
 function storedRow(tiers       , name        ) {
   const t = tiers.find(x => x.name === name), extra = name === 'day' && tiers.find(x => x.name === 'daystats');
   return !t || !extra ? t : {
@@ -17225,14 +17218,14 @@ function storedRow(tiers       , name        ) {
 
 const byteText = (n        ) => n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`;
 
-/// When an empty month or year row gets its first record, or a dash when the readings go back further.
+/// When an empty month or year row gets its first record, or a dash.
 function firstSaved(next                   , tiers       ) {
   const oldest = tiers.map(t => t.oldest).filter(Boolean).sort()[0];
   if (!oldest || next(new Date(oldest)) <= new Date()) return '—';
   return `First saved ${next(new Date()).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}`;
 }
 
-/// A row per stored set: its settings, what it holds, and clearing or rebuilding it.
+/// A row per stored set.
 function historyStoredPanel(sec     ) {
   const wrap = el('div', { class: 'history-stored' });
   const facts = el('div', { class: 'history-facts' });
@@ -17251,7 +17244,7 @@ function historyStoredPanel(sec     ) {
 
   const rows = STORED_SETS.map(set => {
     const cells = Array.from({ length: 5 }, (_, i) => el('td', { class: i < 4 ? 'num' : '' }));
-    // The settings' own fields, moved here from the form.
+    // Fields moved from the form.
     const place = (key         ) => {
       const cell = el('td'), field      = key && fields.find((f     ) => f.dataset?.key === key);
       if (field) { cell.title = field.querySelector('.desc')?.textContent || ''; cell.appendChild(field); }
@@ -17269,7 +17262,7 @@ function historyStoredPanel(sec     ) {
     const locked = [on.input, keep.input].map(i => !!i?.disabled);
     const sync = () => {
       if (on.input) on.input.disabled = locked[0] || !local();
-      // One out of range stays editable, so it can be put right.
+      // Out-of-range fields stay editable.
       const wrong = !!keep.input && keep.input.value !== '' && Number(keep.input.value) < Number(keep.input.min);
       if (keep.input) keep.input.disabled = locked[1] || (!wrong && (!local() || on.input?.checked === false));
     };
@@ -17350,7 +17343,7 @@ function historyStoredPanel(sec     ) {
   return wrap;
 }
 
-// Copy every node's history from one backend into another; only what the destination lacks is written.
+// Copy history between backends; fills gaps only.
 function historyCopyPanel() {
   const wrap = el('div');
   const from = el('select')                     ;
@@ -17363,7 +17356,7 @@ function historyCopyPanel() {
   const conflictNote = el('div', { class: 'desc' });
   conflictNote.hidden = true;
   let backends        = [];
-  // Replacing is only offered where the destination can actually replace a reading.
+  // Replace is offered only where supported.
   const syncConflicts = () => {
     const why = backends.find((x     ) => x.id === to.value)?.replace;
     replace.disabled = !!why;
@@ -17453,7 +17446,7 @@ function historyCopyPanel() {
   return wrap;
 }
 
-// A disabled feature's settings page is still built, but its nav entry is hidden.
+// Disabled features are hidden from the nav.
 function hideWhileOff(link     , sectionKey        , feature     ) {
   const sync = () => {
     const cur = (state.data[sectionKey] || {})[feature.key];
@@ -17465,11 +17458,11 @@ function hideWhileOff(link     , sectionKey        , feature     ) {
   visibilitySyncs.push(sync);
 }
 
-// Render one schema-driven config section (nav link + panel); returns the nav link.
+// Render one config section; returns the nav link.
 function renderConfigSection(node     , nav     , sections     ) {
   const label = LABEL_OVERRIDES[node.key] || node.label;
   const link = navLink(nav, label, navIcon(label));
-  // The document section this page edits, for the nav's pending-edit count.
+  // Section this page edits, for the pending-edit count.
   link.dataset.section = node.key;
   const sec = document.createElement('div'); sec.className = 'section'; sections.appendChild(sec);
   const h = document.createElement('h2'); h.textContent = label; sec.appendChild(h);
@@ -17492,7 +17485,7 @@ function renderConfigSection(node     , nav     , sections     ) {
     if (node.type === 'object') {
       ensure(state.data, node.key, {});
       let props = node.properties;
-      // A feature's on/off switch lives on the Features page, so it is removed here.
+      // The on/off switch is on the Features page.
       const feature = featureToggle(node);
       if (feature) {
         props = (props || []).filter((p     ) => p !== feature);
@@ -17538,9 +17531,9 @@ function build() {
   if (noPdu) PDU_BLOCK.forEach(k => HIDDEN.add(k));
   // The EmonCMS page needs the EmonCMS plugin.
   if (!integrationIds.has('emoncms')) HIDDEN.add('EmonCMS');
-  // A plugin whose own pages edit its settings has no separate settings form.
+  // Skip plugins whose own pages edit their settings.
   pluginPages.forEach(p => { if ((p.configSection || '').split(',').includes(`Plugins.${p.integration}`)) HIDDEN.add(p.integration); });
-  // Schema sections are placed by their declared group (System if none); tools follow them.
+  // Sections go to their group (System if none); tools follow.
   const navGroups = NAV_GROUPS.map(g => ({ title: g.title, items: []              }));
   const groupFor = (title        ) => navGroups.find(g => g.title === title) ?? navGroups.find(g => g.title === 'System') ;
 
@@ -17556,14 +17549,14 @@ function build() {
     placed.add(p);
     return [{ tool: pluginPageTool(p) }];
   }));
-  // A plugin page in the group of its plugin's settings follows them.
+  // A plugin page follows its plugin's settings.
   pluginPages.filter(p => !placed.has(p)).forEach(p => {
     const gi = NAV_GROUPS.findIndex(g => g.title === (NAV_GROUP_ALIASES[p.group] ?? p.group));
     const own = gi >= 0 && navGroups[gi].items.some(x => 'schema' in x && x.schema === p.integration);
     (navItems[gi] ?? navItems[navItems.length - 1]).push(own ? { tool: pluginPageTool(p), child: true, after: p.integration } : { tool: pluginPageTool(p) });
   });
   navItems.forEach((list, i) => list.forEach(it => {
-    // Place a tool after its first present anchor, behind tools already there; otherwise at the end.
+    // Place a tool after its first anchor, or at the end.
     const items = navGroups[i].items;
     const after = 'after' in it && it.after ? ([]            ).concat(it.after) : [];
     let at = -1;
@@ -17597,7 +17590,7 @@ function build() {
     }
   }
 
-  // A page built alongside another can ask to be listed in a different group.
+  // A page can be listed in another group.
   ([...nav.querySelectorAll('a')]         ).forEach((a     ) => {
     const home = a.dataset?.navGroup && containers.get(a.dataset.navGroup);
     if (home) { a.classList.remove('nav-child'); home.appendChild(a); }
@@ -17631,13 +17624,13 @@ function wireNavBadges(nav     ) {
   }));
 }
 
-// In the Gui section, grey out the auth fields that don't apply to the selected AuthType.
+// Disable auth fields that do not apply to the AuthType.
 function wireGuiAuth(sec     ) {
   const oidcFs = [...sec.querySelectorAll('fieldset')].find((fs     ) => fs.querySelector('legend')?.textContent === 'Oidc')       ;
-  // The AuthType dropdown is the only select in the Gui section (outside the Oidc fieldset).
+  // The only select in the Gui section outside Oidc.
   const authSelect = [...sec.querySelectorAll('.field select')].find((s     ) => !oidcFs || !oidcFs.contains(s))       ;
   if (!authSelect) return;
-  // Basic-auth fields = text/password inputs of the Gui section, outside the Oidc fieldset.
+  // Basic-auth fields, outside Oidc.
   const basicInputs = [...sec.querySelectorAll('.field input')].filter((i     ) => (!oidcFs || !oidcFs.contains(i)) && (i.type === 'text' || i.type === 'password'));
   const oidcInputs = oidcFs ? [...oidcFs.querySelectorAll('input, select, textarea')] : [];
   const setOff = (els       , off         ) => els.forEach((e     ) => { e.disabled = off; e.style.opacity = off ? '0.5' : '1'; });
@@ -17650,14 +17643,14 @@ function wireGuiAuth(sec     ) {
   apply();
 }
 
-// In the EmonCMS section, hide the fields that don't apply to the selected Transport (Http vs Mqtt).
+// Hide EmonCMS fields that do not apply to the Transport.
 function wireEmonCmsTransport(sec     ) {
   const fields = [...sec.querySelectorAll('.field')]         ;
   const field = (label        ) => fields.find(f => f.querySelector('label')?.textContent === label);
   const transportSel = field('Transport')?.querySelector('select');
   if (!transportSel) return;
   const mqttOnly = ['MqttBaseTopic', 'MqttTopicTemplate'].map(field).filter(Boolean);
-  // Url/ApiKey are needed for HTTP transport and feed auto-config; Path is HTTP only.
+  // Url and ApiKey: HTTP and feed setup. Path: HTTP only.
   const urlKey = ['Url', 'ApiKey'].map(field).filter(Boolean);
   const pathField = field('Path');
   const feedsAuto = field('AutoConfigure')?.querySelector('input[type=checkbox]');
@@ -17672,7 +17665,7 @@ function wireEmonCmsTransport(sec     ) {
   apply();
 }
 
-// Show the OpenAPI/Scalar doc URLs, built from this page's hostname and the API port.
+// OpenAPI and Scalar URLs, from this hostname and the API port.
 function wireApiDocs(sec     ) {
   const fields = [...sec.querySelectorAll('.field')]         ;
   const field = (label        ) => fields.find(f => f.querySelector('label')?.textContent === label);
@@ -17740,7 +17733,7 @@ function wireOperatorCheck(sec     ) {
   sec.appendChild(box);
 
   const show = (u     ) => {
-    // Colour from the reported severity; `available` is the fallback for legacy reports.
+    // Colour by severity; `available` is for older reports.
     const msg = u?.message || (u?.available ? 'Update available.' : 'Up to date.');
     const sev = u?.severity ?? (u?.available ? 'UpdateAvailable' : 'Ok');
     if (sev === 'UpdateAvailable') { result.style.color = 'var(--warn, #fa4)'; result.textContent = '↑ ' + msg; }
@@ -17824,7 +17817,7 @@ function wireOperatorSwitch(sec     ) {
   }).catch(() => { desc.textContent = 'Could not load available versions.'; sel.style.display = 'none'; switchBtn.style.display = 'none'; forceBtn.style.display = 'none'; });
 }
 
-// A link to the configured system, shown only when a URL is set; href resolved on each visit.
+// A link to the configured system, when a URL is set.
 function externalLink(label        , href                     , hint        ) {
   const a      = el('a', { class: 'ext-link', target: '_blank', rel: 'noopener', title: hint }, label + ' ↗');
   const sync = () => {

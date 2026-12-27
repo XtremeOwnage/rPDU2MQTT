@@ -1,4 +1,4 @@
-// A plugin's page on its own, in place of the shell.
+// Full-screen plugin pages.
 import { el, formatNum } from './helpers.js';
 import { state } from './state.js';
 import { subscribeLive, realtimeLive, onRealtimeState } from './realtime.js';
@@ -7,10 +7,10 @@ import { homeEnergy, selfSufficiencyPct, netSelfProducedPct, shareBand, sumKnown
 import { addFlowSection, type FixedFlow } from './sections/flow.js';
 import { fetchPluginPage, pluginPageHost } from './plugin-pages.js';
 
-/// "{integration}/{page}" when the server opened this address as a plugin's page.
+/// "{integration}/{page}" when this address is a plugin page.
 export const fullPageId = (): string => (document.querySelector?.('meta[name="full-page"]') as any)?.content || '';
 
-/// Flow with its settings fixed, filling `into`.
+/// Flow with fixed settings.
 function flowView(into: any, fixed: FixedFlow) {
   const page = addFlowSection(el('nav'), el('div'), fixed);
   page.sec.classList.add('flow-fixed');
@@ -18,7 +18,7 @@ function flowView(into: any, fixed: FixedFlow) {
   return page;
 }
 
-/// Another plugin's page filling `into`, with `fixed` in place of what this browser remembers.
+/// Another plugin's page with `fixed` settings.
 async function pluginView(into: any, integration: string, id: string, fixed: Record<string, string>) {
   const mount = await fetchPluginPage(integration, id);
   const sec = el('div', { class: 'section active' });

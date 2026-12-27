@@ -2,7 +2,7 @@ using rPDU2MQTT.Classes;
 
 namespace rPDU2MQTT.Core.Flow;
 
-/// <summary>The history backend's current value for a node with no live reading. Goes last in the composite.</summary>
+/// <summary>History's current value for nodes with no live reading. Must be last in the composite.</summary>
 public sealed class HistoryValueSource : IFlowValueSource, IDisposable
 {
     private readonly IMeasurementHistory history;
@@ -16,7 +16,7 @@ public sealed class HistoryValueSource : IFlowValueSource, IDisposable
     private DateTime fetchedAt = DateTime.MinValue;
     private Timer? timer;
 
-    /// <param name="nodesToRead">The nodes to ask about, read on every refresh.</param>
+    /// <param name="nodesToRead">Nodes to read on every refresh.</param>
     public HistoryValueSource(
         IMeasurementHistory history, Config cfg, Func<IReadOnlyCollection<string>> nodesToRead, TimeSpan? refresh = null)
     {
@@ -26,21 +26,21 @@ public sealed class HistoryValueSource : IFlowValueSource, IDisposable
         this.refresh = refresh ?? TimeSpan.FromSeconds(60);
     }
 
-    /// <summary>Begin refreshing. Until the first fetch completes this source simply has nothing.</summary>
+    /// <summary>Start refreshing.</summary>
     public void Start()
         => timer ??= new Timer(async _ => await RefreshAsync(CancellationToken.None), null, TimeSpan.Zero, refresh);
 
     public bool TryGetValue(string nodeId, string metric, out double value)
     {
         value = 0;
-        // The local store only holds what was read live, so it would feed itself a stopped reading forever.
+        // The local store would repeat a stopped live reading.
         if (history.Id == "local") return false;
         // Nothing fetched in the last two refreshes.
         if (byMetric.Count == 0 || DateTime.UtcNow - fetchedAt > refresh * 2) return false;
         return byMetric.TryGetValue(metric, out var nodes) && nodes.TryGetValue(nodeId, out value);
     }
 
-    /// <summary>Fetch the latest stored value for every node being read. Public so a test can drive it.</summary>
+    /// <summary>Fetch the latest stored values. Public for tests.</summary>
     public async Task RefreshAsync(CancellationToken ct)
     {
         if (!await gate.WaitAsync(0, ct)) return;   // a slow backend must not queue refreshes behind itself

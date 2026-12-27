@@ -27,7 +27,7 @@ using rPDU2MQTT.Startup.ConfigSources;
 
 namespace rPDU2MQTT.Services.Gui;
 
-/// <summary>Embedded web GUI for viewing, editing and testing the configuration.</summary>
+/// <summary>Web GUI for the configuration.</summary>
 public sealed partial class GuiService : IHostedService, IAsyncDisposable
 {
     private readonly Config config;
@@ -112,7 +112,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
 
     private const string NoPdu = "No PDU instance configured.";
 
-    /// <summary>Current data for an instance from the snapshot cache, else a direct poll.</summary>
+    /// <summary>Instance data from the snapshot cache, else a direct poll.</summary>
     private async Task<Models.PDU.PduData> ResolveData(string id, Core.Integrations.IPduInstance? pdu, CancellationToken ct, bool plugins = true)
     {
         var own = snapshots.Get(id)?.Data ?? (pdu is null ? new Models.PDU.PduData() : await pdu.ReadAsync(ct));
@@ -125,14 +125,14 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
         return merged;
     }
 
-    /// <summary>Devices reported by plugins, with the instance that reported each.</summary>
+    /// <summary>Plugin devices, with their instance.</summary>
     private IEnumerable<(string InstanceId, Models.PDU.Device Device)> PluginDevices() =>
         snapshots.All
             .Where(s => s.Data.PDUs.Length == 0 && !registry.All.ContainsKey(s.InstanceId))
             .OrderBy(s => s.InstanceId, StringComparer.OrdinalIgnoreCase)
             .SelectMany(s => s.Data.Devices.Select(d => (s.InstanceId, d)));
 
-    /// <summary>The outlet actions a plugin device accepts: none when it is monitor only.</summary>
+    /// <summary>Outlet actions a plugin device accepts; none when monitor only.</summary>
     private string[] PluginActions(string instanceId, Models.PDU.Device device)
     {
         if (!device.Controllable) return [];
@@ -147,7 +147,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
             ? requested
             : registry.PrimaryId ?? Config.DefaultInstanceKey;
 
-    /// <summary>Resolve the PDU and its config from <c>?instance=</c> or a body field.</summary>
+    /// <summary>The PDU and config from <c>?instance=</c> or a body field.</summary>
     private (string Id, Core.Integrations.IPduInstance? Pdu, Models.Config.PduConfig Cfg) ResolveInstance(string? requested)
     {
         var id = ResolveInstanceId(requested);
@@ -159,7 +159,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
     private const string TrustedClientKey = "rpdu2mqtt.trusted-client";
     private const string ViewerKey = "rpdu2mqtt.viewer";
 
-    /// <summary>The request is from a trusted network and not signed in: read-only access.</summary>
+    /// <summary>From a trusted network and not signed in: read-only.</summary>
     internal static bool IsViewer(HttpContext ctx) => ctx.Items.ContainsKey(ViewerKey);
 
     /// <summary>Gui.AuthType is None.</summary>
@@ -201,10 +201,10 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = Array.Empty<string>() });
         builder.Logging.ClearProviders();
         builder.WebHost.UseUrls($"http://*:{gui.Port}");
-        // Raise Kestrel's 32 KB header cap; cookies otherwise trigger 431.
+        // Raise Kestrel's 32 KB header limit; large cookies return 431.
         builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestHeadersTotalSize = 64 * 1024);
 
-        // Must precede auth wiring: the cookie handler captures the key ring at build time.
+        // Before auth: the cookie handler reads the key ring at build time.
         ConfigureDataProtection(builder);
 
         if (UseOidc)
@@ -313,7 +313,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
             foreach (var scope in (oidc.Scopes ?? "openid profile email").Split(' ', StringSplitOptions.RemoveEmptyEntries))
                 o.Scope.Add(scope);
 
-            // Some providers sign the id_token with HS256, whose key is not in JWKS.
+            // Some providers sign the id_token with HS256, which is not in JWKS.
             if (!string.IsNullOrEmpty(oidc.ClientSecret))
                 o.TokenValidationParameters.IssuerSigningKey =
                     new Microsoft.IdentityModel.Tokens.SymmetricSecurityKey(Encoding.UTF8.GetBytes(oidc.ClientSecret));
@@ -384,7 +384,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
     /// <summary>Identifies this process, distinct from the build version.</summary>
     private static readonly string Instance = Guid.NewGuid().ToString("N")[..12];
 
-    /// <summary>Header state: version, config, MQTT and operator update report.</summary>
+    /// <summary>Header state: version, config, MQTT and updates.</summary>
     private async Task<object> BuildStatusAsync(string? user, CancellationToken ct, bool? readOnly = null) => new
     {
         version = Version,
@@ -405,7 +405,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
         restart = new { required = pending.Required, settings = pending.Settings },
     };
 
-    /// <summary>Retained discovery configs under our prefix that this build would not publish today.</summary>
+    /// <summary>Retained discovery configs this build would not publish.</summary>
     private async Task<IReadOnlyList<string>> OrphanedDiscoveryAsync()
     {
         var prefix = config.HASS.DiscoveryTopic;
@@ -415,7 +415,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
         index.Renew(prefix.Trim().Trim('/') + "/#");
         var retained = (index.Search(null, 5000)).Select(t => t.Topic).ToList();
 
-        // What the exporter would publish now: non-synthetic tiers not covered by native PDU discovery.
+        // Nodes the exporter publishes, except those with PDU discovery.
         var merged = new Models.PDU.PduData();
         foreach (var s in snapshots.All) merged.Devices.AddRange(s.Data.Devices);
 
@@ -461,7 +461,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
         catch (Exception ex) { return new { ok = false, message = ex.Message }; }
     }
 
-    /// <summary>Current readings for one instance, flat and pivoted, plus OneView group rollups.</summary>
+    /// <summary>Current readings for one instance, with OneView groups.</summary>
     private async Task<object> BuildLiveDataAsync(string? instance, CancellationToken ct)
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -519,7 +519,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
         }
     }
 
-    /// <summary>One value per node per day across a window, or per week, month or year.</summary>
+    /// <summary>One value per node per day, week, month or year.</summary>
     private async Task<object> BuildSeriesAsync(string? instance, string metric, IReadOnlyList<DateTime> when,
                                                 IReadOnlyList<string>? labels, string? partialLabel, CancellationToken ct,
                                                 int? requestedStepSeconds = null, IReadOnlyCollection<string>? only = null, bool legs = false,
@@ -538,8 +538,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
 
             var shape = FlowGraphBuilder.Build(data, config.EnergyFlow, metric, live);
             var lanes = FlowLanes.For(shape.Nodes);
-            // ?nodes=a,b limits the series to those nodes, for a caller that charts only a few.
-            // A breaker's id can hold a comma itself ("breaker:main:1,3").
+            // ?nodes=a,b limits the series. Breaker ids can hold a comma ("breaker:main:1,3").
             var wanted = $",{string.Join(',', only ?? [])},";
             if (only is { Count: > 0 }) lanes = lanes.Where(l => wanted.Contains($",{l.Id},", StringComparison.OrdinalIgnoreCase)).ToList();
             if (legs)
@@ -557,7 +556,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
             var stepSeconds = when.Count > 1 ? (int)(when[1] - when[0]).TotalSeconds : 0;
             var startHour = config.EnergyFlow.Aggregation.PeriodStartHour;
 
-            // The stretch each value covers.
+            // The time each value covers.
             List<(DateTime From, DateTime To)> stretches;
             if (labels is not null)
             {
@@ -599,7 +598,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                 var energy = new EnergyShape(shape, config.EnergyFlow);
                 var groups = EnergyTotals.Group(span, [.. when.Zip(labels!, (at, day) => (at, day, day != partialLabel))]);
                 var totals = await energyTotals!.ReadAsync(energy, [.. lanes.Select(l => l.Id)], [.. groups.Select(g => g.Days)], DateTime.UtcNow, cts.Token);
-                // Periods before the first reading are left out.
+                // Skip periods before the first reading.
                 var began = totals.TakeWhile(t => t.Values.Count == 0).Count();
                 if (began > 0 && began < groups.Count) (groups, totals) = ([.. groups.Skip(began)], [.. totals.Skip(began)]);
                 perDay = [.. totals.Select(t => t.Values)];
@@ -610,7 +609,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
             }
             else
             {
-                // An untracked node's recorded energy is derived, so it is rebuilt from the nodes around it.
+                // Untracked energy is calculated from the surrounding nodes.
                 var differenced = UntrackedSeries.Differenced(metric, labels is not null);
                 var untracked = differenced || daily
                     ? UntrackedSeries.For(shape, UntrackedSeries.Slices(shape, config.EnergyFlow))
@@ -625,7 +624,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                 perDay = daily ? UntrackedSeries.ApplyDaily(untracked, filled) : UntrackedSeries.Apply(untracked, filled);
             }
 
-            // Periods before the first reading are left out.
+            // Skip periods before the first reading.
             if (per is not null && !daily && perDay.TakeWhile(p => p.Count == 0).Count() is var empty && empty > 0 && empty < perDay.Count)
             {
                 perDay = [.. perDay.Skip(empty)];
@@ -648,13 +647,13 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                 .Where(s => s.values.Any(v => v is not null))
                 .ToList();
 
-            // Nodes already held by another node, which a per-kind total would count twice.
+            // Nodes counted within another node.
             var topology = FlowTopology.For(data, config.EnergyFlow);
             // A return lane (…#in) is judged by its own node.
             static (string Id, string Suffix) Lane(string id) => id.EndsWith(FlowMetricKey.InSuffix, StringComparison.Ordinal)
                 ? (id[..^FlowMetricKey.InSuffix.Length], FlowMetricKey.InSuffix) : (id, "");
             var ids = drawn.Select(s => Lane(s.node).Id).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            // The total each counts toward; a return lane counts toward its node's.
+            // The total each counts toward.
             var balance = shape.Nodes.Where(n => !n.Synthetic)
                 .ToDictionary(n => n.Id, n => n.Balance, StringComparer.OrdinalIgnoreCase);
             var series = drawn
@@ -688,7 +687,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                 units = FlowUnits.Canonical(metric),
                 source = history.Id,
                 stat = stat.ToString().ToLowerInvariant(),
-                // Whether anything but the latest reading can be asked for.
+                // Whether readings have stats.
                 stats = hasStats,
                 // Day key the counters re-base on.
                 days = labels,
@@ -743,7 +742,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
             var data = await ResolveData(id, pdu, cts.Token);
             var m = string.IsNullOrEmpty(metric) ? FlowGraphBuilder.DefaultMetric : metric;
 
-            // The current moment is answered live, so "today" and live agree.
+            // The current moment uses live values.
             atUtc = Core.Flow.FlowMoment.Historical(atUtc, spanDays, DateTime.UtcNow);
 
             // A past moment: the graph built from that instant's values.
@@ -832,7 +831,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
             value = values is not null && values.TryGetValue(l.Key, metric, out var reading) ? reading : (double?)null,
         })];
 
-    /// <summary>Each device's outlet states, alarms and whether its last poll is overdue.</summary>
+    /// <summary>Each device's outlets, alarms and overdue polls.</summary>
     private async Task<object> BuildConditionsAsync(string? instance, CancellationToken ct)
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -862,7 +861,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
             .FirstOrDefault(p => Core.Integrations.DeviceSourcePluginExtensions.Owns(p, config, instanceId))
             is { } plugin ? (int)Math.Ceiling(plugin.PollInterval(config, instanceId).TotalSeconds) : config.Primary.PollInterval;
 
-    /// <summary>Marks a request whose client address is in Gui.TrustedNetworks.</summary>
+    /// <summary>Marks requests from Gui.TrustedNetworks.</summary>
     private Task TrustedClientMiddleware(HttpContext ctx, Func<Task> next)
     {
         var client = TrustedNetworks.ClientAddress(ctx.Connection.RemoteIpAddress, ctx.Request.Headers["X-Forwarded-For"], trustedProxies);
@@ -876,7 +875,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
     private IEnumerable<Core.Integrations.IFullPageProvider> FullPages =>
         (integrations?.All ?? []).OfType<Core.Integrations.IFullPageProvider>().Where(p => ((Core.Integrations.IIntegration)p).Enabled(config));
 
-    /// <summary>A plugin's full-screen page may be open, read-only, without sign-in.</summary>
+    /// <summary>Plugin full-screen pages open read-only without sign-in.</summary>
     private Task FullPageMiddleware(HttpContext ctx, Func<Task> next)
     {
         if (!SignedIn(ctx))
@@ -887,7 +886,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
         return next();
     }
 
-    /// <summary>A trusted client that is not signed in may read; anything else from it is refused.</summary>
+    /// <summary>Trusted clients that are not signed in can only read.</summary>
     private async Task ViewerMiddleware(HttpContext ctx, Func<Task> next)
     {
         if (IsViewer(ctx) || SignedIn(ctx) || !ctx.Items.ContainsKey(TrustedClientKey) || ctx.Request.Path.Equals("/login", StringComparison.OrdinalIgnoreCase))
@@ -969,11 +968,11 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
         app.MapGet("/styles.css", () => Results.Content(LoadAsset("styles.css") ?? "", "text/css"));
         app.MapGet("/app.js", () => Results.Content(LoadAsset("app.js") ?? "", "text/javascript"));
 
-        // Install-as-app assets. Anonymous: the browser and home screen fetch them without the user's credentials.
+        // PWA files. Anonymous: browsers fetch them without credentials.
         foreach (var (path, type) in InstallAssets)
             app.MapGet(path, () => LoadAssetBytes(path[1..]) is { } bytes ? Results.Bytes(bytes, type) : Results.NotFound()).AllowAnonymous();
 
-        // Reached only once signed in; a trusted viewer is sent through sign-in first.
+        // Trusted viewers go through sign-in first.
         if (!AuthDisabled)
             app.MapGet("/login", () => Results.Redirect("/"));
 
@@ -987,7 +986,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
 
         app.MapGet("/api/schema", () =>
         {
-            // Settings schema for plugin config pages, generated by reflection.
+            // Settings schema for plugin pages.
             var schema = ConfigSchema.Build(pluginSections?.Sections ?? [], pluginSections?.Extensions ?? []);
             // Under Kubernetes, logging is driven by the platform.
             if (configSource is KubernetesConfigSource)
@@ -1041,7 +1040,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                 await configSource.SaveAsync(parsed, ctx.RequestAborted);
                 Log.Information($"Configuration saved via GUI to {configSource.Describe}.");
 
-                // Re-read the saved config so live-readable settings apply without a restart.
+                // Reload the saved config without a restart.
                 var reloaded = configSource.Load();
                 config.EnergyFlow = reloaded.EnergyFlow;
                 config.HASS.EnergyDashboard = reloaded.HASS.EnergyDashboard;
@@ -1094,7 +1093,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
             }
         });
 
-        // Export the current config as an RpduConfig CR manifest, secrets redacted.
+        // The config as an RpduConfig manifest, without secrets.
         app.MapPost("/api/config/manifest", async (HttpContext ctx) =>
         {
             using var reader = new StreamReader(ctx.Request.Body);
@@ -1140,7 +1139,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
             {
                 var host = image.Registry == Updates.ImageReference.DefaultRegistry ? "registry-1.docker.io" : image.Registry;
                 var tags = await new Services.Operator.ContainerRegistryClient().ListTagsAsync(host, image.Repository, ctx.RequestAborted);
-                // Existing moving channels first, then release versions newest-first.
+                // Moving channels first, then releases, newest first.
                 var channels = new[] { "stable", "latest", "edge", "dev", "unstable" }.Where(tags.Contains).ToArray();
                 var versions = tags.Where(t => Updates.SemVer.TryParse(t, out _))
                     .Select(t => { Updates.SemVer.TryParse(t, out var v); return (Tag: t, Ver: v!); })
@@ -1388,7 +1387,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
             return Results.Json(await BuildConditionsAsync(ctx.Request.Query["instance"], ctx.RequestAborted), ConfigSchema.Json);
         });
 
-        // Resolved panel directory: each breaker's chain to its measuring channel, and its power.
+        // Panel directory: each breaker's measuring channel and power.
         object PanelsPayload(Models.Config.EnergyFlowConfig flow, string metric, Core.Flow.IFlowValueSource? live, DateTime? at)
         {
             var map = Core.Flow.PanelMap.For(flow);
@@ -1697,7 +1696,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
             catch (Exception ex) { return Results.Json(new { ok = false, message = ex.Message }, ConfigSchema.Json); }
         });
 
-        // Retained HA discovery configs this build would no longer publish; POST removes them.
+        // Retained discovery configs this build would not publish; POST removes them.
         async Task<IReadOnlyList<Core.Discovery.TopicSample>> ScanAsync(string filter, CancellationToken ct)
         {
             var index = topicIndex;
@@ -1712,7 +1711,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                 ct: ct);
         }
 
-        // Power/energy readings other integrations announce via HA MQTT discovery.
+        // Power and energy readings from other Home Assistant discovery messages.
         app.MapGet("/api/mqtt/importable", async (HttpContext ctx) =>
         {
             try
@@ -1753,7 +1752,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
             catch (Exception ex) { return Results.Json(new { ok = false, message = ex.Message }, ConfigSchema.Json); }
         });
 
-        // Readings matched by topic shape, for publishers without HA discovery.
+        // Readings matched by topic, for publishers without discovery.
         app.MapGet("/api/mqtt/importable/pattern", async (HttpContext ctx) =>
         {
             try
@@ -1789,7 +1788,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
             catch (Exception ex) { return Results.Json(new { ok = false, message = ex.Message }, ConfigSchema.Json); }
         });
 
-        // One profile's full definition, for copying into MQTT.ImportProfiles.
+        // One profile, for copying into MQTT.ImportProfiles.
         app.MapGet("/api/mqtt/profile", (HttpContext ctx) =>
         {
             var p = Core.Flow.MqttTopicProfile.Resolve(ctx.Request.Query["id"].ToString(), config.MQTT.ImportProfiles);
@@ -1852,7 +1851,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                 var q = ctx.Request.Query["q"].FirstOrDefault();
                 var limit = int.TryParse(ctx.Request.Query["limit"].FirstOrDefault(), out var n) ? n : 50;
 
-                // The explorer asks for everything once, then only what changed after its cursor.
+                // Everything on the first request, then changes after the cursor.
                 if (long.TryParse(ctx.Request.Query["since"].FirstOrDefault(), out var since))
                 {
                     var changes = index.Changes(since, ctx.Request.Query["epoch"].FirstOrDefault());
@@ -1970,7 +1969,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
             catch (Exception ex) { return Results.Json(new { ok = false, message = ex.Message }, ConfigSchema.Json); }
         });
 
-        // Probe a Modbus TCP device: connect and optionally read register specs.
+        // Test a Modbus TCP device: connect and optionally read registers.
         app.MapPost("/api/modbus/probe", async (HttpContext ctx) =>
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted);
@@ -2044,7 +2043,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
             catch (Exception ex) { return Results.Json(new { ok = false, message = ex.Message }, ConfigSchema.Json); }
         });
 
-        // Data directories this process writes to, and free space on each.
+        // Data directories and their free space.
         app.MapGet("/api/diagnostics/storage", (HttpContext ctx) =>
         {
             var entries = Core.StorageUsage.Locations(config, localHistory?.Root, global::rPDU2MQTT.Plugins.PluginLoader.DefaultDirectory);
@@ -2063,7 +2062,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
             }, ConfigSchema.Json);
         });
 
-        // Where readings are actually written, resolving an empty LocalPath.
+        // Where readings are stored when LocalPath is empty.
         app.MapGet("/api/history/store", (HttpContext ctx) =>
         {
             if (localHistory is null) return Results.Json(new { ok = false, message = "No local history store in this process." }, ConfigSchema.Json);
@@ -2092,7 +2091,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
             }, ConfigSchema.Json);
         });
 
-        // What each resolution and summary holds. Every summary file is read, so an answer is reused for a while.
+        // Cached: every summary file is read.
         Task<Core.History.StoredHistory>? measured = null;
         IReadOnlyList<string> measuredAsked = [];
         var measuring = new object();
@@ -2142,7 +2141,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
             return Results.Json(new { ok = true, message = $"{doing} {set}." }, ConfigSchema.Json);
         }
 
-        // Copying history between backends: capabilities, progress, and start.
+        // Copy history between backends.
         app.MapGet("/api/history/copy", () => historyCopy is null
             ? Results.Json(new { ok = false, message = "History copying is not available in this process." }, ConfigSchema.Json)
             : Results.Json(new { ok = true, backends = historyCopy.Backends(), status = historyCopy.Status() }, ConfigSchema.Json));
@@ -2215,7 +2214,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
             }
         });
 
-        // Integrations: one route shape for built-in and plugin integrations.
+        // Integration routes, built-in and plugin.
 
         // Nodes offered for adoption by every provider; discovery only.
         app.MapGet("/api/discover/nodes", async (HttpContext ctx) =>
@@ -2268,7 +2267,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
         // Serves a plugin page's script and stylesheet.
         app.MapGet("/api/integrations/{id}/pages/{file}", (string id, string file, HttpContext ctx) =>
         {
-            // Never kept by the browser, so an update to a plugin shows on the next load.
+            // Not cached, so plugin updates show on reload.
             ctx.Response.Headers.CacheControl = "no-cache";
             if (integrations?.ById(id) is not Core.Integrations.IGuiPageProvider provider
                 || !provider.Pages.Select(g => g.Id).Concat(provider is Core.Integrations.IFullPageProvider full ? [full.FullPage.Id] : [])
@@ -2343,7 +2342,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
             return Results.Json(await BuildLiveDataAsync(ctx.Request.Query["instance"], ctx.RequestAborted), ConfigSchema.Json);
         });
 
-        // Generated integration paths per measurement: MQTT topic, Prometheus metric, EmonCMS key.
+        // MQTT topic, Prometheus metric and EmonCMS key per measurement.
         app.MapGet("/api/paths", async (HttpContext ctx) =>
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted);
@@ -2360,7 +2359,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
             }
         });
 
-        // The device and outlet nodes one source reports, for its tags table: ?source=<plugin id>, else the PDUs.
+        // Device and outlet nodes of one source: ?source=<plugin id>, else the PDUs.
         app.MapGet("/api/tag-nodes", (HttpContext ctx) =>
         {
             var devices = snapshots.All.Where(x => registry.All.ContainsKey(x.InstanceId)).SelectMany(x => x.Data.Devices);
@@ -2406,7 +2405,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
         // One value per node per day over a window, for the Trends page.
         app.MapGet("/api/flow/series", async (HttpContext ctx) =>
         {
-            // ?stat=avg|min|max|p90 charts that of each step or period instead of its latest reading; ?range=1 adds all of them over the window.
+            // ?stat=avg|min|max|p90 selects the statistic; ?range=1 adds all of them for the window.
             var stat = Enum.TryParse<ReadingStat>(ctx.Request.Query["stat"].ToString(), ignoreCase: true, out var st0) && Enum.IsDefined(st0) ? st0 : ReadingStat.Last;
             var range = ctx.Request.Query["range"] == "1";
             // ?legs=1 adds each two-pole breaker's leg channels.
@@ -2451,7 +2450,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                     SeriesWindow.Instants(end - span, end, step), null, null, ctx.RequestAborted, step, only, legs, stat: stat, range: range, until: end), ConfigSchema.Json);
             }
 
-            // ?per=week|month|year adds the days up. Up to a year of days, or ten added up.
+            // ?per=week|month|year sums the days. Up to a year of days, or ten years summed.
             var per = EnergySpans.Parse(ctx.Request.Query["per"].ToString());
             var days = int.TryParse(ctx.Request.Query["days"].ToString(), out var d) ? Math.Clamp(d, 2, per is null ? 366 : 3660) : 30;
             var metric = string.IsNullOrWhiteSpace(ctx.Request.Query["metric"]) ? FlowSpan.SpannableMetric : ctx.Request.Query["metric"].ToString();
@@ -2474,7 +2473,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                 periods[^1].Complete ? null : periods[^1].Day, ctx.RequestAborted, null, only, legs, per, stat, range), ConfigSchema.Json);
         });
 
-        // History metrics with units: the exported ones, and every other the bridge's own store holds when it is read from.
+        // History metrics with units: exported ones, plus any in the local store.
         app.MapGet("/api/flow/metrics", () =>
         {
             var folders = localHistory is not null && history?.HasStats(FlowGraphBuilder.DefaultMetric) == true
@@ -2569,7 +2568,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                     index = o.Key,        // raw key the control API expects
                     number = o.Key + 1,   // 1-based, matching the PDU UI
                     name = o.Entity_DisplayName,
-                    // Resolve through the pending-write latch so a just-set value shows.
+                    // Shows a just-set value before the next poll.
                     label = pdu.ResolveOutletConfig(d.Key, o.Key, "label", o.Label ?? ""),
                     state = pdu.ResolveOutletState(d.Key, o.Key, o.State),
                     onDelay = pdu.ResolveOutletConfig(d.Key, o.Key, "onDelay", o.OnDelay.ToString()),
@@ -2623,7 +2622,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
             }
         });
 
-        // Control every outlet in a OneView group. Gated by ActionsEnabled.
+        // Control every outlet in a OneView group. Needs ActionsEnabled.
         app.MapPost("/api/control/group", async (HttpContext ctx) =>
         {
             GroupControlRequest? req;
@@ -2655,7 +2654,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
             }
         });
 
-        // Outlet control action (on/off/reboot). Gated by PDU.ActionsEnabled.
+        // Turn an outlet on or off, or reboot it. Needs PDU.ActionsEnabled.
         app.MapPost("/api/control/outlet", async (HttpContext ctx) =>
         {
             ControlRequest? req;
@@ -2698,7 +2697,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
             {
                 if (action == "resetstats")
                     await pdu.ResetOutletStatsAsync(req.DeviceId, req.Index, cts.Token);
-                // Via the write seam, which routes plugin devices to their plugin.
+                // Routes plugin devices to their plugin.
                 else if (outletControl is not null)
                 {
                     // Report what the write actually did.
@@ -2717,7 +2716,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
             }
         });
 
-        // Write an outlet's label on the PDU. Gated by PDU.ActionsEnabled.
+        // Write an outlet's label to the PDU. Needs PDU.ActionsEnabled.
         app.MapPost("/api/control/label", async (HttpContext ctx) =>
         {
             LabelRequest? req;
@@ -2733,7 +2732,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                 return Results.Json(new { ok = false, message = "Write actions are disabled for this PDU instance (ActionsEnabled is false)." }, statusCode: 409);
 
             var target = (req.Target ?? "outlet").Trim().ToLowerInvariant();
-            // Group labels target the OneView master; others need a deviceId.
+            // Group labels go to the OneView master; others need a deviceId.
             if (target != "group" && string.IsNullOrWhiteSpace(req.DeviceId))
                 return Results.BadRequest(new { ok = false, message = "deviceId is required." });
 
@@ -2886,7 +2885,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
     /// <summary>Body of POST /api/control/group.</summary>
     private sealed record GroupControlRequest(string GroupKey, string Action, string? Instance = null);
 
-    /// <summary>One pivoted live-view row: an outlet/entity with its measurements + state.</summary>
+    /// <summary>One outlet or entity with its measurements and state.</summary>
     private static object BuildLiveEntity(string device, string source, string kind, int? number, string? state, IEnumerable<Models.PDU.Measurement> measurements)
     {
         var values = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
@@ -2900,7 +2899,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
     private static double? ParseMeasure(string? s)
         => double.TryParse(s, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : null;
 
-    /// <summary>Project measurements into the generated MQTT/Prometheus/EmonCMS paths.</summary>
+    /// <summary>Each measurement's MQTT, Prometheus and EmonCMS paths.</summary>
     private static object BuildPaths(Models.PDU.PduData data, Config config)
     {
         var promEnabled = config.Prometheus.Exporter || config.Prometheus.Pushgateway.Enabled;
@@ -2922,7 +2921,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
 
     private static string Version => rPDU2MQTT.Helpers.AppInfo.Version;
 
-    /// <summary>Render a config as an RpduConfig CR manifest, secrets redacted.</summary>
+    /// <summary>A config as an RpduConfig manifest, without secrets.</summary>
     private static string BuildManifest(Config config)
     {
         var spec = ConfigSchema.ToYaml(ConfigSchema.RedactSecrets(config));
@@ -2977,7 +2976,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
         return reader.ReadToEnd();
     }
 
-    /// <summary>Read the operator update report from the CR <c>.status.update</c>, with a short timeout.</summary>
+    /// <summary>The operator's update report, from <c>.status.update</c>.</summary>
     private async Task<object?> ReadOperatorUpdateAsync(KubernetesConfigSource? k8s, CancellationToken ct)
     {
         if (k8s is null) return null;   // operator only runs with the Kubernetes config source
@@ -3020,7 +3019,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
         return "app.kubernetes.io/name=rpdu2mqtt";
     }
 
-    /// <summary>Rollout-restart matching Deployments via the <c>restartedAt</c> annotation; returns names patched.</summary>
+    /// <summary>Restart matching Deployments; returns the names patched.</summary>
     private async Task<List<string>> RolloutRestartAsync(KubernetesConfigSource kube, string target, CancellationToken ct)
     {
         var restarted = new List<string>();
@@ -3045,7 +3044,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
     /// <summary>Body of POST /api/modbus/probe.</summary>
     private sealed record ModbusProbeRequest(string Host, int Port, int UnitId, string? Framing, int TimeoutMs, List<EnergyFlowSource>? Items);
 
-    /// <summary>The renames query of POST /api/config: a JSON array of [from, to] pairs.</summary>
+    /// <summary>The renames query of POST /api/config: [from, to] pairs.</summary>
     internal static List<(string From, string To)> ParseRenames(string? json)
     {
         if (string.IsNullOrWhiteSpace(json)) return [];
@@ -3063,7 +3062,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
     /// <summary>A (node, metric) whose live value the Nodes editor wants.</summary>
     private sealed record LiveValueQuery(string? Node, string? Metric);
 
-    /// <summary>The current export pass, or null when nothing is polled or configured.</summary>
+    /// <summary>The current export pass, or null when there is none.</summary>
     private Core.Integrations.ExportPass? CurrentPass()
     {
         try
@@ -3088,7 +3087,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
         if (IsViewer(ctx) && found.Effect != Core.Integrations.ActionEffect.Read)
             return Results.Json(new { ok = false, message = "Read-only access. Sign in to make changes." }, ConfigSchema.Json, statusCode: StatusCodes.Status403Forbidden);
 
-        // Query, form and top-level JSON scalars flattened; JSON body also passed raw.
+        // Query, form and JSON values as strings; the JSON body is also passed raw.
         var args = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         foreach (var (k, v) in ctx.Request.Query) args[k] = v.ToString();
         string? body = null;

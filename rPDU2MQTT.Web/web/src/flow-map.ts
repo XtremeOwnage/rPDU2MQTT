@@ -1,4 +1,4 @@
-// Flow drawn as a map: a card per node, cables between them, live states from the PDUs.
+// Flow map: a card per node, with cables between them.
 import { api, btn, el, formatMeasure, svgEl } from './helpers.js';
 import { KIND_COLOR, SOURCE_COLOR, sourceColor } from './charts.js';
 import { polyline } from './ribbons.js';
@@ -23,7 +23,7 @@ export type FlowMapDraw = {
   /// What Flow's filters left, and what they started from.
   nodes: any[]; links: any[];
   pool: { nodes: any[]; links: any[] };
-  /// A change of this is a change of view: the map is fitted afresh.
+  /// When this changes, the map is refitted.
   key: string;
   units: string; metric: string;
   live: boolean; animate: boolean;
@@ -50,9 +50,9 @@ export function makeFlowMap(menu: any, active: () => boolean, onStill: () => voi
   let solar = new Set<string>();
   let boxes: ReturnType<typeof pmLayout>['box'] = new Map();
   let traced: string | null = null, sought = '', widest = 0;
-  /// Room each cable was given, so a rising load only moves the cards when it outgrows it.
+  /// Cable room, so cards move only when a load outgrows it.
   const rooms = new Map<string, number>();
-  /// Nodes and links already drawn in this view, which stay when they drop to zero.
+  /// Nodes and links already drawn, kept at zero.
   const seenNodes = new Map<string, any>(), seenLinks = new Map<string, any>();
   const parts = { node: new Map<string, any>(), edge: [] as any[] };
 
@@ -88,12 +88,12 @@ export function makeFlowMap(menu: any, active: () => boolean, onStill: () => voi
   };
   const tintOf = (n: PmNode | undefined): string => !n ? KIND_COLOR.load
     : solar.has(n.id) ? SOURCE_COLOR.solar : sourceColor(n.kind, !fedBy(n.id).length) || KIND_COLOR[n.kind] || KIND_COLOR.load;
-  /// A cable takes the colour of what feeds it, or of the grid or battery it feeds.
+  /// Cable colour: its source, or the grid or battery it feeds.
   const cableTint = (e: PmEdge) => {
     const [from, to] = [e.from, e.to].map(id => map.nodes.find(n => n.id === id));
     return tintOf(to?.kind === 'grid' || to?.kind === 'battery' ? to : from);
   };
-  /// The cable stops short of the card and an arrowhead covers the rest.
+  /// The cable ends at the arrowhead.
   const shape = (p: any) => {
     const t = p.turns as number[][], [x, y] = t[t.length - 1], [a, b] = t[t.length - 2], leg = Math.hypot(x - a, y - b) || 1;
     const ux = (x - a) / leg, uy = (y - b) / leg, long = p.flowing ? Math.min(leg * 0.7, 5 + p.width * 0.4) : 0, half = p.width / 2 + 3;
@@ -162,7 +162,7 @@ export function makeFlowMap(menu: any, active: () => boolean, onStill: () => voi
     map.edges.forEach((e, i) => {
       const p = parts.edge[i];
       if (!p) return;
-      // The frame says what is in series, so its links only show the order.
+      // Links inside a series frame only show order.
       p.width = e.series ? 3 : pmCable(e.value, widest);
       p.flowing = !e.series && e.status !== 'off' && (e.value ?? 0) > 0;
       put(p.g, 'class', `pm-cable is-${e.status}` + (p.g.classList.contains('on-path') ? ' on-path' : ''));
@@ -186,7 +186,7 @@ export function makeFlowMap(menu: any, active: () => boolean, onStill: () => voi
       .map(([name, colour]) => el('span', { class: 'pm-legend-item' }, el('span', { class: 'pm-key-tint', style: { background: colour } }), name)),
     ...(Object.keys(PM_STATUS) as PmStatus[]).map(s => el('span', { class: 'pm-legend-item' }, el('span', { class: `pm-key is-${s}` }), PM_STATUS[s])));
 
-  /// The card nearest the middle of the pane, to hold still over a redraw.
+  /// The card nearest the middle, kept still over a redraw.
   const centre = (v: PmView, pane: any, has: (id: string) => boolean) => {
     const x = (pane.clientWidth / 2 - v.x) / v.z, y = (pane.clientHeight / 2 - v.y) / v.z;
     let best: string | null = null, least = Infinity;
@@ -301,7 +301,7 @@ export function makeFlowMap(menu: any, active: () => boolean, onStill: () => voi
     host.appendChild(root);
   };
 
-  /// This draw's graph, with whatever was already shown and has since gone quiet.
+  /// The graph, plus nodes that went quiet.
   const steady = (d: FlowMapDraw) => {
     const nodes = new Map<string, any>(d.nodes.map(n => [n.id, n])), links = new Map<string, any>(d.links.filter(l => !l.unaccounted).map(l => [pair(l), l]));
     const poolNodes = new Map<string, any>(d.pool.nodes.map(n => [n.id, n])), poolLinks = new Map<string, any>(d.pool.links.filter(l => !l.unaccounted).map(l => [pair(l), l]));

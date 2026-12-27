@@ -640,7 +640,7 @@ export default function mount(sec: any, host: any) {
     const ox = (r.width - vb.w * k) / 2, oy = (r.height - vb.h * k) / 2;
     return { X: vb.x + (e.clientX - r.left - ox) / k, Y: vb.y + (e.clientY - r.top - oy) / k };
   };
-  /// Less than the whole floor, for a full-screen view.
+  /// Fit less than the whole floor.
   const outdoors = remembered('outdoor', '1') === '1', textScale = Number(remembered('text', '1')) || 1;
   const roomsShown = () => roomsNow().filter(r => (r.Shape || []).length >= 3 && (outdoors || !r.Outdoor));
   const itemsShown = () => {

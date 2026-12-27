@@ -1,10 +1,10 @@
-// Settings outside the range their schema allows.
+// Settings outside their schema's range.
 
 export type RangeError = { path: string[]; label: string; message: string };
 
 const NO_LIMIT = 2_147_483_647;
 
-/// What is wrong with a number setting's value, or '' when nothing is.
+/// A number setting's range error, or ''.
 export function rangeMessage(node: any, value: any): string {
   if ((node.type !== 'int' && node.type !== 'double') || value === null || value === undefined || value === '') return '';
   const n = Number(value);
@@ -15,7 +15,7 @@ export function rangeMessage(node: any, value: any): string {
   return '';
 }
 
-/// Every setting in the document that is out of range.
+/// Every setting out of range.
 export function rangeErrors(schema: any[], data: any): RangeError[] {
   const found: RangeError[] = [];
   const walk = (node: any, value: any, path: string[], label: string) => {

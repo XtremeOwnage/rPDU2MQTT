@@ -3,7 +3,7 @@ using System.ComponentModel.DataAnnotations;
 
 namespace rPDU2MQTT.Models.Config;
 
-/// <summary>Where past readings are read from, and what the bridge records itself.</summary>
+/// <summary>History source and local recording.</summary>
 public class HistoryConfig
 {
     [DefaultValue(false)]
@@ -42,7 +42,7 @@ public class HistoryConfig
     [SettingGroup("Local storage")]
     public string LocalPath { get; set; } = "";
 
-    /// <summary>The fewest days each set may be kept: enough for the next one to be built from it, or for a few of its own.</summary>
+    /// <summary>Minimum retention per resolution, in days.</summary>
     public const int LeastRaw = 2, LeastMinute = 7, LeastHour = 31, LeastDay = 62, LeastWeek = 31, LeastMonth = 366, LeastYear = 731;
 
     [DefaultValue(7)]

@@ -1,6 +1,6 @@
 namespace rPDU2MQTT.Core.Flow;
 
-/// <summary>A calendar period daily totals are added up over. Weeks run Sunday to Saturday.</summary>
+/// <summary>A calendar period. Weeks start on Sunday.</summary>
 public enum EnergySpan { Week, Month, Year }
 
 public static class EnergySpans
@@ -22,7 +22,7 @@ public static class EnergySpans
         _ => start.AddYears(1),
     };
 
-    /// <summary>A week by its first day, a month as 2026-12, a year as 2026.</summary>
+    /// <summary>Week by first day, month as 2026-12, year as 2026.</summary>
     public static string Key(EnergySpan span, DateOnly start)
         => start.ToString(span switch { EnergySpan.Week => "yyyy-MM-dd", EnergySpan.Month => "yyyy-MM", _ => "yyyy" });
 
@@ -33,14 +33,14 @@ public static class EnergySpans
 /// <summary>Stored totals of whole weeks, months and years.</summary>
 public interface IEnergySummaries
 {
-    /// <summary>The last day summarised. A whole period up to it with nothing stored had no readings.</summary>
+    /// <summary>The last day summarised.</summary>
     DateOnly Through { get; }
 
     bool Covers(string node);
 
-    /// <summary>Are totals of this period stored? One that is not has to be added up from shorter ones.</summary>
+    /// <summary>Whether totals of this period are stored.</summary>
     bool Keeps(EnergySpan span, DateOnly start) => true;
 
-    /// <summary>A node's stored totals, by period and its first day: the total, and the days that had one. Null for a period without any.</summary>
+    /// <summary>A node's stored totals and day counts, by period start. Null where there are none.</summary>
     Func<EnergySpan, DateOnly, (double Total, int Days)?> Read(string node);
 }

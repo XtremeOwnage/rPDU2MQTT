@@ -11,7 +11,7 @@ public partial class Device
     [JsonIgnore]
     public string? IpAddress { get; set; }
 
-    /// <summary>The device's own MAC address, kept as <c>aa:bb:cc:dd:ee:ff</c>.</summary>
+    /// <summary>MAC address, as <c>aa:bb:cc:dd:ee:ff</c>.</summary>
     [JsonIgnore]
     public string? MacAddress { get => mac; set => mac = FormatMac(value); }
 
@@ -21,7 +21,7 @@ public partial class Device
     [JsonIgnore]
     public string? Hardware { get; set; }
 
-    /// <summary>Home Assistant device connections, or null when neither address is known.</summary>
+    /// <summary>Home Assistant connections, or null when no address is known.</summary>
     public List<string[]>? Connections()
     {
         var list = new List<string[]>();

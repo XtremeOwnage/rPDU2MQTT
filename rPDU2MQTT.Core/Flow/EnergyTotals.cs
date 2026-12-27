@@ -5,7 +5,7 @@ using rPDU2MQTT.Models.Config;
 
 namespace rPDU2MQTT.Core.Flow;
 
-/// <summary>What a node's daily total is worked out from besides its own readings.</summary>
+/// <summary>Inputs to a node's daily total besides its own readings.</summary>
 public sealed class EnergyShape
 {
     private static readonly StringComparer Ids = StringComparer.OrdinalIgnoreCase;
@@ -16,7 +16,7 @@ public sealed class EnergyShape
     public IReadOnlySet<string> Slices { get; }
     public IReadOnlyList<UntrackedSeries.Plan> Plans { get; }
 
-    /// <summary>Identifies everything above, so totals stored under another shape are not read.</summary>
+    /// <summary>Key of these inputs; stored totals with another key are not read.</summary>
     public string Basis { get; }
 
     public EnergyShape(FlowGraph graph, EnergyFlowConfig flow)
@@ -36,20 +36,20 @@ public sealed class EnergyShape
     }
 }
 
-/// <summary>Energy added up over groups of days, from the stored week, month and year totals where whole ones fit and from daily totals elsewhere.</summary>
+/// <summary>Energy per group of days, from stored totals where they fit and daily totals elsewhere.</summary>
 public sealed class EnergyTotals(IMeasurementHistory history, DailyEnergy daily)
 {
     private static readonly StringComparer Ids = StringComparer.OrdinalIgnoreCase;
 
     public sealed record Total(Dictionary<string, double> Values, Dictionary<string, int> Days);
 
-    /// <summary>Consecutive days grouped by the period they fall in, oldest first.</summary>
+    /// <summary>Consecutive days grouped by period, oldest first.</summary>
     public static IReadOnlyList<(DateOnly Start, IReadOnlyList<(DateTime AtUtc, string Day, bool Complete)> Days)> Group(
         EnergySpan span, IReadOnlyList<(DateTime AtUtc, string Day, bool Complete)> days)
         => [.. days.GroupBy(d => EnergySpans.StartOf(span, DateOnly.ParseExact(d.Day, "yyyy-MM-dd")))
                    .Select(g => (g.Key, (IReadOnlyList<(DateTime, string, bool)>)[.. g]))];
 
-    /// <summary>One total per group for each of <paramref name="nodes"/>. The groups are consecutive runs of days.</summary>
+    /// <summary>One total per group for each of <paramref name="nodes"/>.</summary>
     public async Task<IReadOnlyList<Total>> ReadAsync(EnergyShape shape, IReadOnlyCollection<string> nodes,
         IReadOnlyList<IReadOnlyList<(DateTime AtUtc, string Day, bool Complete)>> groups, DateTime nowUtc, CancellationToken ct)
     {
@@ -112,7 +112,7 @@ public sealed class EnergyTotals(IMeasurementHistory history, DailyEnergy daily)
         return totals;
     }
 
-    /// <summary>One total per node per day, with breakers read leg by leg and untracked nodes worked out.</summary>
+    /// <summary>One total per node per day, including breaker legs and untracked nodes.</summary>
     public async Task<IReadOnlyList<IReadOnlyDictionary<string, double>>> DaysAsync(EnergyShape shape, IReadOnlyCollection<string> nodes,
         IReadOnlyList<(DateTime AtUtc, string Day, bool Complete)> days, DateTime nowUtc, CancellationToken ct)
     {
@@ -134,12 +134,12 @@ public sealed class EnergySummaryBuilder(LocalSeriesStore store, EnergyTotals to
         => [.. BreakerLegs.With(flow, FlowLanes.For(graph.Nodes).Select(l => l.Id))
             .Concat(BreakerLegs.Of(flow).Keys).Distinct(StringComparer.OrdinalIgnoreCase)];
 
-    /// <summary>Do the stored totals lack a finished day, a node, or a change to the flow?</summary>
+    /// <summary>Whether stored totals are missing or outdated.</summary>
     public bool Due(EnergyShape shape, IReadOnlyCollection<string> nodes, DateTime nowUtc)
         => store.Summaries.Current() is not { } built || built.Basis != shape.Basis || built.Through < LastDay(shape, nowUtc)
            || nodes.Except(built.Nodes, StringComparer.OrdinalIgnoreCase).Any();
 
-    /// <summary>Work out every whole week, month and year the daily totals reach. False when they changed meanwhile.</summary>
+    /// <summary>Store every whole week, month and year. False when the daily totals changed meanwhile.</summary>
     public async Task<bool> BuildAsync(EnergyShape shape, IReadOnlyCollection<string> nodes, DateTime nowUtc, CancellationToken ct)
     {
         var since = store.Summaries.Generation;
@@ -165,7 +165,7 @@ public sealed class EnergySummaryBuilder(LocalSeriesStore store, EnergyTotals to
         {
             ct.ThrowIfCancellationRequested();
             var kept = store.Summaries.Read(node);
-            // Daily totals before the first one are gone, so what is stored from then is used where it is fuller.
+            // Before this day, stored totals are used where fuller.
             var first = Enumerable.Range(0, days.Count).Where(d => read[d].ContainsKey(node)).Select(d => (DateOnly?)from.AddDays(d)).FirstOrDefault() ?? DateOnly.MaxValue;
             (double Total, int Days) Add(EnergySpan span, IReadOnlyList<int> of)
             {

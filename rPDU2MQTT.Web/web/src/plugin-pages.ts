@@ -34,7 +34,7 @@ export async function loadPluginPages() {
   } catch { pluginPages = []; }
 }
 
-/// A page's mount function, its styles already in the document.
+/// A page's mount function, with its styles loaded.
 export async function fetchPluginPage(integration: string, id: string): Promise<(section: any, host: any) => any> {
   const base = `/api/integrations/${encodeURIComponent(integration)}/pages/${encodeURIComponent(id)}`;
   const [js, css] = await Promise.all([fetch(base + '.js', { cache: 'no-cache' }).then(r => r.ok ? r.text() : Promise.reject(new Error('HTTP ' + r.status))),
@@ -70,8 +70,7 @@ export function pluginPageTool(p: PluginPage) {
       activate(link, sec);
       const first = !page;
       await mount();
-      // A page mounted just now missed the activation: let it pick up the header's time, and drop the
-      // "live only" banner if it follows that time.
+      // A page mounted late still gets the header's time.
       if (first) try { window.dispatchEvent?.(new CustomEvent('rpdu:activate')); } catch { /* no CustomEvent */ }
       page?.show?.();
     };
