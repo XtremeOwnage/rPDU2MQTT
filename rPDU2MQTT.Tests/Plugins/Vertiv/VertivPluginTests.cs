@@ -5,7 +5,7 @@ using rPDU2MQTT.Models.Config;
 using rPDU2MQTT.Plugin.Vertiv;
 using Xunit;
 
-namespace rPDU2MQTT.Tests;
+namespace rPDU2MQTT.Tests.Plugins.Vertiv;
 
 public class VertivPluginTests
 {
@@ -48,7 +48,7 @@ public class VertivPluginTests
             ? Directory.EnumerateFiles(bridge, "rPDU2MQTT.Plugin.Vertiv.dll", SearchOption.AllDirectories).FirstOrDefault(f => f.Contains(Path.Combine("bundled-plugins", "vertiv")))
             : null;
         Assert.True(built is not null, "the bridge's build did not copy the Vertiv plugin into bundled-plugins/vertiv/");
-        var loaded = Plugins.PluginLoader.Load(Path.GetDirectoryName(built));
+        var loaded = rPDU2MQTT.Plugins.PluginLoader.Load(Path.GetDirectoryName(built));
         Assert.Contains(loaded.SelectMany(p => p.Integrations), i => i.Id == "vertiv");
     }
 
@@ -65,7 +65,7 @@ public class VertivPluginTests
         }
         try
         {
-            var found = Plugins.PluginLoader.LoadAll(Path.Combine(copy, "none"), copy, ["Vertiv"], null);
+            var found = rPDU2MQTT.Plugins.PluginLoader.LoadAll(Path.Combine(copy, "none"), copy, ["Vertiv"], null);
 
             var vertiv = Assert.Single(found, p => p.Key == "vertiv");
             Assert.True(vertiv.Disabled);
@@ -74,7 +74,7 @@ public class VertivPluginTests
             Assert.DoesNotContain(System.Runtime.Loader.AssemblyLoadContext.All.SelectMany(c => c.Assemblies),
                 a => !a.IsDynamic && a.Location.StartsWith(Path.Combine(copy, "vertiv")));
 
-            var listed = new Plugins.PluginCatalog(found).Plugins;
+            var listed = new rPDU2MQTT.Plugins.PluginCatalog(found).Plugins;
             var listedVertiv = Assert.Single(listed, p => p is { Key: "vertiv", Name: "Vertiv rPDU", Disabled: true, Bundled: true });
             Assert.Equal(["device", "control"], listedVertiv.Capabilities!);
             Assert.Contains(listed, p => p is { Key: "tigo", Name: "Tigo TAP", Disabled: false });
@@ -86,8 +86,8 @@ public class VertivPluginTests
     public void ADefaultOffPlugin_LoadsOnlyWhenEnabled()
     {
         var bundled = Path.GetDirectoryName(Path.GetDirectoryName(BuiltPlugin()))!;
-        Assert.True(File.Exists(Path.Combine(bundled, "kasa", Plugins.PluginLoader.DefaultOffMarker)));
-        Assert.False(File.Exists(Path.Combine(bundled, "vertiv", Plugins.PluginLoader.DefaultOffMarker)));
+        Assert.True(File.Exists(Path.Combine(bundled, "kasa", rPDU2MQTT.Plugins.PluginLoader.DefaultOffMarker)));
+        Assert.False(File.Exists(Path.Combine(bundled, "vertiv", rPDU2MQTT.Plugins.PluginLoader.DefaultOffMarker)));
 
         var copy = Path.Combine(Path.GetTempPath(), "rpdu-plugins-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Path.Combine(copy, "kasa"));
@@ -95,18 +95,18 @@ public class VertivPluginTests
             File.Copy(f, Path.Combine(copy, "kasa", Path.GetFileName(f)));
         try
         {
-            var off = Assert.Single(Plugins.PluginLoader.LoadAll(Path.Combine(copy, "none"), copy, [], null));
+            var off = Assert.Single(rPDU2MQTT.Plugins.PluginLoader.LoadAll(Path.Combine(copy, "none"), copy, [], null));
             Assert.True(off is { Disabled: true, DefaultOff: true });
             Assert.Empty(off.Integrations);
-            var listedOff = Assert.Single(new Plugins.PluginCatalog([off]).Plugins);
+            var listedOff = Assert.Single(new rPDU2MQTT.Plugins.PluginCatalog([off]).Plugins);
             Assert.True(listedOff.DefaultOff);
 
-            var on = Assert.Single(Plugins.PluginLoader.LoadAll(Path.Combine(copy, "none"), copy, [], null, ["Kasa"]), p => p.Integrations.Count > 0);
+            var on = Assert.Single(rPDU2MQTT.Plugins.PluginLoader.LoadAll(Path.Combine(copy, "none"), copy, [], null, ["Kasa"]), p => p.Integrations.Count > 0);
             Assert.False(on.Disabled);
             Assert.Contains(on.Integrations, i => i.Id == "kasa");
-            Assert.Equal(Assert.Single(new Plugins.PluginCatalog([on]).Plugins).Capabilities!, listedOff.Capabilities!);
+            Assert.Equal(Assert.Single(new rPDU2MQTT.Plugins.PluginCatalog([on]).Plugins).Capabilities!, listedOff.Capabilities!);
 
-            Assert.True(Assert.Single(Plugins.PluginLoader.LoadAll(Path.Combine(copy, "none"), copy, ["kasa"], null, ["kasa"])).Disabled);
+            Assert.True(Assert.Single(rPDU2MQTT.Plugins.PluginLoader.LoadAll(Path.Combine(copy, "none"), copy, ["kasa"], null, ["kasa"])).Disabled);
         }
         finally { try { Directory.Delete(copy, true); } catch { } }
     }

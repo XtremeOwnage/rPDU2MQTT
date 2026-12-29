@@ -5,7 +5,7 @@ using rPDU2MQTT.Core.Integrations;
 using rPDU2MQTT.Models.Config;
 using rPDU2MQTT.Plugin.Kasa;
 
-namespace rPDU2MQTT.Tests;
+namespace rPDU2MQTT.Tests.Plugins.Kasa;
 
 public class KasaPluginTests
 {
@@ -21,7 +21,7 @@ public class KasaPluginTests
         ? """{"emeter":{"get_realtime":{"current_ma":0,"err_code":0,"power_mw":0,"slot_id":1,"total_wh":62,"voltage_mv":120110}}}"""
         : """{"emeter":{"get_realtime":{"current_ma":544,"err_code":0,"power_mw":62430,"slot_id":0,"total_wh":26889,"voltage_mv":118389}}}""";
 
-    private sealed class FakeStrip(bool refuse = false) : IKasaTransport
+    internal sealed class FakeStrip(bool refuse = false) : IKasaTransport
     {
         public readonly bool[] Relays = [true, false, true];
         public readonly string[] Aliases = ["NAS", "Switch", ""];
@@ -93,30 +93,6 @@ public class KasaPluginTests
     [Fact]
     public void AnErrorCodeIsNotAReading()
         => Assert.Throws<KasaException>(() => KasaWire.ParseRealtime("""{"emeter":{"get_realtime":{"err_code":-1,"err_msg":"module not support"}}}"""));
-
-    [Fact]
-    public async Task IPVersionFollowsTheApplicationSetting()
-    {
-        List<bool> asked = [];
-        var plugin = new KasaPlugin((d, _) => { asked.Add(d.IPv6First); return new FakeStrip(); });
-        var cfg = Cfg();
-        await plugin.PollAsync(cfg, CancellationToken.None);
-        cfg.Network.IPVersion = IPVersion.PreferIPv6;
-        await plugin.PollAsync(cfg, CancellationToken.None);
-        Assert.Equal([false, true], asked);
-    }
-
-    [Theory]
-    [InlineData("PreferIPv6", PluginIPVersion.PreferIPv6)]
-    [InlineData("preferipv4", PluginIPVersion.PreferIPv4)]
-    [InlineData("Auto", PluginIPVersion.Inherit)]
-    public void IPVersionIsReadByName(string saved, PluginIPVersion expected)
-    {
-        var sections = new Dictionary<string, object?> { ["kasa"] = JsonNode.Parse($$"""{"Devices":[{"Host":"a","IPVersion":"{{saved}}"}]}""") };
-        var bound = (KasaSettings)PluginConfigBinder.Bind(new KasaPlugin(), "kasa", sections);
-        Assert.Equal(expected, bound.Devices[0].IPVersion);
-        Assert.Contains($"\"{expected}\"", PluginConfigBinder.ToNode(bound)!.ToString());
-    }
 
     [Fact]
     public async Task PollReportsEachOutlet()

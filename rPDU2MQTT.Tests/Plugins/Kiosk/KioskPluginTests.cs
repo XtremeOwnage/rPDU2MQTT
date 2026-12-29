@@ -4,7 +4,7 @@ using rPDU2MQTT.Plugin.Kiosk;
 using rPDU2MQTT.Services.Gui;
 using Xunit;
 
-namespace rPDU2MQTT.Tests;
+namespace rPDU2MQTT.Tests.Plugins.Kiosk;
 
 public class KioskPluginTests
 {

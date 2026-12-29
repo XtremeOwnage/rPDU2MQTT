@@ -5,7 +5,7 @@ using rPDU2MQTT.Models.Config;
 using rPDU2MQTT.Plugin.IotaWatt;
 using Xunit;
 
-namespace rPDU2MQTT.Tests;
+namespace rPDU2MQTT.Tests.Plugins.IotaWatt;
 
 /// <summary>IoTaWatt read directly over its query API, against a canned device.</summary>
 public class IotaWattPluginTests

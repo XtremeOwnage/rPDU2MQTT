@@ -4,7 +4,7 @@ using rPDU2MQTT.Models.Config;
 using rPDU2MQTT.Models.PDU;
 using Xunit;
 
-namespace rPDU2MQTT.Tests;
+namespace rPDU2MQTT.Tests.Plugins.EmonCms;
 
 /// <summary>EmonCmsFeedPlanner: the desired EmonCMS feed/processlist/virtual-feed set from readings + config (#163).</summary>
 public class EmonCmsFeedPlannerTests

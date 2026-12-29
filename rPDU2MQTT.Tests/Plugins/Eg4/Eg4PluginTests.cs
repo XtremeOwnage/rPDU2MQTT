@@ -5,7 +5,7 @@ using rPDU2MQTT.Models.Config;
 using rPDU2MQTT.Plugin.Eg4;
 using Xunit;
 
-namespace rPDU2MQTT.Tests;
+namespace rPDU2MQTT.Tests.Plugins.Eg4;
 
 public class Eg4PluginTests
 {

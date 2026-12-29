@@ -1,6 +1,6 @@
 using rPDU2MQTT.Plugin.EmonCms;
 
-namespace rPDU2MQTT.Tests;
+namespace rPDU2MQTT.Tests.Plugins.EmonCms;
 
 /// <summary>Which EmonCMS inputs and feeds the cleanup may delete: only this bridge's, and only what it no longer sends or provisions.</summary>
 public class EmonCmsStaleTests

@@ -3,7 +3,7 @@ using rPDU2MQTT.Core.Integrations;
 using rPDU2MQTT.Plugin.Locations;
 using Xunit;
 
-namespace rPDU2MQTT.Tests;
+namespace rPDU2MQTT.Tests.Plugins.Locations;
 
 public class HaSyncScheduleTests
 {

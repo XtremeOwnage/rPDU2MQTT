@@ -2,7 +2,7 @@ using System.Text.Json;
 using rPDU2MQTT.Plugin.EmonCms;
 using Xunit;
 
-namespace rPDU2MQTT.Tests;
+namespace rPDU2MQTT.Tests.Plugins.EmonCms;
 
 public class EmonCmsInputListTests
 {

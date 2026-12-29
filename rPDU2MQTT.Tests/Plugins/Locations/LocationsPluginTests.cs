@@ -10,7 +10,7 @@ using rPDU2MQTT.Services.Gui;
 using rPDU2MQTT.Startup;
 using Xunit;
 
-namespace rPDU2MQTT.Tests;
+namespace rPDU2MQTT.Tests.Plugins.Locations;
 
 public class LocationsPluginTests
 {
@@ -54,7 +54,7 @@ public class LocationsPluginTests
             ? Directory.EnumerateFiles(bridge, "rPDU2MQTT.Plugin.Locations.dll", SearchOption.AllDirectories).FirstOrDefault(f => f.Contains(Path.Combine("bundled-plugins", "locations")))
             : null;
         Assert.True(built is not null, "the bridge's build did not copy the locations plugin into bundled-plugins/locations/");
-        Assert.Contains(Plugins.PluginLoader.Load(Path.GetDirectoryName(built)).SelectMany(p => p.Integrations), i => i.Id == "locations");
+        Assert.Contains(rPDU2MQTT.Plugins.PluginLoader.Load(Path.GetDirectoryName(built)).SelectMany(p => p.Integrations), i => i.Id == "locations");
     }
 
     private const string OldConfig = """
