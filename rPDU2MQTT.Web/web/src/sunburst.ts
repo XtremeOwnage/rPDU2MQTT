@@ -4,7 +4,7 @@
 // supply mix feeding it (solar against grid against battery). Each ring outward is one level of the
 // hierarchy, and each arc's angle is its share of what its parent passes on. The Sankey answers "which way
 // does it flow"; this answers "what is using it" at a glance, with the big consumers as the big arcs.
-import { formatMeasure, svgEl } from './helpers.js';
+import { formatFlow, svgEl } from './helpers.js';
 import { findHub, flowTree, treeFill, treePath, type TreeNode } from './flow-tree.js';
 import { SOURCE_COLOR } from './charts.js';
 import type { TreePlace } from './flow-card.js';
@@ -147,7 +147,7 @@ export function drawSunburst(nodes: any[], links: any[], opts: TreeViewOpts): SV
   const defs = svgEl('defs', {});
   svg.appendChild(defs);
   const ringW = Math.max(26, Math.min(70, (C - 8 - RING0) / Math.max(1, depth)));
-  const fmt = (v: number) => formatMeasure(v, opts.units);
+  const fmt = (v: number) => formatFlow(v, opts.units);
   const hubNode = hub ? byId.get(hub) : null;
   const rootLabel = hubNode ? (hubNode.label || hub) : null;
 

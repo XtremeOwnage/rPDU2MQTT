@@ -328,7 +328,7 @@ await wait(60);
 const card = query(sandbox.document.body, '.node-card');
 const cardText = card.textContent || '';
 const names = query(card, '.nh-name', true).map(x => x.textContent);
-for (const want of ['Readings', 'Current', '2 A', 'Voltage', '120.5 V', 'Energy today', '1.25 kWh'])
+for (const want of ['Readings', 'Current', '2 A', 'Voltage', '121 V', 'Energy today', '1.25 kWh'])
   if (!cardText.includes(want)) fail(`the hover card is missing "${want}": ${cardText}`);
 for (const never of ['Power factor', 'Frequency', 'Power'])
   if (names.includes(never)) fail(`the hover card shows "${never}", which it has no reading for or already shows: ${cardText}`);

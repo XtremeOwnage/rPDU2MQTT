@@ -1,5 +1,5 @@
 // Flow map: a card per node, with cables between them.
-import { api, btn, el, formatMeasure, svgEl } from './helpers.js';
+import { api, btn, el, formatFlow, svgEl } from './helpers.js';
 import { KIND_COLOR, SOURCE_COLOR, sourceColor } from './charts.js';
 import { polyline } from './ribbons.js';
 import { hideNodeCard, moveNodeCard } from './flow-focus.js';
@@ -61,8 +61,8 @@ export function makeFlowMap(menu: any, active: () => boolean, onStill: () => voi
 
   const reading = (v: number | null) => {
     if (v == null) return 'no data';
-    const places = Math.abs(v) >= 10 ? 1 : /^(W|VA)$/.test(now!.units) ? 10 : 100;
-    return formatMeasure(Math.round(v * places) / places, now!.units);
+    const places = /^(W|VA)$/.test(now!.units) ? 10 : 100;
+    return formatFlow(Math.abs(v) >= 5 ? v : Math.round(v * places) / places, now!.units);
   };
   const feedsOf = (id: string) => map.edges.filter(e => e.to === id);
   const fedBy = (id: string) => map.edges.filter(e => e.from === id);
@@ -82,7 +82,7 @@ export function makeFlowMap(menu: any, active: () => boolean, onStill: () => voi
     if (n.kind !== 'outlet' || feeds.length !== 1 || feeds[0].outlet == null) return reading(n.value);
     const other = !now!.live ? null : heldReading(n.ids[0], now!.metric === 'energy_d' ? 'realpower' : 'energy_d');
     if (!other) return PM_STATUS[n.status];
-    return formatMeasure(Math.round(other.value * 100) / 100, other.units) + (now!.metric === 'energy_d' ? ' now' : ' today');
+    return formatFlow(Math.abs(other.value) >= 5 ? other.value : Math.round(other.value * 100) / 100, other.units) + (now!.metric === 'energy_d' ? ' now' : ' today');
   };
   const pillOf = (e: PmEdge) => `Outlet ${e.outlet} · ${e.status === 'off' ? 'off' : reading(e.value)}`;
   const put = (g: any, name: string, value: string) => { if (g.getAttribute(name) !== value) g.setAttribute(name, value); };
