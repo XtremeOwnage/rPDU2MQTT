@@ -3,7 +3,6 @@ import { api, btn, el, formatMeasure, svgEl } from './helpers.js';
 import { KIND_COLOR, SOURCE_COLOR, sourceColor } from './charts.js';
 import { polyline } from './ribbons.js';
 import { hideNodeCard, moveNodeCard } from './flow-focus.js';
-import { heldReading } from './flow-card.js';
 import { attachMapView, pmDots, pmPath, pmWhole, type PmView } from './map-view.js';
 import { PM_LOAD, pmCable, pmLayout, pmLoad, pmLoadTint, powerMap, type PmBox, type PmDirection, type PmEdge, type PmMap, type PmNode, type PmRating, type PmRegion, type PmStatus } from './power-map.js';
 
@@ -29,9 +28,8 @@ export type FlowMapDraw = {
   live: boolean; animate: boolean;
   tag: string | null;
   banner: any;
-  /// Path of the outlet states, and of the readings.
+  /// Path of the outlet states.
   devicesPath: string;
-  readings: (again: () => void) => void;
   direction?: PmDirection;
   /// The most the map is enlarged to fill the pane.
   most?: number;
@@ -72,17 +70,13 @@ export function makeFlowMap(menu: any, active: () => boolean, onStill: () => voi
     const r = now!.load && ratings.get(n.id);
     return r && n.value != null && n.status !== 'none' ? `${Math.round(Math.abs(n.value) / r.amps * 100)}%` : '';
   };
-  /// Under the name: what the cable's pill does not already say.
+  /// Under the name: the chosen metric.
   const subOf = (n: PmNode): string => {
     const load = percent(n);
     if (load) return `${reading(n.value)} · ${load}`;
     if (n.series) return `${reading(n.value)} · ${n.series.length} in series`;
     if (n.value == null || n.status === 'none') return n.status === 'none' && n.note ? n.note : PM_STATUS.none;
-    const feeds = feedsOf(n.id);
-    if (n.kind !== 'outlet' || feeds.length !== 1 || feeds[0].outlet == null) return reading(n.value);
-    const other = !now!.live ? null : heldReading(n.ids[0], now!.metric === 'energy_d' ? 'realpower' : 'energy_d');
-    if (!other) return PM_STATUS[n.status];
-    return formatMeasure(Math.round(other.value * 100) / 100, other.units) + (now!.metric === 'energy_d' ? ' now' : ' today');
+    return n.kind === 'outlet' && n.status === 'off' ? PM_STATUS.off : reading(n.value);
   };
   const pillOf = (e: PmEdge) => `Outlet ${e.outlet} · ${e.status === 'off' ? 'off' : reading(e.value)}`;
   const put = (g: any, name: string, value: string) => { if (g.getAttribute(name) !== value) g.setAttribute(name, value); };
@@ -369,7 +363,6 @@ export function makeFlowMap(menu: any, active: () => boolean, onStill: () => voi
       if (d.banner) banners.appendChild(d.banner);
       render();
       loadDevices();
-      if (d.live) d.readings(paint);
       return map;
     },
     /// The next draw starts from what the filters leave.

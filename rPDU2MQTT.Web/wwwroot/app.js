@@ -5752,12 +5752,6 @@ function refreshReadings(path        )                   {
   return readingsPending;
 }
 
-/// One held reading of a node, or null.
-function heldReading(id        , metric        )                                          {
-  const r = readings?.byNode.get(id)?.find((x     ) => x.metric === metric);
-  return r ? { value: r.value, units: r.units || '' } : null;
-}
-
 /// A node's readings, without the one the diagram is drawn by.
 function readingRows(id        , drawn        )        {
   const held = readings?.byNode.get(id) || [];
@@ -7209,17 +7203,13 @@ function makeFlowMap(menu     , active               , onStill            ) {
     const r = now .load && ratings.get(n.id);
     return r && n.value != null && n.status !== 'none' ? `${Math.round(Math.abs(n.value) / r.amps * 100)}%` : '';
   };
-  /// Under the name: what the cable's pill does not already say.
+  /// Under the name: the chosen metric.
   const subOf = (n        )         => {
     const load = percent(n);
     if (load) return `${reading(n.value)} · ${load}`;
     if (n.series) return `${reading(n.value)} · ${n.series.length} in series`;
     if (n.value == null || n.status === 'none') return n.status === 'none' && n.note ? n.note : PM_STATUS.none;
-    const feeds = feedsOf(n.id);
-    if (n.kind !== 'outlet' || feeds.length !== 1 || feeds[0].outlet == null) return reading(n.value);
-    const other = !now .live ? null : heldReading(n.ids[0], now .metric === 'energy_d' ? 'realpower' : 'energy_d');
-    if (!other) return PM_STATUS[n.status];
-    return formatMeasure(Math.round(other.value * 100) / 100, other.units) + (now .metric === 'energy_d' ? ' now' : ' today');
+    return n.kind === 'outlet' && n.status === 'off' ? PM_STATUS.off : reading(n.value);
   };
   const pillOf = (e        ) => `Outlet ${e.outlet} · ${e.status === 'off' ? 'off' : reading(e.value)}`;
   const put = (g     , name        , value        ) => { if (g.getAttribute(name) !== value) g.setAttribute(name, value); };
@@ -7506,7 +7496,6 @@ function makeFlowMap(menu     , active               , onStill            ) {
       if (d.banner) banners.appendChild(d.banner);
       render();
       loadDevices();
-      if (d.live) d.readings(paint);
       return map;
     },
     /// The next draw starts from what the filters leave.
@@ -8256,7 +8245,6 @@ function addFlowSection(nav     , sections     , fixed            ) {
         key: [drillTo || '', metricSel.value, historyQuery(hist), instSel.get()].join('\n'),
         banner: withheldSources.length ? withheldBanner(withheldSources) : null,
         devicesPath: withInstance('/api/flow/devices', instSel),
-        readings: (again) => { refreshReadings(withInstance('/api/flow/readings', instSel)).then(fresh => { if (fresh) again(); }); },
         onHover: (e, n, rows) => showNodeCard(sec, e, withReadings(n.ids[0], rows)),
         onOut: () => { if (drillTo) drill(null); },
         onMenu: (e, n) => {

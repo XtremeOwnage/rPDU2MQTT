@@ -86,12 +86,6 @@ export function refreshReadings(path: string): Promise<boolean> {
   return readingsPending;
 }
 
-/// One held reading of a node, or null.
-export function heldReading(id: string, metric: string): { value: number; units: string } | null {
-  const r = readings?.byNode.get(id)?.find((x: any) => x.metric === metric);
-  return r ? { value: r.value, units: r.units || '' } : null;
-}
-
 /// A node's readings, without the one the diagram is drawn by.
 export function readingRows(id: string, drawn: string): any[] {
   const held = readings?.byNode.get(id) || [];
