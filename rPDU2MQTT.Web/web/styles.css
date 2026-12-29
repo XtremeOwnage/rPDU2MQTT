@@ -1898,6 +1898,7 @@
 .choice-boxes { display:flex; flex-wrap:wrap; gap:4px 14px; }
 .choice-search { margin-bottom:4px; }
 .choice-pick { max-width:420px; }
+.custom-choice { display:grid; gap:6px; }
 .choice-box { display:inline-flex; align-items:center; gap:4px; }
 
 /* Diagnostics: the directories this process writes to. */

@@ -25,6 +25,7 @@ public static class ConfigApply
         "PlanStorage",
         "Network",
         "Gui.DistanceUnits",
+        "Gui.TemperatureUnits",
         "Gui.EnergyPrice",
         "Gui.Currency",
         "Gui.KioskAuth",

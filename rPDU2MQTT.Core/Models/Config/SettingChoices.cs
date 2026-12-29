@@ -441,3 +441,86 @@ public enum LogRollover
     [Description("A new file every minute.")]
     Minute,
 }
+
+public enum CurrencySymbol
+{
+    [EnumMember(Value = "$")]
+    [Display(Name = "$ Dollar")]
+    [Description("US dollar, or any currency written $.")]
+    Dollar,
+
+    [EnumMember(Value = "€")]
+    [Display(Name = "€ Euro")]
+    [Description("EUR.")]
+    Euro,
+
+    [EnumMember(Value = "£")]
+    [Display(Name = "£ Pound")]
+    [Description("GBP, or any other pound.")]
+    Pound,
+
+    [EnumMember(Value = "¥")]
+    [Display(Name = "¥ Yen / Yuan")]
+    [Description("JPY or CNY.")]
+    Yen,
+
+    [EnumMember(Value = "₹")]
+    [Display(Name = "₹ Rupee")]
+    [Description("INR.")]
+    Rupee,
+
+    [EnumMember(Value = "₩")]
+    [Display(Name = "₩ Won")]
+    [Description("KRW.")]
+    Won,
+
+    [EnumMember(Value = "A$")]
+    [Display(Name = "A$ Australian dollar")]
+    [Description("AUD.")]
+    AustralianDollar,
+
+    [EnumMember(Value = "C$")]
+    [Display(Name = "C$ Canadian dollar")]
+    [Description("CAD.")]
+    CanadianDollar,
+
+    [EnumMember(Value = "NZ$")]
+    [Display(Name = "NZ$ New Zealand dollar")]
+    [Description("NZD.")]
+    NewZealandDollar,
+
+    [EnumMember(Value = "R$")]
+    [Display(Name = "R$ Brazilian real")]
+    [Description("BRL.")]
+    Real,
+
+    [EnumMember(Value = "CHF")]
+    [Display(Name = "CHF Swiss franc")]
+    [Description("CHF.")]
+    Franc,
+
+    [EnumMember(Value = "kr")]
+    [Display(Name = "kr Krone / Krona")]
+    [Description("DKK, NOK, SEK or ISK.")]
+    Krone,
+
+    [EnumMember(Value = "zł")]
+    [Display(Name = "zł Złoty")]
+    [Description("PLN.")]
+    Zloty,
+
+    [EnumMember(Value = "Kč")]
+    [Display(Name = "Kč Czech koruna")]
+    [Description("CZK.")]
+    Koruna,
+
+    [EnumMember(Value = "R")]
+    [Display(Name = "R Rand")]
+    [Description("ZAR.")]
+    Rand,
+
+    [EnumMember(Value = "₺")]
+    [Display(Name = "₺ Turkish lira")]
+    [Description("TRY.")]
+    Lira,
+}

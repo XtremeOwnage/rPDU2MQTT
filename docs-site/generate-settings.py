@@ -30,6 +30,8 @@ def fmt_default(v):
 
 def fmt_type(n):
     t = n.get("type", "")
+    if n.get("customValue"):
+        return "string"
     if t == "enum":
         vals = [v for v in n.get("enumValues", []) if v != ""]
         if len(vals) > MAX_ENUM:
