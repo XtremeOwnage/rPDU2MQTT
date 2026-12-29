@@ -12,7 +12,6 @@ public interface IKasaTransport : IDisposable
 {
     string Name { get; }
 
-    /// <summary>The IP address last connected to.</summary>
     string? Address => null;
 
     Task<string> SendAsync(string json, CancellationToken ct);

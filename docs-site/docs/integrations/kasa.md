@@ -32,7 +32,6 @@ The plugin is off by default and does not load until enabled.
 | Password | `Devices[].Password`; Auto or Klap only | |
 | Actions Enabled | `Devices[].ActionsEnabled`: off is monitor only | off |
 
-- **IP Version**: the address tried first when the host is a name; the other is the fallback. `Auto` tries IPv4 first.
 - **Test** reads each device's model, firmware, protocol and outlet count.
 - `Auto` tries the legacy protocol on TCP 9999, then KLAP on port 80.
 - KLAP (newer firmware, e.g. HS300 hardware 2.0) needs the TP-Link account the device is registered to.

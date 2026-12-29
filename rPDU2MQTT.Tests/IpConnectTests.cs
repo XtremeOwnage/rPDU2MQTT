@@ -19,7 +19,6 @@ public class IpConnectTests
         return l;
     }
 
-    // The fake DNS answers with IPv4 loopback for either version, so no IPv6 stack is needed.
     private static IpConnect.Lookup Dns(List<AddressFamily> asked, Func<AddressFamily, CancellationToken, Task<IPAddress[]>> answer)
         => (_, family, ct) => { lock (asked) asked.Add(family); return answer(family, ct); };
 

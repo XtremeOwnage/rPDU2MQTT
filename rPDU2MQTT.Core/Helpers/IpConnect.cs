@@ -3,15 +3,13 @@ using System.Net.Sockets;
 
 namespace rPDU2MQTT.Helpers;
 
-/// <summary>Opens a TCP connection by IPv4 or IPv6, preferred one first, the other as fallback.</summary>
+/// <summary>TCP connect with a preferred IP version and fallback.</summary>
 public static class IpConnect
 {
-    /// <summary>How long the preferred version has before the other is tried alongside it.</summary>
     private static readonly TimeSpan HeadStart = TimeSpan.FromSeconds(1);
 
     public delegate Task<IPAddress[]> Lookup(string host, AddressFamily family, CancellationToken ct);
 
-    /// <summary>Auto and unknown values are IPv4 first.</summary>
     public static bool IPv6First(string? setting) => string.Equals(setting?.Trim(), "PreferIPv6", StringComparison.OrdinalIgnoreCase);
 
     public static async Task<TcpClient> ConnectAsync(string host, int port, bool ipv6First, CancellationToken ct, Lookup? lookup = null)
@@ -45,7 +43,6 @@ public static class IpConnect
                 foreach (var late in running) late.Discard();
                 return done.Task.Result;
             }
-            // A slow DNS answer must not hide why the preferred address failed.
             if (done == preferred && preferred.Resolved && !fallback.Resolved) fallbackLookup.CancelAfter(HeadStart);
         }
 

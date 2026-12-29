@@ -51,7 +51,7 @@ public sealed class Eg4Inverter
     [DefaultValue("Auto")]
     [Required]
     [AllowedValues("Auto", "PreferIPv4", "PreferIPv6")]
-    [Description("Which address to try first when the host is a name. The other is used if the first does not answer. Auto tries IPv4 first.")]
+    [Description("Tried first; the other is the fallback. Auto: IPv4 first.")]
     public string IpVersion { get; set; } = "Auto";
 
     [DefaultValue(0)]

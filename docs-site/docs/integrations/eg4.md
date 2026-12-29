@@ -33,11 +33,10 @@ The plugin is off by default and does not load until enabled.
 | Device Serial | `Inverters[].DeviceSerial` (dongle) | from the first reply |
 | Encrypted | `Inverters[].Encrypted` (dongle) | on |
 
-- **IP Version**: the address tried first when the host is a name; the other is the fallback. `Auto` tries IPv4 first.
 - **Test** reads status, SOC and PV power from each inverter, and grid voltage and power from a GridBOSS.
 - `RtuOverTcp`: the gateway passes Modbus RTU through. `Tcp`: the gateway converts to Modbus TCP. `Dongle`: the WiFi dongle's local port 8000.
 - **Encrypted**: on for "E Wi-Fi ENC" dongles (TLS-PSK keyed from the dongle serial), off for older dongles.
-- A gateway or dongle answers one reader at a time. Do not point another client at the same one.
+- One client per gateway or dongle.
 
 ## Bind a node
 
@@ -52,7 +51,7 @@ Sources:
       Device: flexboss   # needed for a GridBOSS, or when more than one inverter is configured
 ```
 
-Daily energy fields need **Counter** set to `period`; totals need `lifetime`. Daily fields are read as counters: the daily total starts at local midnight and resets are detected, so the inverter clock does not matter.
+Daily energy fields need **Counter** set to `period`; totals need `lifetime`. Daily totals start at local midnight.
 
 ## Inverter fields
 
