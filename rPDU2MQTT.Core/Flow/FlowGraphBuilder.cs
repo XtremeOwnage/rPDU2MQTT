@@ -71,6 +71,7 @@ public static class FlowGraphBuilder
         var b = l2.Nodes.ToDictionary(n => n.Id, cmp);
         var p = plain.Nodes.ToDictionary(n => n.Id, cmp);
         var nodes = new List<FlowNode>();
+        var wholeOnly = new HashSet<string>(cmp);
         foreach (var id in a.Keys.Union(b.Keys, cmp))
         {
             if (dc.Contains(id) && p.TryGetValue(id, out var own)) { nodes.Add(own); continue; }
@@ -82,6 +83,7 @@ public static class FlowGraphBuilder
             if (live is { Exclusive: true } && x?.Value is null && y?.Value is null && p.TryGetValue(id, out var kept) && kept.Value is not null)
             {
                 nodes.Add(kept);
+                wholeOnly.Add(id);
                 continue;
             }
             nodes.Add(pick with
@@ -97,14 +99,20 @@ public static class FlowGraphBuilder
         foreach (var n in plain.Nodes)
             if (dc.Contains(n.Id) && !nodes.Any(m => cmp.Equals(m.Id, n.Id))) nodes.Add(n);
 
+        // Without leg readings, a link to a measured node takes its whole current.
+        bool Whole(FlowLink l) => (wholeOnly.Contains(l.Source) || wholeOnly.Contains(l.Target)) && !dc.Contains(l.Source)
+            && l.Known && p.TryGetValue(l.Target, out var to) && to.Derivation == FlowDerivation.Measured && nodes.Any(n => cmp.Equals(n.Id, l.Target));
+
         List<FlowLink> Merge(IReadOnlyList<FlowLink> one, IReadOnlyList<FlowLink> two, IReadOnlyList<FlowLink> own)
         {
             static string Key(FlowLink l) => l.Source + "␟" + l.Target;
             var first = one.GroupBy(Key, cmp).ToDictionary(g => g.Key, g => g.First(), cmp);
             var second = two.GroupBy(Key, cmp).ToDictionary(g => g.Key, g => g.First(), cmp);
-            var result = new List<FlowLink>();
+            var result = own.Where(Whole).ToList();
+            var taken = result.Select(Key).ToHashSet(cmp);
             foreach (var key in first.Keys.Union(second.Keys, cmp))
             {
+                if (taken.Contains(key)) continue;
                 first.TryGetValue(key, out var x);
                 second.TryGetValue(key, out var y);
                 var link = x ?? y!;

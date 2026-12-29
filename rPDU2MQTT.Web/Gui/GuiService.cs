@@ -804,6 +804,15 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                 if (past.Count == 0)
                     return new { ok = false, message = $"No history for {at:u} from {history.Id}. The backend may not reach that far back, or may not hold this metric." };
                 values = new HistoricalFlowValueSource(past, m);
+                if (string.Equals(m, FlowLegs.Current, StringComparison.OrdinalIgnoreCase) && FlowLegs.Aware(config.EnergyFlow))
+                {
+                    var one = history.ValuesAtAsync(ids, FlowLegs.CurrentL1, at, ct);
+                    var two = history.ValuesAtAsync(ids, FlowLegs.CurrentL2, at, ct);
+                    values = new HistoricalFlowValues(new Dictionary<string, IReadOnlyDictionary<string, double>>
+                    {
+                        [m] = past, [FlowLegs.CurrentL1] = await one, [FlowLegs.CurrentL2] = await two,
+                    });
+                }
             }
 
             var graph = FlowGraphBuilder.Build(data, config.EnergyFlow, m, values);
