@@ -603,7 +603,6 @@ export function addFlowSection(nav: any, sections: any, fixed?: FixedFlow) {
         key: [drillTo || '', metricSel.value, historyQuery(hist), instSel.get()].join('\n'),
         banner: withheldSources.length ? withheldBanner(withheldSources) : null,
         devicesPath: withInstance('/api/flow/devices', instSel),
-        readings: (again) => { refreshReadings(withInstance('/api/flow/readings', instSel)).then(fresh => { if (fresh) again(); }); },
         onHover: (e, n, rows) => showNodeCard(sec, e, withReadings(n.ids[0], rows)),
         onOut: () => { if (drillTo) drill(null); },
         onMenu: (e, n) => {

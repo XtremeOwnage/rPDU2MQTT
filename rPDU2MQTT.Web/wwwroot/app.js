@@ -5759,12 +5759,6 @@ function refreshReadings(path        )                   {
   return readingsPending;
 }
 
-/// One held reading of a node, or null.
-function heldReading(id        , metric        )                                          {
-  const r = readings?.byNode.get(id)?.find((x     ) => x.metric === metric);
-  return r ? { value: r.value, units: r.units || '' } : null;
-}
-
 /// A node's readings, without the one the diagram is drawn by.
 function readingRows(id        , drawn        )        {
   const held = readings?.byNode.get(id) || [];
@@ -7212,17 +7206,13 @@ function makeFlowMap(menu     , active               , onStill            ) {
     const r = now .load && ratings.get(n.id);
     return r && n.value != null && n.status !== 'none' ? `${Math.round(Math.abs(n.value) / r.amps * 100)}%` : '';
   };
-  /// Under the name: what the cable's pill does not already say.
+  /// Under the name: the chosen metric.
   const subOf = (n        )         => {
     const load = percent(n);
     if (load) return `${reading(n.value)} · ${load}`;
     if (n.series) return `${reading(n.value)} · ${n.series.length} in series`;
     if (n.value == null || n.status === 'none') return n.status === 'none' && n.note ? n.note : PM_STATUS.none;
-    const feeds = feedsOf(n.id);
-    if (n.kind !== 'outlet' || feeds.length !== 1 || feeds[0].outlet == null) return reading(n.value);
-    const other = !now .live ? null : heldReading(n.ids[0], now .metric === 'energy_d' ? 'realpower' : 'energy_d');
-    if (!other) return PM_STATUS[n.status];
-    return formatFlow(other.value, other.units) + (now .metric === 'energy_d' ? ' now' : ' today');
+    return n.kind === 'outlet' && n.status === 'off' ? PM_STATUS.off : reading(n.value);
   };
   const pillOf = (e        ) => `Outlet ${e.outlet} · ${e.status === 'off' ? 'off' : reading(e.value)}`;
   const put = (g     , name        , value        ) => { if (g.getAttribute(name) !== value) g.setAttribute(name, value); };
@@ -7509,7 +7499,6 @@ function makeFlowMap(menu     , active               , onStill            ) {
       if (d.banner) banners.appendChild(d.banner);
       render();
       loadDevices();
-      if (d.live) d.readings(paint);
       return map;
     },
     /// The next draw starts from what the filters leave.
@@ -8259,7 +8248,6 @@ function addFlowSection(nav     , sections     , fixed            ) {
         key: [drillTo || '', metricSel.value, historyQuery(hist), instSel.get()].join('\n'),
         banner: withheldSources.length ? withheldBanner(withheldSources) : null,
         devicesPath: withInstance('/api/flow/devices', instSel),
-        readings: (again) => { refreshReadings(withInstance('/api/flow/readings', instSel)).then(fresh => { if (fresh) again(); }); },
         onHover: (e, n, rows) => showNodeCard(sec, e, withReadings(n.ids[0], rows)),
         onOut: () => { if (drillTo) drill(null); },
         onMenu: (e, n) => {
@@ -17208,10 +17196,25 @@ function renderList(node     , arr       , path          ) {
   }
 
   const entries = document.createElement('div'); fs.appendChild(entries);
+  // Single values are one row each.
+  const plain = !!node.valueSchema && node.valueSchema.type !== 'object';
+  if (plain) {
+    fs.classList.add('plain-list');
+    if (node.description) fs.insertBefore(el('div', { class: 'desc', text: node.description }), entries);
+  }
   // A fixed list, titled by fixedListKey: no Add or Remove.
   const fixedKey                     = node.fixedListKey;
   const draw = (idx        ) => {
-    const wrap = document.createElement('div'); wrap.className = 'list-entry';
+    const wrap = document.createElement('div'); wrap.className = plain ? 'list-row' : 'list-entry';
+    if (plain) {
+      renderValue(node.valueSchema, arr, idx, wrap, [...path, String(idx)], true);
+      wrap.querySelector('input, select')?.setAttribute('aria-label', `${node.label} ${idx + 1}`);
+      const del = btn('Remove', 'danger');
+      del.onclick = () => { arr.splice(idx, 1); rebuild(); refreshDirty(); };
+      wrap.appendChild(del);
+      entries.appendChild(wrap);
+      return;
+    }
     if (fixedKey) {
       const head = document.createElement('div'); head.className = 'head';
       const name = document.createElement('strong');
@@ -17241,7 +17244,7 @@ function renderList(node     , arr       , path          ) {
   rebuild();
   if (!fixedKey) {
     const add = btn('+ Add');
-    add.onclick = () => { arr.push(node.valueSchema.type === 'object' ? {} : ''); rebuild(); refreshDirty(); };
+    add.onclick = () => { arr.push(node.valueSchema.type === 'object' ? {} : ''); rebuild(); refreshDirty(); if (plain) entries.lastElementChild?.querySelector             ('input, select')?.focus(); };
     fs.appendChild(add);
   }
   return fs;
@@ -17643,7 +17646,9 @@ function renderSettingPage(page        , props       , target     , path        
   link.dataset.section = props.map(p => [...path, p.key].join('.')).join(',');
   const sec = el('div', { class: 'section' }, el('h2', { text: page }));
   sections.appendChild(sec);
-  renderObjectBody(props, target, sec, path);
+  const body = el('div', { class: 'setting-page' });
+  sec.appendChild(body);
+  renderObjectBody(props, target, body, path);
   link.onclick = () => activate(link, sec);
 }
 

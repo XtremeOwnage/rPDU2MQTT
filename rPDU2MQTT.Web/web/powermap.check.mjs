@@ -60,7 +60,7 @@ for (const want of ['Outlet 8 · 4 W', 'Outlet 10 · 289 W', 'Outlet 12 · 60 W'
   if (!pills().includes(want)) fail(`no pill reads "${want}": ${pills().join(', ')}`);
 if (card('outlet:rack-1:11') || card('device:strip feed')) fail('an outlet feeding a strip is drawn as a device');
 if (!cables().includes('pdu:rack-1>pdu:strip')) fail(`the strip is not cabled to its PDU: ${cables().join(', ')}`);
-if (!text(card('device:kube06')).includes('0.27 kWh today')) fail(`today's energy is not shown: ${text(card('device:kube06'))}`);
+if (!text(card('device:kube06')).includes('24 W') || cards().some(c => /kWh/.test(text(c).join()))) fail(`a power map shows energy: ${text(card('device:kube06'))}`);
 for (const [id, want] of [['device:kube06', 'on'], ['device:old nas', 'off'], ['device:nas', 'warn'], ['device:ups', 'bad'], ['device:pair', 'warn'], ['pdu:gone', 'none'], ['device:attic', 'none']])
   if (statusOf(id) !== want) fail(`${id} reads ${statusOf(id)}, not ${want}`);
 

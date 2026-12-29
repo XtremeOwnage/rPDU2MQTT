@@ -442,10 +442,25 @@ function renderList(node: any, arr: any[], path: string[]) {
   }
 
   const entries = document.createElement('div'); fs.appendChild(entries);
+  // Single values are one row each.
+  const plain = !!node.valueSchema && node.valueSchema.type !== 'object';
+  if (plain) {
+    fs.classList.add('plain-list');
+    if (node.description) fs.insertBefore(el('div', { class: 'desc', text: node.description }), entries);
+  }
   // A fixed list, titled by fixedListKey: no Add or Remove.
   const fixedKey: string | undefined = node.fixedListKey;
   const draw = (idx: number) => {
-    const wrap = document.createElement('div'); wrap.className = 'list-entry';
+    const wrap = document.createElement('div'); wrap.className = plain ? 'list-row' : 'list-entry';
+    if (plain) {
+      renderValue(node.valueSchema, arr, idx, wrap, [...path, String(idx)], true);
+      wrap.querySelector('input, select')?.setAttribute('aria-label', `${node.label} ${idx + 1}`);
+      const del = btn('Remove', 'danger');
+      del.onclick = () => { arr.splice(idx, 1); rebuild(); refreshDirty(); };
+      wrap.appendChild(del);
+      entries.appendChild(wrap);
+      return;
+    }
     if (fixedKey) {
       const head = document.createElement('div'); head.className = 'head';
       const name = document.createElement('strong');
@@ -475,7 +490,7 @@ function renderList(node: any, arr: any[], path: string[]) {
   rebuild();
   if (!fixedKey) {
     const add = btn('+ Add');
-    add.onclick = () => { arr.push(node.valueSchema.type === 'object' ? {} : ''); rebuild(); refreshDirty(); };
+    add.onclick = () => { arr.push(node.valueSchema.type === 'object' ? {} : ''); rebuild(); refreshDirty(); if (plain) entries.lastElementChild?.querySelector<HTMLElement>('input, select')?.focus(); };
     fs.appendChild(add);
   }
   return fs;
@@ -879,7 +894,9 @@ function renderSettingPage(page: string, props: any[], target: any, path: string
   link.dataset.section = props.map(p => [...path, p.key].join('.')).join(',');
   const sec = el('div', { class: 'section' }, el('h2', { text: page }));
   sections.appendChild(sec);
-  renderObjectBody(props, target, sec, path);
+  const body = el('div', { class: 'setting-page' });
+  sec.appendChild(body);
+  renderObjectBody(props, target, body, path);
   link.onclick = () => activate(link, sec);
 }
 
