@@ -1,3 +1,4 @@
+using rPDU2MQTT.Helpers;
 using System.Net.Sockets;
 using rPDU2MQTT.Core.Integrations;
 
@@ -32,7 +33,7 @@ internal sealed class TigoConnectionRunner
 
     /// <summary>Settings that require a restart when changed.</summary>
     public static string Fingerprint(TigoConnection c)
-        => $"{c.Host}|{c.Port}|{c.Mode}|{c.GatewayId}|{c.PollIntervalMs}|{c.AmpsScale}|{c.Enabled}";
+        => $"{c.Host}|{c.Port}|{c.Mode}|{c.GatewayId}|{c.PollIntervalMs}|{c.AmpsScale}|{c.Enabled}|{c.IPv6First}";
 
     public void Start(ISingleOwnerLease lease) => loop ??= Task.Run(() => Run(lease, stop.Token));
 
@@ -77,16 +78,17 @@ internal sealed class TigoConnectionRunner
     {
         using var session = CancellationTokenSource.CreateLinkedTokenSource(outer);
         session.CancelAfter(SessionLength);
-        using var client = new TcpClient { NoDelay = true };
+        TcpClient opened;
         using (var connect = CancellationTokenSource.CreateLinkedTokenSource(session.Token))
         {
             connect.CancelAfter(TimeSpan.FromSeconds(5));
-            try { await client.ConnectAsync(Settings.Host, Settings.Port, connect.Token); }
+            try { opened = await IpConnect.ConnectAsync(Settings.Host.Trim(), Settings.Port, Settings.IPv6First, connect.Token); }
             catch (OperationCanceledException) when (!session.IsCancellationRequested)
             {
                 throw new TimeoutException($"No answer from {Settings.Host}:{Settings.Port} in 5 s.");
             }
         }
+        using var client = opened;
         quietSince ??= DateTime.UtcNow;
         Connected = true;
         var stream = client.GetStream();

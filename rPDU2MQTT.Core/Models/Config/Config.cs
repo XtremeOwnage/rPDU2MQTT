@@ -88,6 +88,9 @@ public class Config
     [YamlMember(Alias = "EnergyFlow", DefaultValuesHandling = DefaultValuesHandling.OmitDefaults, Description = "Panels, breakers, inverters and other nodes, and what feeds what.")]
     public EnergyFlowConfig EnergyFlow { get; set; } = new EnergyFlowConfig();
 
+    [YamlMember(Alias = "Network", DefaultValuesHandling = DefaultValuesHandling.OmitDefaults, Description = "Network connections.")]
+    public NetworkConfig Network { get; set; } = new NetworkConfig();
+
     [YamlMember(Alias = "PlanStorage", DefaultValuesHandling = DefaultValuesHandling.OmitDefaults, Description = "Where floor plan images are saved: a folder or an S3-compatible bucket.")]
     public PlanStorageConfig PlanStorage { get; set; } = new PlanStorageConfig();
 
@@ -139,5 +142,6 @@ public class Config
         Modbus = other.Modbus;
         Operator = other.Operator;
         PlanStorage = other.PlanStorage;
+        Network = other.Network;
     }
 }

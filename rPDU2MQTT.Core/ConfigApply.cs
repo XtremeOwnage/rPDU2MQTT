@@ -23,6 +23,7 @@ public static class ConfigApply
         "HomeAssistant.Token",
         "EmonCMS.Feeds",
         "PlanStorage",
+        "Network",
         "Gui.DistanceUnits",
         "Gui.EnergyPrice",
         "Gui.Currency",

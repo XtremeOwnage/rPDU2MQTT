@@ -21,6 +21,7 @@ Every setting in `config.yaml`, one page per top-level section, generated from `
 | [Health](health.md) | 3 |
 | [API](api.md) | 5 |
 | [Energy Flow](energyflow.md) | 118 |
+| [Network](network.md) | 2 |
 | [Plan Storage](planstorage.md) | 11 |
 | [Modbus](modbus.md) | 11 |
 | [Plugins](plugins.md) | 1 |

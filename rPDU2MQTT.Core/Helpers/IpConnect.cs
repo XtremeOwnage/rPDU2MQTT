@@ -10,7 +10,33 @@ public static class IpConnect
 
     public delegate Task<IPAddress[]> Lookup(string host, AddressFamily family, CancellationToken ct);
 
-    public static bool IPv6First(string? setting) => string.Equals(setting?.Trim(), "PreferIPv6", StringComparison.OrdinalIgnoreCase);
+    public static bool IPv6First(string? app) => string.Equals(app?.Trim(), "PreferIPv6", StringComparison.OrdinalIgnoreCase);
+
+    public static bool IPv6First(string? own, string? app)
+        => IPv6First(own) || (!string.Equals(own?.Trim(), "PreferIPv4", StringComparison.OrdinalIgnoreCase) && IPv6First(app));
+
+    public static async Task<IPAddress> ResolveAsync(string host, bool ipv6First, Lookup? lookup = null)
+    {
+        if (IPAddress.TryParse(host, out var literal)) return literal;
+        lookup ??= Dns.GetHostAddressesAsync;
+        using var stop = new CancellationTokenSource();
+        var preferred = FirstAsync(ipv6First ? AddressFamily.InterNetworkV6 : AddressFamily.InterNetwork);
+        await Task.WhenAny(preferred, Task.Delay(HeadStart));
+        if (preferred.IsCompleted && await preferred is { } quick) return quick;
+
+        var other = FirstAsync(ipv6First ? AddressFamily.InterNetwork : AddressFamily.InterNetworkV6);
+        var found = await await Task.WhenAny(preferred.IsCompleted ? other : preferred, other)
+            ?? await other ?? await preferred
+            ?? throw new SocketException((int)SocketError.HostNotFound);
+        stop.Cancel();
+        return found;
+
+        async Task<IPAddress?> FirstAsync(AddressFamily family)
+        {
+            try { return (await lookup(host, family, stop.Token)).FirstOrDefault(); }
+            catch (Exception ex) when (ex is SocketException or OperationCanceledException) { return null; }
+        }
+    }
 
     public static async Task<TcpClient> ConnectAsync(string host, int port, bool ipv6First, CancellationToken ct, Lookup? lookup = null)
     {

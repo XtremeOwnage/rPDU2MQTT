@@ -33,6 +33,15 @@ public sealed class TigoConnection
     [Description("IP address or host name of the RS485-to-Ethernet gateway.")]
     public string Host { get; set; } = "";
 
+    [DefaultValue("Inherit")]
+    [Required]
+    [AllowedValues("Inherit", "PreferIPv4", "PreferIPv6")]
+    [Display(Name = "IP Version")]
+    [Description("Inherit uses System > Network.")]
+    public string IpVersion { get; set; } = "Inherit";
+
+    internal bool IPv6First { get; set; }
+
     [DefaultValue(4196)]
     [Description("The gateway's raw TCP port. Waveshare defaults to 4196, USR-TCP232 to 8899.")]
     public int Port { get; set; } = 4196;

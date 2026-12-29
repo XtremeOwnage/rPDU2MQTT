@@ -31,6 +31,38 @@ public class IpConnectTests
     public void OnlyPreferIPv6PutsIPv6First(string? setting, bool expected) => Assert.Equal(expected, IpConnect.IPv6First(setting));
 
     [Theory]
+    [InlineData("Inherit", "PreferIPv6", true)]
+    [InlineData("Inherit", "Auto", false)]
+    [InlineData("Auto", "PreferIPv6", true)]
+    [InlineData("PreferIPv4", "PreferIPv6", false)]
+    [InlineData("PreferIPv6", "PreferIPv4", true)]
+    public void InheritUsesTheApplicationSetting(string own, string app, bool expected) => Assert.Equal(expected, IpConnect.IPv6First(own, app));
+
+    [Fact]
+    public async Task ResolvesThePreferredVersionThenTheOther()
+    {
+        var six = IPAddress.Parse("fd00::1");
+        IpConnect.Lookup both = (_, f, _) => Task.FromResult(f == AddressFamily.InterNetworkV6 ? [six] : Here);
+        Assert.Equal(IPAddress.Loopback, await IpConnect.ResolveAsync("meter", false, both));
+        Assert.Equal(six, await IpConnect.ResolveAsync("meter", true, both));
+        Assert.Equal(six, await IpConnect.ResolveAsync("meter", false,
+            (_, f, _) => f == AddressFamily.InterNetworkV6 ? Task.FromResult<IPAddress[]>([six]) : throw new SocketException((int)SocketError.NoData)));
+        await Assert.ThrowsAsync<SocketException>(() => IpConnect.ResolveAsync("meter", false, (_, _, _) => throw new SocketException((int)SocketError.HostNotFound)));
+    }
+
+    [Fact]
+    public async Task ResolvesTheOtherVersionWhenThePreferredLookupHangs()
+    {
+        var clock = Stopwatch.StartNew();
+        Assert.Equal(IPAddress.Loopback, await IpConnect.ResolveAsync("meter", true, async (_, f, ct) =>
+        {
+            if (f == AddressFamily.InterNetworkV6) await Task.Delay(TimeSpan.FromSeconds(30), ct);
+            return Here;
+        }));
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(10));
+    }
+
+    [Theory]
     [InlineData(false, AddressFamily.InterNetwork)]
     [InlineData(true, AddressFamily.InterNetworkV6)]
     public async Task AsksOnlyForThePreferredVersionWhenItConnects(bool ipv6First, AddressFamily expected)

@@ -26,7 +26,7 @@ The plugin is off by default and does not load until enabled.
 | Model | `Inverters[].Model`: `Inverter`, `GridBoss` | `Inverter` |
 | Framing | `Inverters[].Framing`: `RtuOverTcp`, `Tcp`, `Dongle` | `RtuOverTcp` |
 | Host | `Inverters[].Host` | |
-| IP Version | `Inverters[].IpVersion`: `Auto`, `PreferIPv4`, `PreferIPv6` | `Auto` |
+| IP Version | `Inverters[].IpVersion`: `Inherit`, `PreferIPv4`, `PreferIPv6` | `Inherit` |
 | Port | `Inverters[].Port` | `0`: 4196 for a gateway, 8000 for a dongle |
 | Unit ID | `Inverters[].UnitId` (gateway) | `1` |
 | Dongle Serial | `Inverters[].DongleSerial` (dongle) | |

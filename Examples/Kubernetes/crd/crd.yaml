@@ -1516,6 +1516,18 @@ spec:
                     type: string
                     description: "Template for each tier's MQTT topic. Placeholders: {parent} (MQTT parent topic), {id}, {label}, {kind}, {metric}, {units}. e.g. '{parent}/energyflow/{id}'."
                 description: Panels, breakers, inverters and other nodes, and what feeds what.
+              Network:
+                type: object
+                x-kubernetes-preserve-unknown-fields: true
+                properties:
+                  IpVersion:
+                    type: string
+                    enum:
+                    - Auto
+                    - PreferIPv4
+                    - PreferIPv6
+                    description: 'Tried first; the other is the fallback. Auto: IPv4 first. Used by Modbus TCP, EG4, Kasa and Tigo.'
+                description: Network connections.
               PlanStorage:
                 type: object
                 x-kubernetes-preserve-unknown-fields: true

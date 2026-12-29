@@ -1,3 +1,4 @@
+using rPDU2MQTT.Helpers;
 using System.Net;
 using FluentModbus;
 using Microsoft.Extensions.Hosting;
@@ -145,7 +146,7 @@ public sealed class EnergyFlowModbusSourceService : BackgroundService, IFlowValu
 
         var periodKey = CurrentPeriodKey(nowUtc);
 
-        ReadBatch(conn.Host, conn.Port, conn.UnitId, framing, conn.TimeoutMs, forConn.Select(f => f.Source).ToList(),
+        ReadBatch(conn.Host, conn.Port, conn.UnitId, framing, conn.TimeoutMs, forConn.Select(f => f.Source).ToList(), IpConnect.IPv6First(cfg.Network.IpVersion),
             onValue: (src, value) =>
             {
                 // Same check the MQTT ingest applies (#340): a register declared as a daily counter has to
@@ -226,10 +227,10 @@ public sealed class EnergyFlowModbusSourceService : BackgroundService, IFlowValu
     /// gateway's stream misaligned, so the following reads would return another register's data). Throws only
     /// if no framing can even connect the socket (so callers can report "unreachable").
     /// </summary>
-    private static void ReadBatch(string host, int port, int unitId, string? framing, int timeoutMs, IReadOnlyList<EnergyFlowSource> items,
+    private static void ReadBatch(string host, int port, int unitId, string? framing, int timeoutMs, IReadOnlyList<EnergyFlowSource> items, bool ipv6First,
         Action<EnergyFlowSource, double> onValue, Action<EnergyFlowSource, string>? onError = null, Action<string>? onResolved = null)
     {
-        var endpoint = new IPEndPoint(ResolveHost(host), port);
+        var endpoint = new IPEndPoint(IpConnect.ResolveAsync(host, ipv6First).GetAwaiter().GetResult(), port);
         var candidates = FramingCandidates(framing);
         ModbusClient? client = null;
         string chosen = candidates[0];
@@ -288,13 +289,13 @@ public sealed class EnergyFlowModbusSourceService : BackgroundService, IFlowValu
     /// connection" button and the live per-binding value display, so a mapping can be verified before it's
     /// wired into the flow. Read-only; opens and closes a throwaway connection.
     /// </summary>
-    public static (bool Ok, string Message, List<ModbusReading> Readings) Probe(string host, int port, int unitId, string? framing, int timeoutMs, IReadOnlyList<EnergyFlowSource>? items)
+    public static (bool Ok, string Message, List<ModbusReading> Readings) Probe(string host, int port, int unitId, string? framing, int timeoutMs, IReadOnlyList<EnergyFlowSource>? items, bool ipv6First = false)
     {
         var readings = new List<ModbusReading>();
         string? usedFraming = null;
         try
         {
-            ReadBatch(host, port, unitId, framing, timeoutMs <= 0 ? 1500 : timeoutMs, items ?? Array.Empty<EnergyFlowSource>(),
+            ReadBatch(host, port, unitId, framing, timeoutMs <= 0 ? 1500 : timeoutMs, items ?? Array.Empty<EnergyFlowSource>(), ipv6First,
                 onValue: (src, value) => readings.Add(new ModbusReading(src.Register, src.Metric, value, null)),
                 onError: (src, msg) => readings.Add(new ModbusReading(src.Register, src.Metric, null, msg)),
                 onResolved: f => usedFraming = f);
@@ -311,12 +312,6 @@ public sealed class EnergyFlowModbusSourceService : BackgroundService, IFlowValu
             : "";
         return (true, $"Connected to {host}:{port}{via}.{suffix}{hint}", readings);
     }
-
-    private static IPAddress ResolveHost(string host)
-        => IPAddress.TryParse(host, out var ip)
-            ? ip
-            : Dns.GetHostAddresses(host).FirstOrDefault(a => a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)
-              ?? Dns.GetHostAddresses(host).First();
 
     /// <summary>Group the nodes' Modbus-type bindings by connection id for the poller. Testable without a device.</summary>
     internal static Dictionary<string, List<(string NodeId, EnergyFlowSource Source)>> BuildBindings(IEnumerable<EnergyFlowNode> nodes)

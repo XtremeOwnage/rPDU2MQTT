@@ -42,11 +42,14 @@ public sealed class KasaDevice
     [Description("IP address or host name. Reserve the address in your router so it does not change.")]
     public string Host { get; set; } = "";
 
-    [DefaultValue("Auto")]
+    [DefaultValue("Inherit")]
     [Required]
-    [AllowedValues("Auto", "PreferIPv4", "PreferIPv6")]
-    [Description("Tried first; the other is the fallback. Auto: IPv4 first.")]
-    public string IpVersion { get; set; } = "Auto";
+    [AllowedValues("Inherit", "PreferIPv4", "PreferIPv6")]
+    [Display(Name = "IP Version")]
+    [Description("Inherit uses System > Network.")]
+    public string IpVersion { get; set; } = "Inherit";
+
+    internal bool IPv6First { get; set; }
 
     [DefaultValue("Auto")]
     [Required]

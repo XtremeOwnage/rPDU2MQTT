@@ -138,7 +138,7 @@ public sealed class ModbusPollService : BackgroundService
 
         // Blocking device I/O, off the loop's thread.
         var (ok, message, readings) = await Task.Run(
-            () => EnergyFlowModbusSourceService.Probe(host, port, unitId, device.Framing, device.TimeoutMs, sources), ct);
+            () => EnergyFlowModbusSourceService.Probe(host, port, unitId, device.Framing, device.TimeoutMs, sources, Helpers.IpConnect.IPv6First(config.Network.IpVersion)), ct);
 
         // Couldn't even open the socket — the gateway/device is unreachable at host:port.
         if (!ok)

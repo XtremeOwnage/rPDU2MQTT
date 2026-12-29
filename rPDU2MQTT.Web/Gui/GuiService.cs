@@ -1049,6 +1049,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                 config.EmonCMS.Feeds = reloaded.EmonCMS.Feeds;
                 config.History = reloaded.History;
                 config.PlanStorage = reloaded.PlanStorage;
+                config.Network = reloaded.Network;
                 config.Gui.DistanceUnits = reloaded.Gui.DistanceUnits;
                 config.Gui.KioskAuth = reloaded.Gui.KioskAuth;
                 foreach (var p in (integrations?.All ?? []).OfType<Core.Integrations.IGuiPageProvider>().Where(p => p.PageSettings.Count > 0))
@@ -1945,7 +1946,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                 }
 
                 var (ok, message, readings) = await Task.Run(() => EnergyFlowModbusSourceService.Probe(
-                    req.Host, req.Port <= 0 ? 502 : req.Port, req.UnitId <= 0 ? 1 : req.UnitId, req.Framing, req.TimeoutMs, items), cts.Token);
+                    req.Host, req.Port <= 0 ? 502 : req.Port, req.UnitId <= 0 ? 1 : req.UnitId, req.Framing, req.TimeoutMs, items, IpConnect.IPv6First(config.Network.IpVersion)), cts.Token);
 
                 // Fold the four decodings of each register into one row.
                 var rows = new List<object>();
@@ -1982,7 +1983,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                     return Results.Json(new { ok = false, message = "A host is required." }, ConfigSchema.Json);
 
                 var (ok, message, readings) = await Task.Run(() => EnergyFlowModbusSourceService.Probe(
-                    req.Host, req.Port <= 0 ? 502 : req.Port, req.UnitId <= 0 ? 1 : req.UnitId, req.Framing, req.TimeoutMs, req.Items), cts.Token);
+                    req.Host, req.Port <= 0 ? 502 : req.Port, req.UnitId <= 0 ? 1 : req.UnitId, req.Framing, req.TimeoutMs, req.Items, IpConnect.IPv6First(config.Network.IpVersion)), cts.Token);
                 return Results.Json(new { ok, message, readings }, ConfigSchema.Json);
             }
             catch (OperationCanceledException) { return Results.Json(new { ok = false, message = "Modbus probe timed out." }, ConfigSchema.Json); }

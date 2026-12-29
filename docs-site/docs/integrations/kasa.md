@@ -26,7 +26,7 @@ The plugin is off by default and does not load until enabled.
 | ID | `Devices[].Id` | |
 | Enabled | `Devices[].Enabled` | on |
 | Host | `Devices[].Host` | |
-| IP Version | `Devices[].IpVersion`: `Auto`, `PreferIPv4`, `PreferIPv6` | `Auto` |
+| IP Version | `Devices[].IpVersion`: `Inherit`, `PreferIPv4`, `PreferIPv6` | `Inherit` |
 | Protocol | `Devices[].Protocol`: `Auto`, `Legacy`, `Klap` | `Auto` |
 | Username | `Devices[].Username`: TP-Link account email; Auto or Klap only | |
 | Password | `Devices[].Password`; Auto or Klap only | |

@@ -33,8 +33,8 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
     /// <param name="connect">Makes a transport for a strip and protocol; tests supply fakes.</param>
     public KasaPlugin(Func<KasaDevice, string, IKasaTransport>? connect)
         => this.connect = connect ?? ((d, protocol) => protocol == "Klap"
-            ? new KasaKlapTransport(d.Host.Trim(), d.Username, d.Password, ipv6First: IpConnect.IPv6First(d.IpVersion))
-            : new KasaXorTransport(d.Host.Trim(), ipv6First: IpConnect.IPv6First(d.IpVersion)));
+            ? new KasaKlapTransport(d.Host.Trim(), d.Username, d.Password, ipv6First: d.IPv6First)
+            : new KasaXorTransport(d.Host.Trim(), ipv6First: d.IPv6First));
 
     public string Id => "kasa";
     public string DisplayName => "TP-Link Kasa";
@@ -62,10 +62,11 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
     private KasaSettings Current(Config c)
     {
         if (c.Plugins is null || !c.Plugins.TryGetValue(Id, out var raw) || raw is null) return settings;
-        var print = raw is string str ? str : JsonSerializer.Serialize(raw);
+        var print = $"{c.Network.IpVersion}|{(raw is string str ? str : JsonSerializer.Serialize(raw))}";
         var seen = parsed;
         if (seen.Print == print) return seen.Settings;
         var next = (KasaSettings)PluginConfigBinder.Bind(new KasaPlugin(connect), Id, c.Plugins);
+        foreach (var d in next.Devices) d.IPv6First = IpConnect.IPv6First(d.IpVersion, c.Network.IpVersion);
         parsed = (print, next);
         return next;
     }
@@ -218,7 +219,7 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
 
     private StripState State(KasaDevice d) => strips.GetOrAdd(Key(d), _ => new StripState());
 
-    private static string Signature(KasaDevice d) => $"{d.Host.Trim()}|{d.Protocol}|{d.Username}|{d.Password}|{d.IpVersion}";
+    private static string Signature(KasaDevice d) => $"{d.Host.Trim()}|{d.Protocol}|{d.Username}|{d.Password}|{d.IPv6First}";
 
     private static string Protocol(KasaDevice d) => d.Protocol?.Trim().ToLowerInvariant() switch
     {
