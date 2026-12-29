@@ -11,6 +11,8 @@
 		<Nullable>enable</Nullable>
 		<PublishAot>False</PublishAot>
 		<InvariantGlobalization>true</InvariantGlobalization>
+		<!-- History reads and cache writes block; replies need a free thread. -->
+		<ThreadPoolMinThreads>32</ThreadPoolMinThreads>
 		<DockerDefaultTargetOS>Linux</DockerDefaultTargetOS>
 	</PropertyGroup>
 

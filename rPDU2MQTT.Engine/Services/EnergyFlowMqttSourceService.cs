@@ -61,7 +61,7 @@ public sealed class EnergyFlowMqttSourceService : BackgroundService, IFlowValueS
     private readonly FlowValueCache latest = new();
     private volatile Dictionary<string, List<(string NodeId, EnergyFlowSource Source)>> bindings = new(StringComparer.Ordinal);
     private readonly MqttSourceActivity activity = new();
-    private readonly object messageGate = new();
+    private readonly MessageInbox<MQTT5PublishMessage> inbox;
     private readonly HashSet<string> subscribed = new(StringComparer.Ordinal);
     private readonly ISnapshotSink<MeasurementSnapshot>? sink;
     private long version;
@@ -80,6 +80,7 @@ public sealed class EnergyFlowMqttSourceService : BackgroundService, IFlowValueS
         cfg = deps.Cfg;
         this.sink = sink;
         this.auditor = auditor;
+        inbox = new(Receive, ex => Log.Warning($"Energy-flow: could not read a message ({ex.Message})."));
     }
 
     public bool TryGetValue(string nodeId, string metric, out double value)
@@ -100,6 +101,7 @@ public sealed class EnergyFlowMqttSourceService : BackgroundService, IFlowValueS
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         Log.Information("Energy-flow MQTT ingest started — reconciling broker subscriptions from EnergyFlow.Nodes.");
+        var reading = inbox.RunAsync(stoppingToken);
         mqtt.OnMessageReceived += OnMessageReceived;
         mqtt.AfterConnect += OnReconnected;
         try
@@ -114,7 +116,12 @@ public sealed class EnergyFlowMqttSourceService : BackgroundService, IFlowValueS
             while (await timer.WaitForNextTickAsync(stoppingToken));
         }
         catch (OperationCanceledException) { /* shutting down */ }
-        finally { mqtt.OnMessageReceived -= OnMessageReceived; mqtt.AfterConnect -= OnReconnected; }
+        finally
+        {
+            mqtt.OnMessageReceived -= OnMessageReceived;
+            mqtt.AfterConnect -= OnReconnected;
+            await reading;
+        }
     }
 
     /// <summary>Bring the broker subscriptions in line with the config.</summary>
@@ -230,7 +237,7 @@ public sealed class EnergyFlowMqttSourceService : BackgroundService, IFlowValueS
 
     private void OnMessageReceived(object? sender, OnMessageReceivedEventArgs e)
     {
-        lock (messageGate) Receive(e.PublishMessage);
+        inbox.Post(e.PublishMessage);
     }
 
     private void Receive(MQTT5PublishMessage message)
