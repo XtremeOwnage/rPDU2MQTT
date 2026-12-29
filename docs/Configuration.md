@@ -646,7 +646,7 @@ Gui:
 - Redirect URI: `https://<your-gui-host>/signin-oidc`.
 - Client secret: **`RPDU2MQTT_OIDC_CLIENT_SECRET`** (or its `_FILE` form).
 - `X-Forwarded-Proto` / `-Host` are honoured when building the redirect URI.
-- The GUI **Authentication** dropdown disables fields that do not apply to the selected method.
+- **GUI › Authentication** shows only the fields for the selected **Method**.
 
 ### Disabling authentication
 

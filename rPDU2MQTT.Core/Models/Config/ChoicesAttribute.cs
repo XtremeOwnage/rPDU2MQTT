@@ -19,6 +19,13 @@ public sealed class ChoiceHelpAttribute(Type choices) : Attribute
     public Type Choices { get; } = choices;
 }
 
+/// <summary>Dropdown choices for a string that also takes a typed value.</summary>
+[AttributeUsage(AttributeTargets.Property)]
+public sealed class SuggestedChoicesAttribute(Type choices) : Attribute
+{
+    public Type Choices { get; } = choices;
+}
+
 /// <summary>Reads the saved text, name and help of an enum's values.</summary>
 public static class Choice
 {

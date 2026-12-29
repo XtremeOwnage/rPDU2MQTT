@@ -55,6 +55,13 @@ public sealed class SchemaNode
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<string, string>? EnumLabels { get; set; }
 
+    /// <summary>A value outside <see cref="EnumValues"/> can be typed; see <c>SuggestedChoicesAttribute</c>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CustomValue { get; set; }
+
+    /// <summary>See <c>SettingPageAttribute</c>.</summary>
+    public string? Page { get; set; }
+
     /// <summary>Show the choices as radios rather than a dropdown.</summary>
     public bool Radio { get; set; }
 
@@ -263,6 +270,17 @@ public static class ConfigSchema
             node.VisibleWhen = new VisibleWhenRule { Key = vis.Key, Values = vis.Values };
 
         if (prop.GetCustomAttribute<SettingGroupAttribute>() is { } box) node.Group = box.Group;
+
+        if (prop.GetCustomAttribute<SettingPageAttribute>() is { } page) node.Page = page.Page;
+
+        if (type == typeof(string) && prop.GetCustomAttribute<SuggestedChoicesAttribute>() is { } suggested)
+        {
+            node.EnumValues = [.. Choice.Values(suggested.Choices).Cast<string>()];
+            Explain(node, suggested.Choices);
+            node.CustomValue = node.DynamicChoices = true;
+            node.Type = "enum";
+            return node;
+        }
 
         // Dynamic, so the CRD does not reject plugin source types.
         if (type == typeof(string) && prop.DeclaringType == typeof(EnergyFlowSource)

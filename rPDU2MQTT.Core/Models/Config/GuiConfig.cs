@@ -34,40 +34,52 @@ public class GuiConfig
     public double? EnergyPrice { get; set; }
 
     [DefaultValue("$")]
-    [Description("The currency symbol cost is shown with, e.g. $, €, £.")]
+    [SuggestedChoices(typeof(CurrencySymbol))]
+    [Description("The currency symbol cost is shown with. Pick Other to type one that is not listed.")]
     public string Currency { get; set; } = "$";
 
-    [DefaultValue(GuiAuthType.Basic)]
-    [Display(Name = "Authentication")]
-    [Description("How users sign in to the GUI.")]
-    public GuiAuthType AuthType { get; set; } = GuiAuthType.Basic;
-
-    [Display(Name = "Trusted networks")]
-    [YamlMember(DefaultValuesHandling = DefaultValuesHandling.OmitEmptyCollections)]
-    [Description("Addresses or CIDR ranges given read-only access without signing in, e.g. 10.100.64.247/32 for a wall display. Changes still need sign-in. Leave empty to require sign-in for everyone.")]
-    public List<string> TrustedNetworks { get; set; } = new();
+    [DefaultValue(8080)]
+    [Description("Port the configuration GUI listens on.")]
+    public int Port { get; set; } = 8080;
 
     [DefaultValue(true)]
     [HiddenInGui]
     [Description("Require sign-in for the built-in kiosk Overview. Replaced by each view's own setting once the Kiosk page is saved.")]
     public bool KioskAuth { get; set; } = true;
 
-    [Display(Name = "Trusted proxies")]
-    [YamlMember(DefaultValuesHandling = DefaultValuesHandling.OmitEmptyCollections)]
-    [Description("Addresses or CIDR ranges of reverse proxies whose X-Forwarded-For header is used to find the client address for Trusted networks. Leave empty to use the connecting address.")]
-    public List<string> TrustedProxies { get; set; } = new();
+    [SettingPage("Authentication")]
+    [DefaultValue(GuiAuthType.Basic)]
+    [Display(Name = "Method")]
+    [Description("How users sign in to the GUI.")]
+    public GuiAuthType AuthType { get; set; } = GuiAuthType.Basic;
 
-    [DefaultValue(8080)]
-    [Description("Port the configuration GUI listens on.")]
-    public int Port { get; set; } = 8080;
-
+    [SettingPage("Authentication")]
+    [VisibleWhen(nameof(AuthType), nameof(GuiAuthType.Basic))]
     [Description("Username required to access the GUI (HTTP Basic auth).")]
     public string Username { get; set; } = "admin";
 
+    [SettingPage("Authentication")]
+    [VisibleWhen(nameof(AuthType), nameof(GuiAuthType.Basic))]
     [YamlMember(DefaultValuesHandling = DefaultValuesHandling.OmitNull)]
     [Description("Password required to access the GUI (HTTP Basic auth). Required unless OIDC is enabled.")]
     public string? Password { get; set; }
 
-    [Description("OpenID Connect (SSO) settings (used when AuthType is OIDC).")]
+    [SettingPage("Authentication")]
+    [VisibleWhen(nameof(AuthType), nameof(GuiAuthType.Oidc))]
+    [Description("OpenID Connect (SSO) settings.")]
     public OidcConfig Oidc { get; set; } = new();
+
+    [SettingPage("Authentication")]
+    [VisibleWhen(nameof(AuthType), nameof(GuiAuthType.Basic), nameof(GuiAuthType.Oidc))]
+    [Display(Name = "Trusted networks")]
+    [YamlMember(DefaultValuesHandling = DefaultValuesHandling.OmitEmptyCollections)]
+    [Description("Addresses or CIDR ranges given read-only access without signing in, e.g. 10.100.64.247/32 for a wall display. Changes still need sign-in. Leave empty to require sign-in for everyone.")]
+    public List<string> TrustedNetworks { get; set; } = new();
+
+    [SettingPage("Authentication")]
+    [VisibleWhen(nameof(AuthType), nameof(GuiAuthType.Basic), nameof(GuiAuthType.Oidc))]
+    [Display(Name = "Trusted proxies")]
+    [YamlMember(DefaultValuesHandling = DefaultValuesHandling.OmitEmptyCollections)]
+    [Description("Addresses or CIDR ranges of reverse proxies whose X-Forwarded-For header is used to find the client address for Trusted networks. Leave empty to use the connecting address.")]
+    public List<string> TrustedProxies { get; set; } = new();
 }

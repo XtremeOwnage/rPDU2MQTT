@@ -84,6 +84,13 @@ public sealed class SettingGroupAttribute : Attribute
     public string Group { get; }
 }
 
+/// <summary>Shown on its own page under the section's page.</summary>
+[AttributeUsage(AttributeTargets.Property)]
+public sealed class SettingPageAttribute(string page) : Attribute
+{
+    public string Page { get; } = page;
+}
+
 /// <summary>The entries of this list are a fixed set, identified by <paramref name="KeyProperty"/>.</summary>
 [AttributeUsage(AttributeTargets.Property)]
 public sealed class FixedListAttribute : Attribute

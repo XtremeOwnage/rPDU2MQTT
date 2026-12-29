@@ -16808,6 +16808,29 @@ function choicePicker(current              , set                     )      {
   return wrap;
 }
 
+/// A dropdown whose last choice, Other, opens a text box.
+function customChoice(node     , obj     )      {
+  const OTHER = '__other';
+  const labels = node.enumLabels || {};
+  const known           = node.enumValues || [];
+  const value = String(obj[node.key] ?? node.default ?? '');
+  const select      = el('select', {}, ...known.map(v => el('option', { value: v, text: labels[v] ?? v, title: choiceHelp(node, v) })), el('option', { value: OTHER, text: 'Other…' }));
+  const text      = el('input', { type: 'text', placeholder: node.default ?? '' });
+  select.value = known.includes(value) ? value : OTHER;
+  text.value = known.includes(value) ? '' : value;
+  const save = () => {
+    show(text, select.value === OTHER);
+    obj[node.key] = (select.value === OTHER ? text.value.trim() : select.value) || undefined;
+    refreshDirty();
+  };
+  select.onchange = () => { save(); if (select.value === OTHER) text.focus(); };
+  text.oninput = text.onchange = save;
+  show(text, select.value === OTHER);
+  const wrap      = el('div', { class: 'custom-choice' }, select, text);
+  Object.defineProperty(wrap, 'value', { get: () => select.value });
+  return wrap;
+}
+
 function scalarInput(node     , obj     )      {
   const touched = () => refreshDirty();
   let el     ;
@@ -16818,6 +16841,8 @@ function scalarInput(node     , obj     )      {
     el = choicePicker(() => obj[node.key] == null ? '' : String(obj[node.key]),
       v => { obj[node.key] = v === '' ? undefined : v; touched(); });
     fetchChoices(node.choicesFrom).then(el.fill);
+  } else if (node.type === 'enum' && node.customValue) {
+    el = customChoice(node, obj);
   } else if (node.type === 'enum') {
     el = document.createElement('select');
     // A blank choice means unset; leave the field out.
@@ -16897,8 +16922,11 @@ function renderObjectBody(properties       , target     , container     , path  
     container.appendChild(box);
   });
 
-  if (scalars.length) wireVisibility(scalars, target, fields);
-  complex.forEach(child => renderNode(child, target, container, path));
+  complex.forEach(child => {
+    renderNode(child, target, container, path);
+    fields.set(child.key, container.children[container.children.length - 1]);
+  });
+  wireVisibility(properties, target, fields);
 }
 
 // Shown only for given values of another setting (schema visibleWhen).
@@ -17225,7 +17253,7 @@ const LABEL_OVERRIDES                         = { Pdus: 'Vertiv rPDU', Api: 'API
 const NAV_ICONS                         = {
   'Vertiv rPDU': '▤', 'Overrides': '✎', 'MQTT': '⇅', 'Modbus TCP': '⧉', 'EmonCMS': '▦',
   'Home Assistant': '⌂', 'Prometheus': '◎', 'GUI': '▭', 'API': '⚙',
-  'Health': '♥', 'Logging': '☰', 'Debug': '⚑', 'Operator': '⎈',
+  'Authentication': '⚿', 'Health': '♥', 'Logging': '☰', 'Debug': '⚑', 'Operator': '⎈',
 };
 function navIcon(label        ) { return NAV_ICONS[label] || '•'; }
 
@@ -17588,6 +17616,17 @@ function hideWhileOff(link     , sectionKey        , feature     ) {
   visibilitySyncs.push(sync);
 }
 
+/// A section's settings that have their own page, listed under it.
+function renderSettingPage(page        , props       , target     , path          , nav     , sections     ) {
+  const link = navLink(nav, page, navIcon(page));
+  link.classList.add('nav-child');
+  link.dataset.section = props.map(p => [...path, p.key].join('.')).join(',');
+  const sec = el('div', { class: 'section' }, el('h2', { text: page }));
+  sections.appendChild(sec);
+  renderObjectBody(props, target, sec, path);
+  link.onclick = () => activate(link, sec);
+}
+
 // Render one config section; returns the nav link.
 function renderConfigSection(node     , nav     , sections     ) {
   const label = LABEL_OVERRIDES[node.key] || node.label;
@@ -17626,14 +17665,16 @@ function renderConfigSection(node     , nav     , sections     ) {
         ? ensure(ensure(state.data, 'Plugins', {}), node.key, {})
         : state.data[node.key];
       const path = node.isPlugin ? ['Plugins', node.key] : [node.key];
-      renderObjectBody(props, target, sec, path);
+      const pages = [...new Set        ((props || []).map((p     ) => p.page).filter(Boolean))];
+      if (pages.length) link.dataset.section = node.key + '.*';
+      renderObjectBody((props || []).filter((p     ) => !p.page), target, sec, path);
+      pages.forEach(page => renderSettingPage(page, props.filter((p     ) => p.page === page), target, path, nav, sections));
     }
     else renderNode(node, state.data, sec, []);
     if (node.isPlugin) integrationActionBar(node.key).then(bar => { if (bar) sec.appendChild(bar); });
     if (node.key === 'HomeAssistant') addDiscoveryCleanup(sec);
     if (node.key === 'History') wireHistoryProvider(sec);
-    if (node.key === 'Gui') wireGuiAuth(sec);
-    else if (node.key === 'EmonCMS') wireEmonCmsTransport(sec);
+    if (node.key === 'EmonCMS') wireEmonCmsTransport(sec);
     else if (node.key === 'Api') wireApiDocs(sec);
     else if (node.key === 'Operator') { wireOperatorCheck(sec); wireOperatorSwitch(sec); }
     link.onclick = () => activate(link, sec);
@@ -17752,25 +17793,6 @@ function wireNavBadges(nav     ) {
     if (existing) existing.textContent = String(n);
     else a.appendChild(el('span', { class: 'nav-badge', text: String(n), title: n + ' unsaved change(s) on this page' }));
   }));
-}
-
-// Disable auth fields that do not apply to the AuthType.
-function wireGuiAuth(sec     ) {
-  const oidcFs = [...sec.querySelectorAll('fieldset')].find((fs     ) => fs.querySelector('legend')?.textContent === 'Oidc')       ;
-  // The only select in the Gui section outside Oidc.
-  const authSelect = [...sec.querySelectorAll('.field select')].find((s     ) => !oidcFs || !oidcFs.contains(s))       ;
-  if (!authSelect) return;
-  // Basic-auth fields, outside Oidc.
-  const basicInputs = [...sec.querySelectorAll('.field input')].filter((i     ) => (!oidcFs || !oidcFs.contains(i)) && (i.type === 'text' || i.type === 'password'));
-  const oidcInputs = oidcFs ? [...oidcFs.querySelectorAll('input, select, textarea')] : [];
-  const setOff = (els       , off         ) => els.forEach((e     ) => { e.disabled = off; e.style.opacity = off ? '0.5' : '1'; });
-  const apply = () => {
-    const t = authSelect.value;
-    setOff(basicInputs, t !== 'Basic');
-    setOff(oidcInputs, t !== 'Oidc');
-  };
-  authSelect.addEventListener('change', apply);
-  apply();
 }
 
 // Hide EmonCMS fields that do not apply to the Transport.

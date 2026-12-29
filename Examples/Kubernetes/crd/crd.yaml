@@ -906,7 +906,13 @@ spec:
                     description: What one kWh costs you. Set it to chart energy as cost on the Trends pages.
                   Currency:
                     type: string
-                    description: The currency symbol cost is shown with, e.g. $, €, £.
+                    description: The currency symbol cost is shown with. Pick Other to type one that is not listed.
+                  Port:
+                    type: integer
+                    description: Port the configuration GUI listens on.
+                  KioskAuth:
+                    type: boolean
+                    description: Require sign-in for the built-in kiosk Overview. Replaced by each view's own setting once the Kiosk page is saved.
                   AuthType:
                     type: string
                     enum:
@@ -914,22 +920,6 @@ spec:
                     - Oidc
                     - None
                     description: How users sign in to the GUI.
-                  TrustedNetworks:
-                    type: array
-                    items:
-                      type: string
-                    description: Addresses or CIDR ranges given read-only access without signing in, e.g. 10.100.64.247/32 for a wall display. Changes still need sign-in. Leave empty to require sign-in for everyone.
-                  KioskAuth:
-                    type: boolean
-                    description: Require sign-in for the built-in kiosk Overview. Replaced by each view's own setting once the Kiosk page is saved.
-                  TrustedProxies:
-                    type: array
-                    items:
-                      type: string
-                    description: Addresses or CIDR ranges of reverse proxies whose X-Forwarded-For header is used to find the client address for Trusted networks. Leave empty to use the connecting address.
-                  Port:
-                    type: integer
-                    description: Port the configuration GUI listens on.
                   Username:
                     type: string
                     description: Username required to access the GUI (HTTP Basic auth).
@@ -955,7 +945,17 @@ spec:
                       CallbackPath:
                         type: string
                         description: Redirect/callback path registered with the identity provider.
-                    description: OpenID Connect (SSO) settings (used when AuthType is OIDC).
+                    description: OpenID Connect (SSO) settings.
+                  TrustedNetworks:
+                    type: array
+                    items:
+                      type: string
+                    description: Addresses or CIDR ranges given read-only access without signing in, e.g. 10.100.64.247/32 for a wall display. Changes still need sign-in. Leave empty to require sign-in for everyone.
+                  TrustedProxies:
+                    type: array
+                    items:
+                      type: string
+                    description: Addresses or CIDR ranges of reverse proxies whose X-Forwarded-For header is used to find the client address for Trusted networks. Leave empty to use the connecting address.
                 description: This web interface.
               Health:
                 type: object
