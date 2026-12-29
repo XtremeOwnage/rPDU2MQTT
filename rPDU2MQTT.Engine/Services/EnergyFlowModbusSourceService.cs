@@ -175,9 +175,9 @@ public sealed class EnergyFlowModbusSourceService : BackgroundService, IFlowValu
     {
         ModbusException me => $"device rejected the request ({me.Message.Trim()}) — check the register address and type (holding vs input)",
         System.Net.Sockets.SocketException se => $"socket error ({se.SocketErrorCode})",
-        TimeoutException => "device did not respond (timeout) — check the unit/slave id, the gateway's serial settings (baud/parity/stop bits), and the framing",
+        TimeoutException => "device did not respond (timeout) — check the unit/slave ID, the gateway's serial settings (baud/parity/stop bits), and the framing",
         _ when ex.Message.Contains("timed out", StringComparison.OrdinalIgnoreCase) || ex.Message.Contains("timeout", StringComparison.OrdinalIgnoreCase)
-            => "device did not respond (timeout) — check the unit/slave id, the gateway's serial settings (baud/parity/stop bits), and the framing",
+            => "device did not respond (timeout) — check the unit/slave ID, the gateway's serial settings (baud/parity/stop bits), and the framing",
         _ => ex.Message,
     };
 

@@ -47,7 +47,7 @@ const navTo = async (label) => {
 };
 const sheet = (title) => query(body, '.sheet-panel', true).find(p => query(p, 'h4', true).some(h => h.textContent.startsWith(title)));
 const button = (root, text) => query(root, 'button', true).find(b => b.textContent === text);
-const idInput = (root) => query(root, 'input', true).find(i => (i.attrs.placeholder || i.placeholder) === 'id (e.g. gridboss)');
+const idInput = (root) => query(root, 'input', true).find(i => (i.attrs.placeholder || i.placeholder) === 'ID (e.g. gridboss)');
 const nodes = () => config.EnergyFlow.Nodes;
 
 // MQTT: tick two topics and create a node from them.

@@ -98,7 +98,7 @@ persistent provider only if at-least-once across silo restarts becomes a require
 | Today | Becomes | Grain kind |
 | --- | --- | --- |
 | `EnergyFlowModbusSourceService` (+ worker-only gate, "Test device read") | `IDeviceGrain` per Modbus connection id — owns the connection, timer-polls, serves `GetLatest()`/`Read()` | single-activation |
-| `EnergyFlowMqttSourceService` (self-gates in every process) | `IMqttIngestGrain` (single-activation) owns the flow-topic subscription, publishes to a stream | single-activation + streams |
+| `EnergyFlowMQTTSourceService` (self-gates in every process) | `IMqttIngestGrain` (single-activation) owns the flow-topic subscription, publishes to a stream | single-activation + streams |
 | `FlowValueCache` / `CompositeFlowValueSource` (per-process) | `IFlowValueGrain` per node id (holds latest per metric) + `IFlowGraphGrain` (builds graph on demand via Core) | keyed / singleton |
 | `InstanceManager` + `PduPoller` (worker-only) | `IPduGrain` per instance id — single-activation, distributes across silos automatically | single-activation |
 | `OperatorService` + `OperatorCommand` MQTT topics + CR-status polling | `IOperatorGrain` (singleton): `CheckNow()`, `SetTag()`, `Redeploy()` as calls with **return values**; reminder drives the periodic check | singleton + reminder |
@@ -107,7 +107,7 @@ persistent provider only if at-least-once across silo restarts becomes a require
 | `RestartCommandService` (restart-over-bus) | grain calls / silo lifecycle; k8s rollout stays in `IOperatorGrain` | — |
 | `KubernetesConfigWatcher.RequiresRestart` | config-change stream → grains reconcile live; only Kestrel rebinds still restart (see caveat) | streams |
 | Exporters (`MQTTPublishing`, `EnergyFlowMqttExport`, `Prometheus`, `EmonCms*`, `HADiscovery`, `HaEnergyDashboard`, `OutletCommand`) | stay hosted services **or** become grains later; they consume grain state | unchanged first |
-| `ApiService`, `GuiService`, `HealthService` | stay Kestrel; call grains instead of in-process singletons | unchanged |
+| `APIService`, `GUIService`, `HealthService` | stay Kestrel; call grains instead of in-process singletons | unchanged |
 
 ### Project restructure (organization)
 
@@ -139,7 +139,7 @@ Each phase builds, tests, and ships on its own.
   cluster-wide regardless of silo count; UI reads values via grain call, no direct device connection.
 
 - **Phase 2 — `IMqttIngestGrain` + streams.** One grain owns the flow-topic MQTT subscription and streams
-  events to per-node value grains. Remove the per-process `EnergyFlowMqttSourceService` duplication. *Exit:*
+  events to per-node value grains. Remove the per-process `EnergyFlowMQTTSourceService` duplication. *Exit:*
   exactly one subscriber per topic cluster-wide; failover is automatic (single-activation + reminder).
 
 - **Phase 3 — flow value/graph grains.** Replace `FlowValueCache`/composite with `IFlowValueGrain` +

@@ -54,7 +54,7 @@ public class EnergyExportZeroTests
         var cfg = Configured();
         var publisher = new Captured();
         var source = new Fixed(live);
-        var integration = new MqttIntegration(cfg, publisher, source);
+        var integration = new MQTTIntegration(cfg, publisher, source);
         var pass = ExportPass.Build([new PduSnapshot("pdu", DateTime.UtcNow, new PduData())], cfg, source);
 
         await integration.SendAsync(pass, CancellationToken.None);
@@ -70,12 +70,12 @@ public class EnergyExportZeroTests
         var cfg = Configured();
         var publisher = new Captured();
         var results = new List<Dictionary<string, JsonElement>>();
-        MqttIntegration? integration = null;
+        MQTTIntegration? integration = null;
 
         foreach (var live in passes)
         {
             var source = new Fixed(live);
-            integration ??= new MqttIntegration(cfg, publisher, source);
+            integration ??= new MQTTIntegration(cfg, publisher, source);
             var pass = ExportPass.Build([new PduSnapshot("pdu", DateTime.UtcNow, new PduData())], cfg, source);
             publisher.Sent.Clear();
             await integration.SendAsync(pass, CancellationToken.None);

@@ -27,7 +27,7 @@ The plugin is off by default and does not load until enabled.
 | Enabled | `Devices[].Enabled` | on |
 | Host | `Devices[].Host` | |
 | IP Version | `Devices[].IPVersion`: `Inherit`, `PreferIPv4`, `PreferIPv6` | `Inherit` |
-| Protocol | `Devices[].Protocol`: `Auto`, `Legacy`, `Klap` | `Auto` |
+| Protocol | `Devices[].Protocol`: `Auto`, `Legacy`, `KLAP` | `Auto` |
 | Username | `Devices[].Username`: TP-Link account email; Auto or KLAP only | |
 | Password | `Devices[].Password`; Auto or KLAP only | |
 | Actions Enabled | `Devices[].ActionsEnabled`: off is monitor only | off |
@@ -95,5 +95,5 @@ Plugins:
         Outlets:
           - { Outlet: 3, Location: garage }
       - { Id: freezer, Host: 10.0.0.51 }
-      - { Id: office-strip, Host: 10.0.0.52, Protocol: Klap, Username: me@example.com, Password: secret }
+      - { Id: office-strip, Host: 10.0.0.52, Protocol: KLAP, Username: me@example.com, Password: secret }
 ```

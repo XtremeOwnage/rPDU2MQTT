@@ -55,7 +55,7 @@ public class Config
     [NavGroup("Destinations")]
     public HomeAssistantConfig HASS { get; set; } = new HomeAssistantConfig();
 
-    [YamlMember(Alias = "Overrides", DefaultValuesHandling = DefaultValuesHandling.OmitDefaults, Description = "Overrides")]
+    [YamlMember(Alias = "Overrides", DefaultValuesHandling = DefaultValuesHandling.OmitDefaults, Description = "Rename, retype or hide what the PDUs report.")]
     [NavGroup("Sources")]
     public Overrides Overrides { get; set; } = new Overrides();
 
@@ -66,7 +66,7 @@ public class Config
     [NavGroup("Destinations")]
     public PrometheusConfig Prometheus { get; set; } = new PrometheusConfig();
 
-    /// <summary>Where the Flow and Energy pages read past values from (#372).</summary>
+    [System.ComponentModel.Description("Recording readings, and where charts read past values from.")]
     public HistoryConfig History { get; set; } = new HistoryConfig();
 
     [System.ComponentModel.DataAnnotations.Display(Name = "EmonCMS")]
@@ -74,7 +74,7 @@ public class Config
     [NavGroup("Destinations")]
     public EmonCMSConfig EmonCMS { get; set; } = new EmonCMSConfig();
 
-    [YamlMember(Alias = "Logging")]
+    [YamlMember(Alias = "Logging", Description = "Where log messages go and how much is logged. Restart to apply.")]
     public LoggingConfig Logging { get; set; } = new LoggingConfig();
 
     [YamlMember(Alias = "Gui", DefaultValuesHandling = DefaultValuesHandling.OmitDefaults, Description = "This web interface.")]
@@ -101,7 +101,7 @@ public class Config
 
     /// <summary>Plugin settings by plugin id, bound on load; sections of uninstalled plugins are kept.</summary>
     // Plain objects: YamlDotNet cannot construct a JsonNode.
-    [YamlMember(Alias = "Plugins", DefaultValuesHandling = DefaultValuesHandling.OmitDefaults, Description = "Settings for externally loaded plugins, keyed by plugin id.")]
+    [YamlMember(Alias = "Plugins", DefaultValuesHandling = DefaultValuesHandling.OmitDefaults, Description = "Settings for externally loaded plugins, keyed by plugin ID.")]
     public Dictionary<string, object?> Plugins { get; set; } = new();
 
     /// <summary>Plugins skipped at startup, by folder or DLL name; never loaded.</summary>
@@ -112,7 +112,7 @@ public class Config
     [YamlMember(Alias = "EnabledPlugins", DefaultValuesHandling = DefaultValuesHandling.OmitEmptyCollections, Description = "Off-by-default plugins to load, by folder name. Restart to apply.")]
     public List<string> EnabledPlugins { get; set; } = new();
 
-    /// <summary>Shared Redis/Valkey cache — durable state that survives restarts and is shared by replicas.</summary>
+    [System.ComponentModel.Description("A Redis or Valkey server that keeps energy totals across restarts.")]
     public CacheConfig Cache { get; set; } = new CacheConfig();
 
     [YamlMember(Alias = "Operator", DefaultValuesHandling = DefaultValuesHandling.OmitDefaults, Description = "Check for new versions on Kubernetes, and optionally install them.")]

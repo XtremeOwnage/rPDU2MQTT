@@ -210,7 +210,7 @@ public abstract class baseMQTTService : IHostedService, IDisposable
             msg.UserProperties[Core.MessageTimestamps.PropertyName] =
                 Core.MessageTimestamps.Format(DataTimestampUtc ?? DateTime.UtcNow);
 
-        // Disconnects are reported by MqttEventHandler and recovered via auto-reconnect;
+        // Disconnects are reported by MQTTEventHandler and recovered via auto-reconnect;
         // publish failures surface in tick(). No need to check connectivity per message.
         // The wait is bounded; the publish is never cancelled. See Core.PublishTimeout for why that
         // distinction is the whole point.

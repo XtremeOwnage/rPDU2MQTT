@@ -11,9 +11,9 @@ namespace rPDU2MQTT.Models.Config.Schemas;
 public class MqttConnection : Connection
 {
     [YamlMember(Alias = "Scheme", DefaultValuesHandling = DefaultValuesHandling.OmitNull)]
-    [Display(Name = "Connection Scheme", Description = "How to reach the broker: mqtt (plain TCP), mqtts (TLS), ws (WebSocket) or wss (WebSocket over TLS). Leave unset to infer from the port.")]
+    [Display(Name = "Connection Scheme", Description = "How to reach the broker. Leave unset to infer from the port.")]
     [Description("Broker connection scheme.")]
-    [AllowedValues("mqtt", "mqtts", "ws", "wss")]
+    [Choices(typeof(MqttScheme))]
     public override string? Scheme { get; set; }
 
     /// <summary>

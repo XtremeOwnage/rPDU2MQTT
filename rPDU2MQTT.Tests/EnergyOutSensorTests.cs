@@ -60,7 +60,7 @@ public class EnergyOutSensorTests
         var cfg = Configured();
         var pub = new Captured();
         var src = new Fixed(live);
-        var integration = new MqttIntegration(cfg, pub, src);
+        var integration = new MQTTIntegration(cfg, pub, src);
         var pass = ExportPass.Build([new PduSnapshot("pdu", DateTime.UtcNow, new PduData())], cfg, src);
         await integration.SendAsync(pass, CancellationToken.None);
         return pub.Sent.Where(kv => !kv.Key.Contains("/config") && !string.IsNullOrWhiteSpace(kv.Value))
@@ -111,7 +111,7 @@ public class EnergyOutSensorTests
         var pub = new Captured();
         var src = new Fixed(new() { ["solar|realpower"] = 4200, ["solar|energy"] = 880 });
         var pass = ExportPass.Build([new PduSnapshot("pdu", DateTime.UtcNow, new PduData())], cfg, src);
-        await new MqttIntegration(cfg, pub, src).SendAsync(pass, CancellationToken.None);
+        await new MQTTIntegration(cfg, pub, src).SendAsync(pass, CancellationToken.None);
 
         var solar = pub.Sent.Where(kv => !kv.Key.Contains("/config") && !string.IsNullOrWhiteSpace(kv.Value))
             .Select(kv => JsonDocument.Parse(kv.Value).RootElement.Clone())

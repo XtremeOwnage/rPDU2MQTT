@@ -22,10 +22,10 @@ public sealed class IotaWattSettings
 
 public sealed class IotaWattDevice
 {
-    [Description("A short id, such as 'main'. Nodes pick this IoTaWatt by it. Changing it disconnects those nodes, and restarts lifetime energy from zero when Energy Since is blank.")]
+    [Description("A short ID, such as 'main'. Nodes pick this IoTaWatt by it. Changing it disconnects those nodes, and restarts lifetime energy from zero when Energy Since is blank.")]
     public string Id { get; set; } = "";
 
-    [Description("A note for yourself. Nodes and status messages use the id.")]
+    [Description("A note for yourself. Nodes and status messages use the ID.")]
     public string? Name { get; set; }
 
     [DefaultValue(true)]

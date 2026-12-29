@@ -117,7 +117,7 @@ spec:
                         - mqtts
                         - ws
                         - wss
-                        description: 'How to reach the broker: mqtt (plain TCP), mqtts (TLS), ws (WebSocket) or wss (WebSocket over TLS). Leave unset to infer from the port.'
+                        description: How to reach the broker. Leave unset to infer from the port.
                       Host:
                         type: string
                         description: Hostname or IP to connect to.
@@ -154,7 +154,7 @@ spec:
                     - None
                     - UserProperty
                     - Payload
-                    description: "Send the time each reading was taken. None sends the value only. UserProperty adds an MQTT v5 'timestamp' property; some brokers and clients disconnect when they see one, so test it first. Payload sends {\"value\": …, \"timestamp\": …} instead of the bare value; Home Assistant discovery is adjusted to match."
+                    description: Send the time each reading was taken.
                 description: The broker readings are published to, and that MQTT sources are read from.
               Pdus:
                 type: object
@@ -186,7 +186,7 @@ spec:
                           - ""
                           - http
                           - https
-                          description: http or https.
+                          description: How to reach the device.
                         ValidateCertificate:
                           type: boolean
                           description: Enables certificate validation
@@ -430,7 +430,7 @@ spec:
                               description: Model shown in Home Assistant (e.g. 'PowerEdge R730xd'). Applies to devices, outlets and groups.
                         description: Change each group's ID and name, or turn it off.
                     description: Change how OneView groups are named and shown.
-                description: Overrides
+                description: Rename, retype or hide what the PDUs report.
               Debug:
                 type: object
                 x-kubernetes-preserve-unknown-fields: true
@@ -485,7 +485,7 @@ spec:
                       - units
                       - instance
                       - hierarchy
-                    description: "Labels attached to every exported metric. Available: device, device_name (the device's display name), source, name (the outlet/entity's display name), number, type, type_name (the measurement said in English, e.g. 'Real Power'), units, instance (PDU instance key), hierarchy (the energy-flow tier feeding it). Changing this changes every metric's label set."
+                    description: Labels attached to every exported metric. Changing this changes every metric's label set.
                   Pushgateway:
                     type: object
                     x-kubernetes-preserve-unknown-fields: true
@@ -519,7 +519,7 @@ spec:
                     - prometheus
                     - emoncms
                     - homeassistant
-                    description: The database that dashboards, charts and searches read past values from. local is this bridge's own recording, and the only one with min, max, average and p90. Switching does not move existing history.
+                    description: The database that dashboards, charts and searches read past values from. Switching does not move existing history.
                   PrometheusUrl:
                     type: string
                     description: Address of the Prometheus server that scrapes this bridge, e.g. http://prometheus:9090. Not this bridge's own /metrics address.
@@ -587,6 +587,7 @@ spec:
                     description: When you open a past moment, how many seconds away from it a stored reading may be. Raise it if past moments come up empty because readings are stored less often than this. Not used by prometheus.
                     minimum: 1
                     maximum: 600
+                description: Recording readings, and where charts read past values from.
               EmonCMS:
                 type: object
                 x-kubernetes-preserve-unknown-fields: true
@@ -599,7 +600,7 @@ spec:
                     enum:
                     - Http
                     - Mqtt
-                    description: "How to deliver measurements: HTTP (input/post API) or MQTT (publish to EmonCMS's MQTT input on the same broker)."
+                    description: How measurements are sent to EmonCMS.
                   Url:
                     type: string
                     description: Base URL of the EmonCMS server, e.g. http://emoncms.example.com. (HTTP transport.)
@@ -635,7 +636,7 @@ spec:
                     description: Choose which energy-flow nodes go to EmonCMS by their tags. Empty sends every node.
                   FlowInputNameTemplate:
                     type: string
-                    description: "Template for an energy-flow node's EmonCMS input key. Placeholders: {node} (its id), {label}, {kind}, {metric}, {units}. e.g. '{node}_{metric}' -> solar_realpower. The history reader looks feeds up by this name."
+                    description: "Template for an energy-flow node's EmonCMS input key. Placeholders: {node} (its ID), {label}, {kind}, {metric}, {units}. e.g. '{node}_{metric}' -> solar_realpower. The history reader looks feeds up by this name."
                   MqttBaseTopic:
                     type: string
                     description: Base MQTT topic for EmonCMS's MQTT input (the {base} placeholder of MqttTopicTemplate). (MQTT transport.)
@@ -694,7 +695,7 @@ spec:
                               - PHPTimeSeries
                               - PHPFina
                               - VirtualFeed
-                              description: Feed storage engine for this type. Blank inherits Feeds.Engine. PHPFina = fixed-interval, PHPTimeSeries = variable, MySQL = MySQL storage.
+                              description: Feed storage engine for this type. Blank inherits Feeds.Engine.
                             IntervalSeconds:
                               type: integer
                               description: Sample interval in seconds for this type's feed.
@@ -708,7 +709,7 @@ spec:
                         - PHPTimeSeries
                         - PHPFina
                         - VirtualFeed
-                        description: Default feed storage engine, for types that don't set their own. PHPFina = fixed-interval time series, PHPTimeSeries = variable interval, MySQL = MySQL storage (no phpfina files).
+                        description: Default feed storage engine, for types that don't set their own.
                       IntervalSeconds:
                         type: integer
                         description: Default sample interval in seconds for a fixed-interval feed, for types that don't set their own.
@@ -778,6 +779,7 @@ spec:
                 properties:
                   LogFilePath:
                     type: string
+                    description: Not used. Set File > Path instead.
                   Console:
                     type: object
                     x-kubernetes-preserve-unknown-fields: true
@@ -791,16 +793,21 @@ spec:
                         - Warning
                         - Error
                         - Fatal
+                        description: The least serious message to write. Anything below it is left out.
                       Format:
                         type: string
+                        description: Layout of each line, as a Serilog output template. Syslog does not use it.
                       Enabled:
                         type: boolean
+                        description: Write the log here. Restart to apply.
+                    description: The app's own output, which Docker and Kubernetes collect.
                   File:
                     type: object
                     x-kubernetes-preserve-unknown-fields: true
                     properties:
                       Path:
                         type: string
+                        description: The log file, such as /config/logs/rpdu2mqtt.log. The date is added to the name. Needed for file logging to start.
                       FileRollover:
                         type: string
                         enum:
@@ -810,8 +817,10 @@ spec:
                         - Day
                         - Hour
                         - Minute
+                        description: How often a new file is started.
                       FileRetention:
                         type: integer
+                        description: How many files to keep. The oldest is deleted when a new one would exceed it.
                       Severity:
                         type: string
                         enum:
@@ -821,25 +830,33 @@ spec:
                         - Warning
                         - Error
                         - Fatal
+                        description: The least serious message to write. Anything below it is left out.
                       Format:
                         type: string
+                        description: Layout of each line, as a Serilog output template. Syslog does not use it.
                       Enabled:
                         type: boolean
+                        description: Write the log here. Restart to apply.
+                    description: Log files on disk.
                   Syslog:
                     type: object
                     x-kubernetes-preserve-unknown-fields: true
                     properties:
                       Host:
                         type: string
+                        description: IP address or host name of the syslog server. Needed for syslog to start.
                       Port:
                         type: integer
+                        description: The syslog server's port. 514 is the usual one.
                       Protocol:
                         type: string
                         enum:
                         - UDP
                         - TCP
+                        description: What the syslog server listens on.
                       AppName:
                         type: string
+                        description: The app name on each message, for filtering on the server.
                       Severity:
                         type: string
                         enum:
@@ -849,10 +866,15 @@ spec:
                         - Warning
                         - Error
                         - Fatal
+                        description: The least serious message to write. Anything below it is left out.
                       Format:
                         type: string
+                        description: Layout of each line, as a Serilog output template. Syslog does not use it.
                       Enabled:
                         type: boolean
+                        description: Write the log here. Restart to apply.
+                    description: Send the log to a syslog server.
+                description: Where log messages go and how much is logged. Restart to apply.
               Gui:
                 type: object
                 x-kubernetes-preserve-unknown-fields: true
@@ -870,7 +892,7 @@ spec:
                     - auto
                     - imperial
                     - metric
-                    description: "How distances and sizes are shown on the floor plans: imperial (feet and inches), metric (metres and centimetres), or auto to follow the browser's language."
+                    description: How distances and sizes are shown on the floor plans.
                   TemperatureUnits:
                     type: string
                     enum:
@@ -878,7 +900,7 @@ spec:
                     - auto
                     - celsius
                     - fahrenheit
-                    description: "How temperatures are shown: celsius, fahrenheit, or auto to follow the browser's language."
+                    description: How temperatures are shown.
                   EnergyPrice:
                     type: number
                     description: What one kWh costs you. Set it to chart energy as cost on the Trends pages.
@@ -891,7 +913,7 @@ spec:
                     - Basic
                     - Oidc
                     - None
-                    description: 'How users authenticate to the GUI: Basic (username/password), OIDC (SSO), or None (no login).'
+                    description: How users sign in to the GUI.
                   TrustedNetworks:
                     type: array
                     items:
@@ -1000,7 +1022,7 @@ spec:
                       properties:
                         Id:
                           type: string
-                          description: Stable unique id used to wire parents/children.
+                          description: Stable unique ID used to wire parents/children.
                         Label:
                           type: string
                           description: Human-readable label shown in the flow diagram.
@@ -1019,7 +1041,7 @@ spec:
                           - solar
                           - grid
                           - load
-                          description: "What this node represents: 'node' (generic), 'panel', 'breaker' (a circuit that feeds other nodes), 'inverter', 'battery', 'solar', 'grid', or 'load' (where power is used, so it feeds nothing). Drives styling and the fields the editor offers."
+                          description: What this node represents. Sets its colour and the measurements the editor offers.
                         Value:
                           type: number
                           description: Optional fixed value for a leaf node. Used only when no live source has reported for it.
@@ -1033,7 +1055,7 @@ spec:
                           description: Labels to filter pages and exports by, e.g. 'critical', 'rack-1', 'upstairs'.
                         Circuit:
                           type: string
-                          description: "The circuit this node is plugged into, as the panel id and breaker number: 'main_panel/B06'. A circuit then shows it among its metered devices and reports what is left unmetered."
+                          description: "The circuit this node is plugged into, as the panel ID and breaker number: 'main_panel/B06'. A circuit then shows it among its metered devices and reports what is left unmetered."
                         Hidden:
                           type: boolean
                           description: Left off the flow diagrams. Still listed and editable.
@@ -1051,7 +1073,7 @@ spec:
                           x-kubernetes-preserve-unknown-fields: true
                           additionalProperties:
                             x-kubernetes-preserve-unknown-fields: true
-                          description: Settings plugins keep on this node, keyed by plugin id. Kept as they are while the plugin is not loaded.
+                          description: Settings plugins keep on this node, keyed by plugin ID. Kept as they are while the plugin is not loaded.
                         StorageKwh:
                           type: number
                           description: 'For a battery node: usable storage capacity in kWh (display metadata; optional).'
@@ -1059,19 +1081,19 @@ spec:
                           type: string
                           enum:
                           - ""
+                          - none
                           - auto
                           - static
                           - residual
                           - untracked
-                          - none
-                          description: "What to show when this node has no reading of its own. auto: the sum of its children, or what it must be supplying if it is the only feeder. static: the fixed Value. residual: whatever the node it feeds still needs after its other feeders. untracked: what its measured parent uses beyond the parent's other children. none: no data. A live reading is always used first."
+                          description: What to show when this node has no reading of its own. A live reading is always used first.
                         InputWiring:
                           type: string
                           enum:
                           - ""
                           - series
                           - parallel
-                          description: 'For solar, battery and MPPT nodes: how the nodes feeding it are wired. series adds volts, parallel adds amps. Used only for values this node does not measure itself.'
+                          description: 'For solar, battery and MPPT nodes: how the nodes feeding it are wired. Used only for values this node does not measure itself.'
                         Sources:
                           type: array
                           items:
@@ -1080,7 +1102,7 @@ spec:
                             properties:
                               Type:
                                 type: string
-                                description: "Where this value comes from: 'mqtt' (subscribe to a broker topic), 'modbus' (read a register from a Modbus TCP connection), 'emoncms' (read an EmonCMS feed's current value), 'homeassistant' (read an entity's state), or 'derived' (work it out from this node's other readings — current as power ÷ voltage, for a meter that reports watts and volts but no amps)."
+                                description: Where this value comes from.
                               Metric:
                                 type: string
                                 description: What this source measures. Power, energy and current are added up through parent nodes. Voltage, frequency, power factor, charge and temperature are shown on this node only.
@@ -1090,7 +1112,7 @@ spec:
                                 - ""
                                 - lifetime
                                 - period
-                                description: "For energy only. lifetime: a counter that only goes up. period: a counter the device resets every day. Check which one your device sends: a daily counter set to lifetime stops publishing after midnight, and a lifetime counter set to period shows its whole total as today's."
+                                description: For energy only. Whether the device resets the total every day.
                               Direction:
                                 type: string
                                 enum:
@@ -1098,7 +1120,7 @@ spec:
                                 - out
                                 - in
                                 - split
-                                description: 'out: battery discharge, grid import, solar production. in: battery charge, grid export. split: one reading that is positive for out and negative for in. Only used for power, current and energy.'
+                                description: Which way the energy in this reading flows. Only used for power, current and energy.
                               Unit:
                                 type: string
                                 description: Unit the source sends, e.g. kW, Wh or mV, so it can be converted. Blank means it already sends W, kWh, V or A.
@@ -1118,7 +1140,7 @@ spec:
                                 maximum: 86400
                               Connection:
                                 type: string
-                                description: "For Type 'modbus': the id of the Modbus connection (from the Modbus section) to read from."
+                                description: "For Type 'modbus': the ID of the Modbus connection (from the Modbus section) to read from."
                               Register:
                                 type: integer
                                 description: "For Type 'modbus': the register address to read (0-based)."
@@ -1128,7 +1150,7 @@ spec:
                                 - ""
                                 - holding
                                 - input
-                                description: "For Type 'modbus': which register bank — 'holding' (function 3) or 'input' (function 4)."
+                                description: "For Type 'modbus': which register bank to read. The device's manual says which."
                               DataType:
                                 type: string
                                 enum:
@@ -1138,17 +1160,17 @@ spec:
                                 - uint32
                                 - int32
                                 - float32
-                                description: "For Type 'modbus': how to decode the register(s) — uint16, int16, uint32, int32, or float32."
+                                description: "For Type 'modbus': how the device stores the number."
                               WordOrder:
                                 type: string
                                 enum:
                                 - ""
                                 - big
                                 - little
-                                description: "For Type 'modbus' 32-bit values: word order — 'big' (ABCD, high word first) or 'little' (CDAB, word-swapped)."
+                                description: "For Type 'modbus': the order of the two registers in a 32-bit value."
                               Feed:
                                 type: string
-                                description: "For Type 'emoncms': the feed to read — its numeric id (e.g. 945), or its name (e.g. '1_power'). Qualify a name with its tag as 'tag/name' when the same name exists under several tags."
+                                description: "For Type 'emoncms': the feed to read — its numeric ID (e.g. 945), or its name (e.g. '1_power'). Qualify a name with its tag as 'tag/name' when the same name exists under several tags."
                               Settings:
                                 type: object
                                 x-kubernetes-preserve-unknown-fields: true
@@ -1164,7 +1186,7 @@ spec:
                             properties:
                               Type:
                                 type: string
-                                description: "Where this value comes from: 'mqtt' (subscribe to a broker topic), 'modbus' (read a register from a Modbus TCP connection), 'emoncms' (read an EmonCMS feed's current value), 'homeassistant' (read an entity's state), or 'derived' (work it out from this node's other readings — current as power ÷ voltage, for a meter that reports watts and volts but no amps)."
+                                description: Where this value comes from.
                               Metric:
                                 type: string
                                 description: What this source measures. Power, energy and current are added up through parent nodes. Voltage, frequency, power factor, charge and temperature are shown on this node only.
@@ -1174,7 +1196,7 @@ spec:
                                 - ""
                                 - lifetime
                                 - period
-                                description: "For energy only. lifetime: a counter that only goes up. period: a counter the device resets every day. Check which one your device sends: a daily counter set to lifetime stops publishing after midnight, and a lifetime counter set to period shows its whole total as today's."
+                                description: For energy only. Whether the device resets the total every day.
                               Direction:
                                 type: string
                                 enum:
@@ -1182,7 +1204,7 @@ spec:
                                 - out
                                 - in
                                 - split
-                                description: 'out: battery discharge, grid import, solar production. in: battery charge, grid export. split: one reading that is positive for out and negative for in. Only used for power, current and energy.'
+                                description: Which way the energy in this reading flows. Only used for power, current and energy.
                               Unit:
                                 type: string
                                 description: Unit the source sends, e.g. kW, Wh or mV, so it can be converted. Blank means it already sends W, kWh, V or A.
@@ -1202,7 +1224,7 @@ spec:
                                 maximum: 86400
                               Connection:
                                 type: string
-                                description: "For Type 'modbus': the id of the Modbus connection (from the Modbus section) to read from."
+                                description: "For Type 'modbus': the ID of the Modbus connection (from the Modbus section) to read from."
                               Register:
                                 type: integer
                                 description: "For Type 'modbus': the register address to read (0-based)."
@@ -1212,7 +1234,7 @@ spec:
                                 - ""
                                 - holding
                                 - input
-                                description: "For Type 'modbus': which register bank — 'holding' (function 3) or 'input' (function 4)."
+                                description: "For Type 'modbus': which register bank to read. The device's manual says which."
                               DataType:
                                 type: string
                                 enum:
@@ -1222,17 +1244,17 @@ spec:
                                 - uint32
                                 - int32
                                 - float32
-                                description: "For Type 'modbus': how to decode the register(s) — uint16, int16, uint32, int32, or float32."
+                                description: "For Type 'modbus': how the device stores the number."
                               WordOrder:
                                 type: string
                                 enum:
                                 - ""
                                 - big
                                 - little
-                                description: "For Type 'modbus' 32-bit values: word order — 'big' (ABCD, high word first) or 'little' (CDAB, word-swapped)."
+                                description: "For Type 'modbus': the order of the two registers in a 32-bit value."
                               Feed:
                                 type: string
-                                description: "For Type 'emoncms': the feed to read — its numeric id (e.g. 945), or its name (e.g. '1_power'). Qualify a name with its tag as 'tag/name' when the same name exists under several tags."
+                                description: "For Type 'emoncms': the feed to read — its numeric ID (e.g. 945), or its name (e.g. '1_power'). Qualify a name with its tag as 'tag/name' when the same name exists under several tags."
                               Settings:
                                 type: object
                                 x-kubernetes-preserve-unknown-fields: true
@@ -1240,7 +1262,7 @@ spec:
                                   x-kubernetes-preserve-unknown-fields: true
                                 description: Extra settings for a plugin-supplied source type. The built-in mqtt and modbus types use the fields above instead.
                           description: "Deprecated: use Sources. Legacy MQTT bindings (implicitly Type 'mqtt'); still honored for back-compat."
-                    description: Custom upstream flow nodes (breakers, transfer-switch outputs, Total, ...), keyed by a stable id.
+                    description: Custom upstream flow nodes (breakers, transfer-switch outputs, Total, ...), keyed by a stable ID.
                   Links:
                     type: array
                     items:
@@ -1249,10 +1271,10 @@ spec:
                       properties:
                         From:
                           type: string
-                          description: Source node id — energy flows out of here.
+                          description: Source node ID — energy flows out of here.
                         To:
                           type: string
-                          description: Target node id — energy flows into here.
+                          description: Target node ID — energy flows into here.
                     description: Directed energy-flow links (From feeds To). Allows multiple feeders per node and producer inputs.
                   AutoTags:
                     type: array
@@ -1268,7 +1290,7 @@ spec:
                           items:
                             type: string
                           description: Tags to add to every matching node.
-                    description: Tags for PDUs and outlets, which are not in the node list. Matched by node id, e.g. 'outlet:rack_pdu_1:*'.
+                    description: Tags for PDUs and outlets, which are not in the node list. Matched by node ID, e.g. 'outlet:rack_pdu_1:*'.
                   Tags:
                     type: array
                     items:
@@ -1290,7 +1312,7 @@ spec:
                       properties:
                         Id:
                           type: string
-                          description: Stable unique id for the group (used in the group's exported topic/metric).
+                          description: Stable unique ID for the group (used in the group's exported topic/metric).
                         Label:
                           type: string
                           description: Human-readable label shown on the flow diagram when the group is collapsed.
@@ -1306,15 +1328,15 @@ spec:
                           - solar
                           - grid
                           - load
-                          description: "What the group represents, for diagram styling: 'node', 'panel', 'breaker', 'inverter', 'battery', 'solar', 'grid', or 'load'."
+                          description: What the group represents. Sets its colour and icon on the diagram.
                         Members:
                           type: array
                           items:
                             type: string
-                          description: The ids of the member nodes this group aggregates.
+                          description: The IDs of the member nodes this group aggregates.
                         Parent:
                           type: string
-                          description: Id of the group this group is nested in. It shows only while that group is expanded.
+                          description: ID of the group this group is nested in. It shows only while that group is expanded.
                         Expand:
                           type: string
                           enum:
@@ -1322,7 +1344,7 @@ spec:
                           - replace
                           - parents
                           - children
-                          description: "How the group draws when expanded: 'replace' shows its members in place of the group node, 'parents' draws the members feeding the group node, 'children' draws the group node feeding its members."
+                          description: How the group draws when expanded.
                         ExpandChildren:
                           type: boolean
                           description: Expanding this group also expands every group nested in it.
@@ -1360,7 +1382,7 @@ spec:
                       properties:
                         Id:
                           type: string
-                          description: Stable unique id for this panel, used to refer to it from elsewhere. For example 'main_panel'.
+                          description: Stable unique ID for this panel, used to refer to it from elsewhere. For example 'main_panel'.
                         Name:
                           type: string
                           description: Human-readable name shown on the panel schedule. For example 'Main Panel'.
@@ -1416,7 +1438,7 @@ spec:
                                 - ""
                                 - copper
                                 - aluminium
-                                description: Copper or aluminium. Aluminium carries less current at the same size.
+                                description: What the wire is made of. For your records only.
                               Tags:
                                 type: array
                                 items:
@@ -1432,20 +1454,20 @@ spec:
                                 - identified
                                 - unknown
                                 - unused
-                                description: Whether you know what this breaker feeds, do not know yet, or the slot is unused.
+                                description: Whether you know what this breaker feeds.
                               Ext:
                                 type: object
                                 x-kubernetes-preserve-unknown-fields: true
                                 additionalProperties:
                                   x-kubernetes-preserve-unknown-fields: true
-                                description: Settings plugins keep on this breaker, keyed by plugin id. Kept as they are while the plugin is not loaded.
+                                description: Settings plugins keep on this breaker, keyed by plugin ID. Kept as they are while the plugin is not loaded.
                           description: The breakers in this panel's slots.
                         Ext:
                           type: object
                           x-kubernetes-preserve-unknown-fields: true
                           additionalProperties:
                             x-kubernetes-preserve-unknown-fields: true
-                          description: Settings plugins keep on this panel, keyed by plugin id. Kept as they are while the plugin is not loaded.
+                          description: Settings plugins keep on this panel, keyed by plugin ID. Kept as they are while the plugin is not loaded.
                     description: Your electrical panels and their breakers.
                   CircuitAlerts:
                     type: object
@@ -1476,7 +1498,7 @@ spec:
                           maximum: 1000
                         Panel:
                           type: string
-                          description: The id of the panel holding the breaker this clamp measures.
+                          description: The ID of the panel holding the breaker this clamp measures.
                         Breaker:
                           type: string
                           description: The breaker number this clamp measures, as written in the directory. A tandem half is written like '26.1'.
@@ -1490,7 +1512,7 @@ spec:
                           description: The label on the wire this clamp sits on, for example 'W11'. Blank means the breaker's own wire.
                         Channel:
                           type: string
-                          description: The monitor channel this clamp is plugged into, given as the node id the bridge already reads — for example 'n30_1_5'.
+                          description: The monitor channel this clamp is plugged into, given as the node ID the bridge already reads — for example 'n30_1_5'.
                         Whole:
                           type: boolean
                           description: Tick if this one clamp covers both legs of a 240 V breaker. Otherwise a double-pole breaker shows no power until both legs have a clamp.
@@ -1503,7 +1525,7 @@ spec:
                     x-kubernetes-preserve-unknown-fields: true
                     additionalProperties:
                       type: string
-                    description: Legacy single-feeder map (child id -> parent id). Prefer Links; still honored for back-compat.
+                    description: Legacy single-feeder map (child ID -> parent ID). Prefer Links; still honored for back-compat.
                   InferFromConservation:
                     type: boolean
                     description: When a node has no reading and is the only thing feeding another, show what it must be supplying, labelled 'inferred'. Off shows 'no data'.
@@ -1568,7 +1590,7 @@ spec:
                         description: The region requests are signed for. Most self-hosted stores accept 'us-east-1'.
                       AccessKeyId:
                         type: string
-                        description: Access key id.
+                        description: Access key ID.
                       SecretAccessKey:
                         type: string
                         description: Secret access key.
@@ -1592,7 +1614,7 @@ spec:
                       properties:
                         Id:
                           type: string
-                          description: Stable id used to reference this connection from a source binding.
+                          description: Stable ID used to reference this connection from a source binding.
                         Name:
                           type: string
                           description: Friendly name for the device (shown in the editor).
@@ -1609,10 +1631,10 @@ spec:
                           - auto
                           - tcp
                           - rtu-over-tcp
-                          description: "Wire protocol: 'auto' (try native Modbus TCP, then Modbus RTU over TCP, and use whichever the device answers), 'tcp' (native Modbus TCP), or 'rtu-over-tcp' (Modbus RTU frames over a raw TCP socket — what most RS485-to-Ethernet gateways / serial dongles speak, e.g. an EG4 inverter on port 4196/8899). Leave on 'auto' unless you want to pin one."
+                          description: The protocol the device answers. Leave on Auto unless it picks the wrong one.
                         UnitId:
                           type: integer
-                          description: Modbus unit / slave id.
+                          description: Modbus unit / slave ID.
                         PollIntervalSeconds:
                           type: integer
                           description: How often to poll this device, in seconds.
@@ -1633,7 +1655,7 @@ spec:
                 x-kubernetes-preserve-unknown-fields: true
                 additionalProperties:
                   x-kubernetes-preserve-unknown-fields: true
-                description: Settings for externally loaded plugins, keyed by plugin id.
+                description: Settings for externally loaded plugins, keyed by plugin ID.
               DisabledPlugins:
                 type: array
                 items:
@@ -1663,6 +1685,7 @@ spec:
                   ConnectTimeoutSeconds:
                     type: integer
                     description: Seconds to wait when connecting before falling back to local state.
+                description: A Redis or Valkey server that keeps energy totals across restarts.
               Operator:
                 type: object
                 x-kubernetes-preserve-unknown-fields: true
@@ -1682,7 +1705,7 @@ spec:
                     - Patch
                     - Minor
                     - Major
-                    description: 'How far an update may move the deployed version: Patch (same major.minor), Minor (same major, no breaking changes), or Major (any newer release).'
+                    description: How far an update may move the deployed version.
                   AutoUpdate:
                     type: boolean
                     description: Install new versions as they appear, within the limit set by Policy. Each update restarts the app.

@@ -64,7 +64,7 @@ public class ExportContributionTests
         var pub = new Captured();
         var src = Readings;
         var pass = ExportPass.Build([new PduSnapshot("pdu", DateTime.UtcNow, new PduData())], cfg, src);
-        await new MqttIntegration(cfg, pub, src, contributions: contributions).SendAsync(pass, CancellationToken.None);
+        await new MQTTIntegration(cfg, pub, src, contributions: contributions).SendAsync(pass, CancellationToken.None);
         return pub;
     }
 

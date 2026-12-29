@@ -67,7 +67,7 @@ public class KubernetesConfigTests
     [Fact]
     public void Crd_IsGeneratedWithSpecSchemaAndStatus()
     {
-        var yaml = CrdGenerator.ToYaml();
+        var yaml = CRDGenerator.ToYaml();
         var crd = new DeserializerBuilder().Build().Deserialize<Dictionary<object, object>>(yaml);
 
         Assert.NotNull(crd);
@@ -90,7 +90,7 @@ public class KubernetesConfigTests
     [Fact]
     public void AnEmptyPropertiesMapIsNotEmitted()
     {
-        Assert.DoesNotContain("properties: {}", CrdGenerator.ToYaml());
+        Assert.DoesNotContain("properties: {}", CRDGenerator.ToYaml());
     }
 
     /// <summary>
@@ -106,9 +106,9 @@ public class KubernetesConfigTests
     [Fact]
     public void KeysAYamlReaderWouldTakeForBooleans_AreQuoted()
     {
-        var crd = CrdGenerator.ToYaml();
+        var crd = CRDGenerator.ToYaml();
 
-        Assert.Contains("\n  \"Y\":", CrdGenerator.Quoted("properties:\n  Y:\n    type: number\n"));
+        Assert.Contains("\n  \"Y\":", CRDGenerator.Quoted("properties:\n  Y:\n    type: number\n"));
         Assert.DoesNotMatch(new System.Text.RegularExpressions.Regex(@"(?m)^\s*(y|Y|n|N|yes|no|on|off|true|false):", System.Text.RegularExpressions.RegexOptions.IgnoreCase), crd);
     }
 
@@ -154,7 +154,7 @@ public class KubernetesConfigTests
         Assert.True(File.Exists(path), $"{relativePath} is missing.");
 
         var committed = File.ReadAllText(path).ReplaceLineEndings("\n").TrimEnd();
-        var generated = CrdGenerator.ToYaml().ReplaceLineEndings("\n").TrimEnd();
+        var generated = CRDGenerator.ToYaml().ReplaceLineEndings("\n").TrimEnd();
 
         Assert.True(committed == generated,
             $"{relativePath} is out of date with the config model. Regenerate it:\n" +
@@ -167,7 +167,7 @@ public class KubernetesConfigTests
         // The time-zone list comes from whatever tzdata the machine generating the CRD happens to have.
         // Emitting it as an `enum` would make the API server reject a zone that is perfectly valid on the
         // cluster actually running the workload, and would make the committed CRD differ per build machine.
-        var yaml = CrdGenerator.ToYaml();
+        var yaml = CRDGenerator.ToYaml();
         var tz = yaml.IndexOf("PeriodTimeZone:", StringComparison.Ordinal);
         Assert.True(tz > 0, "PeriodTimeZone is missing from the CRD.");
 
@@ -185,7 +185,7 @@ public class KubernetesConfigTests
     [Fact]
     public void SourceSettings_AcceptAnyValue()
     {
-        var yaml = CrdGenerator.ToYaml();
+        var yaml = CRDGenerator.ToYaml();
         var at = yaml.IndexOf("Settings:", yaml.IndexOf("Sources:", StringComparison.Ordinal), StringComparison.Ordinal);
         var block = yaml[at..yaml.IndexOf("StaleAfterSeconds:", at, StringComparison.Ordinal)];
         var values = block[block.IndexOf("additionalProperties:", StringComparison.Ordinal)..];

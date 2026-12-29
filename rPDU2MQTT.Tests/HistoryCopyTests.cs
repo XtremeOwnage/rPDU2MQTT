@@ -166,7 +166,7 @@ public class HistoryCopyTests : IDisposable
         var cfg = Configured();
         var store = new LocalSeriesStore(root);
         var copier = new HistoryCopyService(cfg, new Dictionary<string, IMeasurementHistory> { ["local"] = new LocalFlowHistory(cfg, store), ["emoncms"] = new Fixed([]) },
-            [new LocalHistoryTarget(cfg, store), new EmonCmsHistoryTarget(new HttpClient(), cfg)], store, new NoLive());
+            [new LocalHistoryTarget(cfg, store), new EmonCMSHistoryTarget(new HttpClient(), cfg)], store, new NoLive());
 
         Assert.Contains("no way to delete", Message(copier.Start("local", "emoncms", replace: true)));
         Assert.False(copier.Running);
@@ -304,7 +304,7 @@ public class HistoryCopyTests : IDisposable
         var handler = new Stub(r => r.RequestUri!.AbsolutePath.EndsWith("list.json")
             ? """[{"id":"7","name":"grid_realpower"}]"""
             : "[[1790000000000,5],[1790000010000,null],[1790000020000,null],[1790000030000,6]]");
-        var history = new EmonCmsFlowHistory(new HttpClient(handler), cfg);
+        var history = new EmonCMSFlowHistory(new HttpClient(handler), cfg);
         var from = DateTimeOffset.FromUnixTimeSeconds(1790000000).UtcDateTime;
 
         var found = await history.ReadingsAsync(["grid"], "realpower", from, from.AddSeconds(40), 10, CancellationToken.None);
@@ -322,7 +322,7 @@ public class HistoryCopyTests : IDisposable
             var p when p.EndsWith("data.json") => "[[1790000000000,5],[1790000010000,null]]",
             _ => """{"success":true}""",
         });
-        var target = new EmonCmsHistoryTarget(new HttpClient(handler), cfg);
+        var target = new EmonCMSHistoryTarget(new HttpClient(handler), cfg);
         await target.PrepareAsync(CancellationToken.None);
         var at = DateTimeOffset.FromUnixTimeSeconds(1790000000).UtcDateTime;
 

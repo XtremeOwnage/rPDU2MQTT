@@ -1,6 +1,9 @@
+using System.ComponentModel;
+using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
 using rPDU2MQTT.Classes;
 using rPDU2MQTT.Core.Integrations;
+using rPDU2MQTT.Models.Config;
 
 namespace rPDU2MQTT.Plugin.Kiosk;
 
@@ -8,7 +11,8 @@ public sealed class KioskSettings
 {
     public const string PluginId = "kiosk";
 
-    /// <summary>Null until the views are first edited.</summary>
+    // Null until the views are first edited.
+    [Description("The kiosk pages, in the order they are listed. The first one that is on opens at /kiosk.")]
     public List<KioskView>? Views { get; set; }
 
     /// <summary>The configured views, or the built-in ones.</summary>
@@ -52,53 +56,115 @@ public sealed class KioskSettings
 /// <summary>One full-screen view, served at /kiosk/{Id}.</summary>
 public sealed class KioskView
 {
+    [Description("The end of the view's address, /kiosk/{id}. Changing it breaks displays and bookmarks that use the old one.")]
     public string Id { get; set; } = "";
+
+    [Description("The title in the view's header.")]
     public string? Name { get; set; }
-    /// <summary>overview, sankey, sunburst, treemap, map, solar or floor-plan.</summary>
+
+    [Choices(typeof(KioskViewType))]
+    [DefaultValue("overview")]
+    [Description("What the view draws.")]
     public string Type { get; set; } = "overview";
+
+    [DefaultValue(true)]
+    [Description("Turn off to close the address and keep the settings.")]
     public bool Enabled { get; set; } = true;
+
+    [DefaultValue(true)]
+    [Description("Off lets anyone who can reach the GUI open this view, read-only.")]
     public bool RequireSignIn { get; set; } = true;
-    /// <summary>dark, light, or null to follow the display.</summary>
+
+    [Choices(typeof(KioskTheme))]
+    [Description("Blank follows the display's own setting. ?theme= in the address replaces it.")]
     public string? Theme { get; set; }
-    /// <summary>The bar with the title, alerts and clock.</summary>
+
+    [DefaultValue(true)]
+    [Description("The bar with the title, alerts and clock.")]
     public bool Header { get; set; } = true;
 
-    // Sankey, sunburst, treemap and map.
+    [Choices(typeof(KioskMetric))]
+    [DefaultValue("realpower")]
+    [Description("What the diagram measures.")]
     public string Metric { get; set; } = "realpower";
-    /// <summary>Draw this node and what it feeds; null draws everything.</summary>
+
+    [Description("Draw only this node and what it feeds. Blank draws everything.")]
     public string? Node { get; set; }
+
+    [DefaultValue(true)]
+    [Description("Leave out nodes at 0, unless something they feed is not.")]
     public bool HideEmpty { get; set; } = true;
+
+    [Description("Leave out nodes with no reading, unless something they feed has one.")]
     public bool HideNoData { get; set; }
+
+    [Description("Leave out nodes below this percent of the total. 0 shows all.")]
     public double HideSmall { get; set; }
-    /// <summary>Hide small nodes only when the view is too full.</summary>
+
+    [Description("Leave out the smallest nodes, up to 5% of the total, only when the text would not fit at its set size. Replaces Hide Small.")]
     public bool HideAdaptive { get; set; }
+
+    [DefaultValue(true)]
+    [Description("Show the part of a node's power that nothing below it accounts for.")]
     public bool Unmeasured { get; set; } = true;
+
+    [DefaultValue(true)]
+    [Description("Move the flow along the lines. Turn off for a slow display.")]
     public bool Animate { get; set; } = true;
+
+    [Choices(typeof(KioskRouting))]
+    [DefaultValue("curved")]
+    [Description("How a Sankey's ribbons are drawn.")]
     public string Routing { get; set; } = "curved";
-    /// <summary>Groups drawn expanded.</summary>
+
+    [Description("Groups to draw as their members instead of one node.")]
     public List<string> Expand { get; set; } = [];
+
+    [Description("Draw every group as its members, including groups added later.")]
     public bool ExpandAll { get; set; }
-    /// <summary>Map: down, across, or auto for whichever is larger.</summary>
+
+    [Choices(typeof(KioskDirection))]
+    [DefaultValue("auto")]
+    [Description("Which way a Map runs.")]
     public string Direction { get; set; } = "auto";
-    /// <summary>Text size, in percent.</summary>
+
+    [DefaultValue(140)]
+    [Description("In percent, from 50 to 300. Raise it for a display read from across the room.")]
     public int TextSize { get; set; } = 140;
 
-    // Treemap and sunburst.
+    [DefaultValue(true)]
+    [Description("Draw where the power comes from. Sunburst and Treemap only.")]
     public bool Sources { get; set; } = true;
+
+    [DefaultValue(true)]
+    [Description("Draw where the power goes. Sunburst and Treemap only.")]
     public bool Destinations { get; set; } = true;
 
-    /// <summary>Solar array: power, vin, iin, temp or dev.</summary>
+    [Choices(typeof(KioskReading))]
+    [DefaultValue("power")]
+    [Description("What each solar panel shows.")]
     public string Reading { get; set; } = "power";
 
-    // Floor plan.
-    /// <summary>Null is the first floor.</summary>
+    [Description("The floor to draw, by ID. Blank is the first floor.")]
     public string? Floor { get; set; }
-    /// <summary>now, today, week or circuits.</summary>
+
+    [Choices(typeof(KioskPeriod))]
+    [DefaultValue("now")]
+    [Description("What the floor plan is shaded by.")]
     public string Period { get; set; } = "now";
+
+    [Description("Draw the cable runs.")]
     public bool Wiring { get; set; }
+
+    [Description("Write each room's dimensions on the plan.")]
     public bool Sizes { get; set; }
+
+    [DefaultValue(true)]
+    [Description("Draw outdoor areas. Off enlarges the rooms to fill the display.")]
     public bool Outdoor { get; set; } = true;
-    /// <summary>Item types left out: outlets, lights, appliances, power or network.</summary>
+
+    [ItemAllowedValues(typeof(KioskItem))]
+    [Description("Kinds of item to leave off the floor plan.")]
     public List<string> HideItems { get; set; } = [];
 
     internal bool IsFlow => Type is "sankey" or "sunburst" or "treemap" or "map";

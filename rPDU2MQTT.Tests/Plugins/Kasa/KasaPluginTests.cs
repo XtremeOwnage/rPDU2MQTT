@@ -168,12 +168,12 @@ public class KasaPluginTests
     public async Task AutoFallsBackToKlapWhenLegacyIsClosed()
     {
         var klap = new FakeStrip();
-        var asked = new List<string>();
-        var plugin = new KasaPlugin((_, p) => { asked.Add(p); return p == "Legacy" ? new FakeStrip(refuse: true) : klap; });
+        var asked = new List<KasaProtocol>();
+        var plugin = new KasaPlugin((_, p) => { asked.Add(p); return p == KasaProtocol.Legacy ? new FakeStrip(refuse: true) : klap; });
 
         Assert.NotNull(await plugin.PollAsync(Cfg(), CancellationToken.None));
         Assert.NotNull(await plugin.PollAsync(Cfg(), CancellationToken.None));
-        Assert.Equal(["Legacy", "Klap"], asked);
+        Assert.Equal([KasaProtocol.Legacy, KasaProtocol.KLAP], asked);
     }
 
     [Fact]
@@ -333,28 +333,28 @@ public class KasaPluginTests
     {
         var local = Enumerable.Range(0, 16).Select(i => (byte)i).ToArray();
         var remote = Enumerable.Range(16, 16).Select(i => (byte)i).ToArray();
-        var a1 = KlapVersion.V1.AuthHash("user@example.com", "pw");
-        var a2 = KlapVersion.V2.AuthHash("user@example.com", "pw");
+        var a1 = KLAPVersion.V1.AuthHash("user@example.com", "pw");
+        var a2 = KLAPVersion.V2.AuthHash("user@example.com", "pw");
         Assert.Equal("9cfab4c73e1df39546a21f03d4827103", Convert.ToHexStringLower(a1));
         Assert.Equal("a45b570eb50ef2a8999a5e416a9976ab8617f96f90b51def7eaae530f9b717b9", Convert.ToHexStringLower(a2));
-        Assert.Equal("37950c8bdd2e4c9d1f5de07ffca3b154c056c1fafd733d0709adbf7e1fa2274d", Convert.ToHexStringLower(KlapVersion.V1.Handshake1(local, remote, a1)));
-        Assert.Equal("3990189d228bc922e54ea6029d894beb25e5efffc402bbf7b926a9f3b8c6a725", Convert.ToHexStringLower(KlapVersion.V2.Handshake1(local, remote, a2)));
-        Assert.Equal("1dbd5ce56e48cff3d8ea34955f01dd394bbea982ca2f78bf3db309aa6d74994b", Convert.ToHexStringLower(KlapVersion.V1.Handshake2(local, remote, a1)));
-        Assert.Equal("4fdaacf0f466e6e5ddffaff52e0cbc86e706d5c7b2933eb461d3f4ad6aee14ce", Convert.ToHexStringLower(KlapVersion.V2.Handshake2(local, remote, a2)));
+        Assert.Equal("37950c8bdd2e4c9d1f5de07ffca3b154c056c1fafd733d0709adbf7e1fa2274d", Convert.ToHexStringLower(KLAPVersion.V1.Handshake1(local, remote, a1)));
+        Assert.Equal("3990189d228bc922e54ea6029d894beb25e5efffc402bbf7b926a9f3b8c6a725", Convert.ToHexStringLower(KLAPVersion.V2.Handshake1(local, remote, a2)));
+        Assert.Equal("1dbd5ce56e48cff3d8ea34955f01dd394bbea982ca2f78bf3db309aa6d74994b", Convert.ToHexStringLower(KLAPVersion.V1.Handshake2(local, remote, a1)));
+        Assert.Equal("4fdaacf0f466e6e5ddffaff52e0cbc86e706d5c7b2933eb461d3f4ad6aee14ce", Convert.ToHexStringLower(KLAPVersion.V2.Handshake2(local, remote, a2)));
 
-        var (payload, seq) = new KlapSession(local, remote, a2).Encrypt("""{"system":{"get_sysinfo":{}}}"""u8.ToArray());
+        var (payload, seq) = new KLAPSession(local, remote, a2).Encrypt("""{"system":{"get_sysinfo":{}}}"""u8.ToArray());
         Assert.Equal(-1233550575, seq);
         Assert.Equal("8af07b7197c88995f2373f780faa4ed6bbc8ec83d3107be6c1df133ac6905be7d75613de7f232d567e9e46495e324675dfd521ef68c6c19adb36988dba9183ab",
             Convert.ToHexStringLower(payload));
     }
 
     /// <summary>The device side of KLAP v2, keyed on one account.</summary>
-    private sealed class KlapDevice(string user, string pass) : HttpMessageHandler
+    private sealed class KLAPDevice(string user, string pass) : HttpMessageHandler
     {
         private readonly byte[] remote = Enumerable.Range(100, 16).Select(i => (byte)i).ToArray();
-        private readonly byte[] auth = KlapVersion.V2.AuthHash(user, pass);
+        private readonly byte[] auth = KLAPVersion.V2.AuthHash(user, pass);
         private byte[] local = [];
-        private KlapSession? session;
+        private KLAPSession? session;
         public int Handshakes;
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
@@ -365,7 +365,7 @@ public class KasaPluginTests
             {
                 Handshakes++;
                 local = body;
-                var r = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([.. remote, .. KlapVersion.V2.Handshake1(local, remote, auth)]) };
+                var r = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([.. remote, .. KLAPVersion.V2.Handshake1(local, remote, auth)]) };
                 r.Headers.TryAddWithoutValidation("Set-Cookie", "TP_SESSIONID=ABC123;TIMEOUT=86400");
                 return r;
             }
@@ -373,8 +373,8 @@ public class KasaPluginTests
                 return new HttpResponseMessage(HttpStatusCode.Forbidden);
             if (path.EndsWith("handshake2"))
             {
-                if (!body.SequenceEqual(KlapVersion.V2.Handshake2(local, remote, auth))) return new HttpResponseMessage(HttpStatusCode.Forbidden);
-                session = new KlapSession(local, remote, auth);
+                if (!body.SequenceEqual(KLAPVersion.V2.Handshake2(local, remote, auth))) return new HttpResponseMessage(HttpStatusCode.Forbidden);
+                session = new KLAPSession(local, remote, auth);
                 return new HttpResponseMessage(HttpStatusCode.OK);
             }
             var seq = int.Parse(request.RequestUri.Query.Split('=')[1]);
@@ -388,8 +388,8 @@ public class KasaPluginTests
     [Fact]
     public async Task KlapTalksToAStripOnTheAccount()
     {
-        var device = new KlapDevice("me@example.com", "secret");
-        using var klap = new KasaKlapTransport("10.0.0.5", "me@example.com", "secret", device);
+        var device = new KLAPDevice("me@example.com", "secret");
+        using var klap = new KasaKLAPTransport("10.0.0.5", "me@example.com", "secret", device);
 
         var strip = KasaWire.ParseSysInfo(await klap.SendAsync(KasaWire.SysInfo, CancellationToken.None));
         Assert.Equal("HS300(US)", strip.Model);
@@ -400,7 +400,7 @@ public class KasaPluginTests
     [Fact]
     public async Task KlapWithTheWrongAccountSaysSo()
     {
-        using var klap = new KasaKlapTransport("10.0.0.5", "me@example.com", "wrong", new KlapDevice("me@example.com", "secret"));
+        using var klap = new KasaKLAPTransport("10.0.0.5", "me@example.com", "wrong", new KLAPDevice("me@example.com", "secret"));
         var ex = await Assert.ThrowsAsync<KasaException>(() => klap.SendAsync(KasaWire.SysInfo, CancellationToken.None));
         Assert.Contains("credentials", ex.Message);
     }

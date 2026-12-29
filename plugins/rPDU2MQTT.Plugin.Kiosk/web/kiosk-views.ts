@@ -1,5 +1,5 @@
 // Kiosk settings page.
-let api: any, btn: any, el: any, ensure: any, toast: any, state: any, refreshDirty: any, saveConfig: any, searchSelect: any, pages: () => any[] = () => [];
+let api: any, btn: any, el: any, ensure: any, toast: any, state: any, refreshDirty: any, saveConfig: any, searchSelect: any, schemaAt: any, choiceHelp: any, pages: () => any[] = () => [];
 
 export const KV_TYPES: [string, string][] = [
   ['overview', 'Overview'], ['sankey', 'Sankey'], ['sunburst', 'Sunburst'], ['treemap', 'Treemap'], ['map', 'Map'],
@@ -31,7 +31,7 @@ export const kvUrl = (v: any) => `${location.origin}/kiosk/${encodeURIComponent(
 const kvTypeName = (t: string) => KV_TYPES.find(([k]) => k === t)?.[1] || t;
 
 export default function mount(sec: any, host: any) {
-  ({ api, btn, el, ensure, toast, state, refreshDirty, saveConfig, searchSelect } = host);
+  ({ api, btn, el, ensure, toast, state, refreshDirty, saveConfig, searchSelect, schemaAt, choiceHelp } = host);
   pages = host.pages || pages;
   let builtIn: any[] = [];
   let open: any = null;
@@ -56,22 +56,26 @@ export default function mount(sec: any, host: any) {
   const list = el('div', { class: 'kv-list' });
   sec.append(el('div', { class: 'kv-head' }, el('h2', { text: 'Kiosk' }), add, save), types, list);
 
-  const field = (label: string, ...body: any[]) => el('div', { class: 'kv-field' }, el('div', { class: 'kv-label', text: label }), el('div', { class: 'kv-control' }, ...body));
-  const check = (label: string, on: boolean, set: (on: boolean) => void) => {
+  const setting = (key: string) => schemaAt?.('kiosk', 'Views', key);
+  const mark = (help?: string) => help ? el('span', { class: 'hint', text: ' ⓘ', title: help }) : null;
+  const field = (label: string, key: string, ...body: any[]) => el('div', { class: 'kv-field' },
+    el('div', { class: 'kv-label', text: label }, mark(setting(key)?.description)), el('div', { class: 'kv-control' }, ...body));
+  const check = (label: string, on: boolean, set: (on: boolean) => void, help = '') => {
     const box = el('input', { type: 'checkbox' });
     box.checked = on;
     box.onchange = () => edit(() => set(box.checked));
-    return el('label', { class: 'kv-check' }, box, ' ' + label);
+    return el('label', { class: 'kv-check' }, box, ' ' + label, mark(help));
   };
   let group = 0;
-  const radios = (choices: [string, string][], value: string, set: (v: string) => void) => {
+  const radios = (choices: [string, string][], value: string, set: (v: string) => void, key = '') => {
+    const node = key ? setting(key) : null;
     const name = `kv-${group++}`;
     return choices.map(([v, label]) => {
       const r = el('input', { type: 'radio', name });
       r.value = v;
       r.checked = v === value;
       r.onchange = () => edit(() => set(v));
-      return el('label', { class: 'kv-check' }, r, ' ' + label);
+      return el('label', { class: 'kv-check' }, r, ' ' + label, mark(node && v ? choiceHelp(node, v) : ''));
     });
   };
   const text = (value: string, set: (v: string) => void) => {
@@ -85,7 +89,7 @@ export default function mount(sec: any, host: any) {
     const size = el('input', { type: 'number', min: '50', max: '300', step: '10' });
     size.value = String(v.TextSize || 100);
     size.onchange = () => edit(() => { v.TextSize = Math.min(300, Math.max(50, Number(size.value) || 100)); });
-    return field('Text size', size, el('span', { text: '%' }));
+    return field('Text size', 'TextSize', size, el('span', { text: '%' }));
   };
 
   const flowFields = (v: any): any[] => {
@@ -95,18 +99,18 @@ export default function mount(sec: any, host: any) {
     const groups: any[] = (state.data?.EnergyFlow?.Groups || []).filter((g: any) => g?.Id);
     const expand: string[] = v.Expand || [];
     // One of the two always stays on.
-    const half = (key: string, other: string) => check(key, v[key] !== false, on => { v[key] = on; if (!on) v[other] = true; });
+    const half = (key: string, other: string) => check(key, v[key] !== false, on => { v[key] = on; if (!on) v[other] = true; }, setting(key)?.description);
     const priced = Number(state.data?.Gui?.EnergyPrice) > 0;
     return [
-      field('Measurement', ...radios(KV_METRICS.filter(([k]) => k !== 'cost_d' || priced || v.Metric === k), v.Metric || 'realpower', m => { v.Metric = m; })),
-      field('Start at', searchSelect(choices, v.Node || '', (id: string) => edit(() => { v.Node = id || null; }))),
-      field('Show', ...(v.Type === 'sunburst' || v.Type === 'treemap' ? [half('Sources', 'Destinations'), half('Destinations', 'Sources')] : []), check('Unmeasured load', v.Unmeasured !== false, on => { v.Unmeasured = on; }),
-        ...(v.Type === 'sankey' || v.Type === 'map' ? [check('Moving flow', v.Animate !== false, on => { v.Animate = on; })] : [])),
-      field('Hide', check('Empty', v.HideEmpty !== false, on => { v.HideEmpty = on; }), check('No data', !!v.HideNoData, on => { v.HideNoData = on; })),
-      field('Hide under', ...radios(KV_SMALL, v.HideAdaptive ? 'adaptive' : String(Number(v.HideSmall) || 0), p => { v.HideAdaptive = p === 'adaptive'; v.HideSmall = Number(p) || 0; })),
-      v.Type === 'sankey' ? field('Routing', ...radios(KV_ROUTING, v.Routing || 'curved', r => { v.Routing = r; })) : null,
-      v.Type === 'map' ? field('Direction', ...radios(KV_DIRECTIONS, v.Direction || 'auto', d => { v.Direction = d; })) : null,
-      groups.length ? field('Expanded groups', check('All', !!v.ExpandAll, on => { v.ExpandAll = on; }), ...(v.ExpandAll ? [] : groups.map(g => check(g.Label || g.Id, expand.includes(g.Id),
+      field('Measurement', 'Metric', ...radios(KV_METRICS.filter(([k]) => k !== 'cost_d' || priced || v.Metric === k), v.Metric || 'realpower', m => { v.Metric = m; }, 'Metric')),
+      field('Start at', 'Node', searchSelect(choices, v.Node || '', (id: string) => edit(() => { v.Node = id || null; }))),
+      field('Show', '', ...(v.Type === 'sunburst' || v.Type === 'treemap' ? [half('Sources', 'Destinations'), half('Destinations', 'Sources')] : []), check('Unmeasured load', v.Unmeasured !== false, on => { v.Unmeasured = on; }, setting('Unmeasured')?.description),
+        ...(v.Type === 'sankey' || v.Type === 'map' ? [check('Moving flow', v.Animate !== false, on => { v.Animate = on; }, setting('Animate')?.description)] : [])),
+      field('Hide', '', check('Empty', v.HideEmpty !== false, on => { v.HideEmpty = on; }, setting('HideEmpty')?.description), check('No data', !!v.HideNoData, on => { v.HideNoData = on; }, setting('HideNoData')?.description)),
+      field('Hide under', 'HideSmall', ...radios(KV_SMALL, v.HideAdaptive ? 'adaptive' : String(Number(v.HideSmall) || 0), p => { v.HideAdaptive = p === 'adaptive'; v.HideSmall = Number(p) || 0; })),
+      v.Type === 'sankey' ? field('Routing', 'Routing', ...radios(KV_ROUTING, v.Routing || 'curved', r => { v.Routing = r; }, 'Routing')) : null,
+      v.Type === 'map' ? field('Direction', 'Direction', ...radios(KV_DIRECTIONS, v.Direction || 'auto', d => { v.Direction = d; }, 'Direction')) : null,
+      groups.length ? field('Expanded groups', 'Expand', check('All', !!v.ExpandAll, on => { v.ExpandAll = on; }, setting('ExpandAll')?.description), ...(v.ExpandAll ? [] : groups.map(g => check(g.Label || g.Id, expand.includes(g.Id),
         on => { v.Expand = on ? [...expand, g.Id] : expand.filter(x => x !== g.Id); })))) : null,
       textSize(v),
     ];
@@ -117,10 +121,10 @@ export default function mount(sec: any, host: any) {
     const floors: [string, string][] = (state.data?.Plugins?.locations?.Sites || [])
       .flatMap((s: any) => (s.Floors || []).map((f: any) => [f.Id, f.Name || f.Id]));
     return [
-      floors.length ? field('Floor', ...radios(floors, floors.some(([id]) => id === v.Floor) ? v.Floor : floors[0][0], f => { v.Floor = f; })) : null,
-      field('Shade by', ...radios(KV_PERIODS, v.Period || 'now', p => { v.Period = p; })),
-      field('Show', check('Wiring', !!v.Wiring, on => { v.Wiring = on; }), check('Sizes', !!v.Sizes, on => { v.Sizes = on; }), check('Outdoor areas', v.Outdoor !== false, on => { v.Outdoor = on; })),
-      field('Items', ...KV_ITEMS.map(([k, label]) => check(label, !hide.includes(k), on => { v.HideItems = on ? hide.filter(x => x !== k) : [...hide, k]; }))),
+      floors.length ? field('Floor', 'Floor', ...radios(floors, floors.some(([id]) => id === v.Floor) ? v.Floor : floors[0][0], f => { v.Floor = f; })) : null,
+      field('Shade by', 'Period', ...radios(KV_PERIODS, v.Period || 'now', p => { v.Period = p; }, 'Period')),
+      field('Show', '', check('Wiring', !!v.Wiring, on => { v.Wiring = on; }, setting('Wiring')?.description), check('Sizes', !!v.Sizes, on => { v.Sizes = on; }, setting('Sizes')?.description), check('Outdoor areas', v.Outdoor !== false, on => { v.Outdoor = on; }, setting('Outdoor')?.description)),
+      field('Items', '', ...KV_ITEMS.map(([k, label]) => check(label, !hide.includes(k), on => { v.HideItems = on ? hide.filter(x => x !== k) : [...hide, k]; }, choiceHelp?.(setting('HideItems')?.valueSchema, k)))),
       textSize(v),
     ];
   };
@@ -137,13 +141,13 @@ export default function mount(sec: any, host: any) {
       return b;
     };
     return el('div', { class: 'kv-fields edit-only' },
-      field('Name', text(v.Name || '', name => { v.Name = name || kvTypeName(v.Type); })),
-      field('Address', el('span', { class: 'kv-prefix', text: '/kiosk/' }), text(v.Id, id => { v.Id = kvFreeId(all, id, v); })),
-      field('Access', check('Require sign-in', v.RequireSignIn !== false, on => { v.RequireSignIn = on; })),
-      field('Theme', ...radios(KV_THEMES, v.Theme || '', t => { v.Theme = t || null; })),
-      field('Header', check('Title, alerts and clock', v.Header !== false, on => { v.Header = on; })),
+      field('Name', 'Name', text(v.Name || '', name => { v.Name = name || kvTypeName(v.Type); })),
+      field('Address', 'Id', el('span', { class: 'kv-prefix', text: '/kiosk/' }), text(v.Id, id => { v.Id = kvFreeId(all, id, v); })),
+      field('Access', '', check('Require sign-in', v.RequireSignIn !== false, on => { v.RequireSignIn = on; }, setting('RequireSignIn')?.description)),
+      field('Theme', 'Theme', ...radios(KV_THEMES, v.Theme || '', t => { v.Theme = t || null; }, 'Theme')),
+      field('Header', 'Header', check('Title, alerts and clock', v.Header !== false, on => { v.Header = on; })),
       ...(['sankey', 'sunburst', 'treemap', 'map'].includes(v.Type) ? flowFields(v) : []),
-      v.Type === 'solar' ? field('Reading', ...radios(KV_READINGS, v.Reading || 'power', r => { v.Reading = r; })) : null,
+      v.Type === 'solar' ? field('Reading', 'Reading', ...radios(KV_READINGS, v.Reading || 'power', r => { v.Reading = r; }, 'Reading')) : null,
       ...(v.Type === 'floor-plan' ? floorFields(v) : []),
       el('div', { class: 'kv-actions' }, move(-1), move(1), remove));
   };
@@ -182,6 +186,7 @@ export default function mount(sec: any, host: any) {
     add.classList.toggle('primary', adding);
     if (adding) KV_TYPES.forEach(([type, name]) => {
       const b = btn(name);
+      b.title = choiceHelp?.(setting('Type'), type) || '';
       b.onclick = () => {
         adding = false;
         edit(() => {

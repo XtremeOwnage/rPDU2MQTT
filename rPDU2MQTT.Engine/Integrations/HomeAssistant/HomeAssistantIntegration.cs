@@ -25,12 +25,12 @@ namespace rPDU2MQTT.Integrations.HomeAssistant;
 public sealed class HomeAssistantIntegration : IIntegration, IConfigurationPublisher, IStatusProvider
 {
     private readonly Config cfg;
-    private readonly HaEnergyDashboardSync sync;
+    private readonly HAEnergyDashboardSync sync;
     // Discovery is published by its own long-standing service; this triggers and clears it, so both halves
     // of "what HA knows about us" answer to one integration instead of two unrelated buttons.
     private readonly DiscoveryCoordinator? discovery;
 
-    public HomeAssistantIntegration(Config cfg, HaEnergyDashboardSync sync, DiscoveryCoordinator? discovery = null)
+    public HomeAssistantIntegration(Config cfg, HAEnergyDashboardSync sync, DiscoveryCoordinator? discovery = null)
     {
         this.cfg = cfg;
         this.sync = sync;

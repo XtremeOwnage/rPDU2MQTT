@@ -23,8 +23,8 @@ The plugin is off by default and does not load until enabled.
 | Timeout Seconds | `TimeoutSeconds` | `5` |
 | ID | `Inverters[].Id` | |
 | Enabled | `Inverters[].Enabled` | on |
-| Model | `Inverters[].Model`: `Inverter`, `GridBoss` | `Inverter` |
-| Framing | `Inverters[].Framing`: `RtuOverTcp`, `Tcp`, `Dongle` | `RtuOverTcp` |
+| Model | `Inverters[].Model`: `Inverter`, `GridBOSS` | `Inverter` |
+| Framing | `Inverters[].Framing`: `RTUOverTCP`, `TCP`, `Dongle` | `RTUOverTCP` |
 | Host | `Inverters[].Host` | |
 | IP Version | `Inverters[].IPVersion`: `Inherit`, `PreferIPv4`, `PreferIPv6` | `Inherit` |
 | Port | `Inverters[].Port` | `0`: 4196 for a gateway, 8000 for a dongle |
@@ -34,7 +34,7 @@ The plugin is off by default and does not load until enabled.
 | Encrypted | `Inverters[].Encrypted` (dongle) | on |
 
 - **Test** reads status, SOC and PV power from each inverter, and grid voltage and power from a GridBOSS.
-- `RtuOverTcp`: the gateway passes Modbus RTU through. `Tcp`: the gateway converts to Modbus TCP. `Dongle`: the WiFi dongle's local port 8000.
+- `RTUOverTCP`: the gateway passes Modbus RTU through. `TCP`: the gateway converts to Modbus TCP. `Dongle`: the WiFi dongle's local port 8000.
 - **Encrypted**: on for "E Wi-Fi ENC" dongles (TLS-PSK keyed from the dongle serial), off for older dongles.
 - One client per gateway or dongle.
 

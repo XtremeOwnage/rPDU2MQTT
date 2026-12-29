@@ -250,7 +250,7 @@ public class IotaWattPluginTests
 
         Assert.Equal("No IoTaWatt is configured: add a device with its URL.",
             new IotaWattPlugin().Misconfigured(Config(new IotaWattSettings { Enabled = true })));
-        Assert.Contains("share the id", new IotaWattPlugin().Misconfigured(Config(Settings("a", "A"))));
+        Assert.Contains("share the ID", new IotaWattPlugin().Misconfigured(Config(Settings("a", "A"))));
     }
 
     private static Config Config(IotaWattSettings s)

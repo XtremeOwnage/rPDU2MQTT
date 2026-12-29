@@ -11,7 +11,7 @@ public partial class PDU : Core.Integrations.IPduInstance
 {
     private readonly Config config;
     private Models.Config.PduConfig instanceConfig;
-    private readonly PduApiHandler api;
+    private readonly PDUAPIHandler api;
 
     /// <summary>
     /// A flag which determines if we should leverage the ONEView API, instead of the direct API.
@@ -21,7 +21,7 @@ public partial class PDU : Core.Integrations.IPduInstance
     /// </remarks>
     private bool? useOneView { get; set; } = null;
 
-    public PDU(Models.Config.PduConfig instanceConfig, Config config, PduApiHandler api)
+    public PDU(Models.Config.PduConfig instanceConfig, Config config, PDUAPIHandler api)
     {
         this.instanceConfig = instanceConfig;
         this.config = config;

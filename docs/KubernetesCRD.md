@@ -17,11 +17,11 @@ config from the `RpduConfig` CR when `RPDU2MQTT_CONFIG_SOURCE=k8s` (+ `RPDU2MQTT
 ## Motivation
 
 Today configuration is a single `config.yaml` loaded at startup (see
-[`YamlConfigLoader`](../rPDU2MQTT.Engine/YamlConfigLoader.cs)), optionally mounted from a ConfigMap.
+[`YAMLConfigLoader`](../rPDU2MQTT.Engine/YAMLConfigLoader.cs)), optionally mounted from a ConfigMap.
 That works, but in Kubernetes it has two rough edges:
 
 1. **A ConfigMap mount is read-only.** The configuration GUI detects this and disables *Save* (see the
-   `configWritable` handling in [`GuiService`](../rPDU2MQTT.Web/Gui/GuiService.cs) and
+   `configWritable` handling in [`GUIService`](../rPDU2MQTT.Web/Gui/GUIService.cs) and
    [Configuration.md](Configuration.md#gui-with-kubernetes--read-only-config)). So in k8s the GUI is
    view/test only.
 2. The config is "just a blob" to Kubernetes — no schema validation, no health/status surfaced to the
@@ -90,7 +90,7 @@ Introduce a small config-source abstraction and select it at startup:
 
 ```
 IConfigSource
-  ├─ FileConfigSource        (today's YamlConfigLoader behaviour)
+  ├─ FileConfigSource        (today's YAMLConfigLoader behaviour)
   └─ KubernetesConfigSource  (reads/writes the RpduConfig CR)
 
   Config Load();             // map source -> Config (reusing existing deserialization)
@@ -106,7 +106,7 @@ IConfigSource
   consumes the resulting `Config` exactly as it does today — nothing downstream changes.
 - **Auth:** in-cluster ServiceAccount token; the official `KubernetesClient` NuGet handles in-cluster
   and kubeconfig contexts.
-- **GUI write-back:** the [`POST /api/config`](../rPDU2MQTT.Web/Gui/GuiService.cs) handler calls
+- **GUI write-back:** the [`POST /api/config`](../rPDU2MQTT.Web/Gui/GUIService.cs) handler calls
   `IConfigSource.Save`, which for k8s issues a `PATCH` to the CR `spec`. `configWritable` becomes true,
   re-enabling Save in-cluster.
 
@@ -136,7 +136,7 @@ The CR can be the GitOps source of truth, so:
 
 - After a GUI **Save** that writes to a CR, the UI shows a **notice to update the GitOps source** so the
   cluster's desired state doesn't silently drift from the repo.
-- The GUI's existing **Export** view ([`/api/config/yaml`](../rPDU2MQTT.Web/Gui/GuiService.cs))
+- The GUI's existing **Export** view ([`/api/config/yaml`](../rPDU2MQTT.Web/Gui/GUIService.cs))
   gains a **"RpduConfig manifest"** export that renders the current (edited) config as a ready-to-commit
   CR, **with secrets redacted to placeholders**. This lets users round-trip GUI edits back into source
   control.

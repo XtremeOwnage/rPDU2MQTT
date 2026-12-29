@@ -77,9 +77,9 @@ public class ConfigurationFaultTests
         cfg.EmonCMS.Transport = rPDU2MQTT.Models.Config.EmonCmsTransport.Http;
         cfg.EmonCMS.Url = null;
 
-        var emon = new rPDU2MQTT.Plugin.EmonCms.EmonCmsIntegration(
+        var emon = new rPDU2MQTT.Plugin.EmonCms.EmonCMSIntegration(
             cfg, new rPDU2MQTT.Core.Integrations.IntegrationStatus(),
-            new rPDU2MQTT.Plugin.EmonCms.EmonCmsFeedSync(cfg, new StubSnapshots()));
+            new rPDU2MQTT.Plugin.EmonCms.EmonCMSFeedSync(cfg, new StubSnapshots()));
 
         Assert.NotNull(emon.Misconfigured(cfg));
 

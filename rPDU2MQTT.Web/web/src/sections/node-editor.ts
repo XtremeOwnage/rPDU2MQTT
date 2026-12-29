@@ -1,6 +1,7 @@
 // Editing one node
 import { api, btn, el, ensure, formatNum, formatMeasure, toast } from '../helpers.js';
 import { state } from '../state.js';
+import { choiceLine, choiceTips } from '../choices.js';
 import { noteRename, refreshDirty } from '../dirty.js';
 import { wouldLoop } from './flow.js';
 import { sourceEditorFor, genericSourceEditor } from '../source-editors.js';
@@ -222,7 +223,7 @@ function openEmonCmsPicker(current: string, onPick: (feed: any) => void) {
       tr.appendChild(el('td', { class: 'num', text: f.value != null ? formatNum(f.value) + (f.unit ? ' ' + f.unit : '') : '—' }));
       tr.appendChild(el('td', { class: 'desc', text: f.at ? new Date(f.at).toLocaleString() : 'never' }));
       const use = btn('Use', 'primary');
-      if ((counts.get(f.name) || 0) > 1) use.title = `Several feeds are called “${f.name}”, so this stores its id (${f.id}).`;
+      if ((counts.get(f.name) || 0) > 1) use.title = `Several feeds are called “${f.name}”, so this stores its ID (${f.id}).`;
       use.onclick = () => { onPick(f); close(); };
       tr.appendChild(el('td', {}, use));
       tbody.appendChild(tr);
@@ -238,8 +239,8 @@ function openEmonCmsPicker(current: string, onPick: (feed: any) => void) {
 
 /// The Source and Details cells for an EmonCMS binding
 function emonCmsSourceEditor(src: any, onChange: () => void): [any, any] {
-  const feedIn = el('input', { type: 'text', value: src.Feed || '', placeholder: 'feed name or id', style: { width: '220px' } }) as HTMLInputElement;
-  feedIn.title = 'The feed to read: its name (e.g. 1_power), tag/name when the name is not unique, or its numeric id.';
+  const feedIn = el('input', { type: 'text', value: src.Feed || '', placeholder: 'feed name or ID', style: { width: '220px' } }) as HTMLInputElement;
+  feedIn.title = 'The feed to read: its name (e.g. 1_power), tag/name when the name is not unique, or its numeric ID.';
   feedIn.onchange = () => { src.Feed = feedIn.value.trim() || undefined; onChange(); redraw(); };
 
   const browse = btn('Browse…');
@@ -302,6 +303,7 @@ function openModbusExplorer(src: any, onPick: () => void) {
   const bankSel = el('select', { style: { width: 'auto' } }) as HTMLSelectElement;
   MODBUS_REGISTER_TYPES.forEach(t => bankSel.appendChild(el('option', { value: t, text: t })));
   bankSel.value = src.RegisterType || 'holding';
+  choiceTips(bankSel, 'EnergyFlow', 'Nodes', 'Sources', 'RegisterType');
   const read = btn('Read', 'primary');
   const status = el('span', { class: 'desc', style: { margin: '0 0 0 8px' } });
   bar.append(startIn, countIn, bankSel, read, status);
@@ -402,7 +404,7 @@ export function openRenameDialog(node: any, existingIds: Set<string>, onRenamed:
     style: { border: '1px solid var(--bad)', borderRadius: '6px', padding: '8px', margin: '8px 0', color: 'var(--fg)' },
   });
   warn.appendChild(el('b', { text: 'Not moved: Home Assistant, Prometheus, EmonCMS.' }));
-  warn.appendChild(el('div', { text: 'The MQTT topic, HA entity, Prometheus series and EmonCMS feed follow the id. Their history stays under the old id.' }));
+  warn.appendChild(el('div', { text: 'The MQTT topic, HA entity, Prometheus series and EmonCMS feed follow the ID. Their history stays under the old ID.' }));
   body.appendChild(warn);
 
   const row = el('div', { class: 'ld-toolbar' });
@@ -414,9 +416,9 @@ export function openRenameDialog(node: any, existingIds: Set<string>, onRenamed:
 
   apply.onclick = () => {
     const next = (idIn.value || '').trim();
-    if (!next) { err.textContent = 'An id is required.'; return; }
+    if (!next) { err.textContent = 'An ID is required.'; return; }
     if (next === node.Id) { close(); return; }
-    if (existingIds.has(next)) { err.textContent = 'That id already exists.'; return; }
+    if (existingIds.has(next)) { err.textContent = 'That ID already exists.'; return; }
 
     const from = node.Id;
     node.Id = next;
@@ -431,11 +433,12 @@ export function openRenameDialog(node: any, existingIds: Set<string>, onRenamed:
 }
 
 // A labelled field (label above a control) for the node editor's form grid.
-export function field(labelText: string, control: HTMLElement, hint?: string) {
+export function field(labelText: string, control: HTMLElement, hint?: string | HTMLElement) {
   const f = el('div', { style: { display: 'flex', flexDirection: 'column', gap: '3px' } });
   f.appendChild(el('label', { text: labelText, style: { fontSize: '11px', color: 'var(--muted)' } }));
   f.appendChild(control);
-  if (hint) f.appendChild(el('div', { class: 'desc', text: hint, style: { margin: '0', fontSize: '11px' } }));
+  if (hint && typeof hint !== 'string') f.appendChild(hint);
+  else if (hint) f.appendChild(el('div', { class: 'desc', text: hint, style: { margin: '0', fontSize: '11px' } }));
   return f;
 }
 
@@ -464,7 +467,7 @@ export function renderNodeEditor(node: any, links: any[], cand: Map<string, any>
   NODE_KINDS.forEach(([v, label]) => kindSel.appendChild(el('option', { value: v, text: label })));
   kindSel.value = node.Kind || 'node';
   kindSel.onchange = () => { node.Kind = kindSel.value === 'node' ? undefined : kindSel.value; rerender(); };
-  grid.appendChild(field('Kind', kindSel));
+  grid.appendChild(field('Kind', kindSel, choiceLine(kindSel, ['EnergyFlow', 'Nodes', 'Kind'])));
 
   // What it counts toward is not what it is.
   const flowCfg = ensure(state.data, 'EnergyFlow', {});
@@ -478,14 +481,14 @@ export function renderNodeEditor(node: any, links: any[], cand: Map<string, any>
   const modeSel = el('select');
   // An untracked slice is asked for on its parent now
   NODE_MODES.filter(([v]) => v !== 'untracked' || node.Mode === 'untracked')
-    .forEach(([v, label, desc]) => { const o = el('option', { value: v, text: label }); o.title = desc; modeSel.appendChild(o); });
+    .forEach(([v, label]) => modeSel.appendChild(el('option', { value: v, text: label })));
   modeSel.value = node.Mode || 'auto';
   modeSel.onchange = () => {
     node.Mode = modeSel.value === 'auto' ? undefined : modeSel.value;
     if (node.Mode !== 'static') node.Value = undefined;  // a fixed value only belongs to a static node
     rerender();  // toggle the Fixed value field
   };
-  grid.appendChild(field('Mode', modeSel, 'Value with no measurement.'));
+  grid.appendChild(field('Mode', modeSel, choiceLine(modeSel, ['EnergyFlow', 'Nodes', 'Mode'], 'Value with no measurement.')));
 
   const kindOf = (id: string) => id === node.Id ? node.Kind : cand.get(id)?.kind;
   if (node.Mode !== 'untracked' && links.some(l => l.To === node.Id) && dcSide(kindOf, links).has(node.Id)) {
@@ -493,7 +496,7 @@ export function renderNodeEditor(node: any, links: any[], cand: Map<string, any>
     INPUT_WIRINGS.forEach(([v, label]) => wiringSel.appendChild(el('option', { value: v, text: label })));
     wiringSel.value = node.InputWiring || ((node.Tags || []).includes('pv-string') ? 'series' : '');
     wiringSel.onchange = () => { node.InputWiring = wiringSel.value || undefined; };
-    grid.appendChild(field('Inputs wired in', wiringSel, 'How the nodes feeding this one combine.'));
+    grid.appendChild(field('Inputs wired in', wiringSel, choiceLine(wiringSel, ['EnergyFlow', 'Nodes', 'InputWiring'], 'How the nodes feeding this one combine.')));
   }
 
   // The fixed value only makes sense for a static leaf
@@ -570,6 +573,8 @@ export function renderNodeEditor(node: any, links: any[], cand: Map<string, any>
     sourceTypes(state.schema).forEach(([v, label]) => typeSel.appendChild(el('option', { value: v, text: label })));
     typeSel.value = src.Type || 'mqtt';
     typeSel.onchange = () => { src.Type = typeSel.value; rerender(); };  // the source fields differ per type
+    choiceTips(metricSel, 'EnergyFlow', 'Nodes', 'Sources', 'Metric');
+    choiceTips(typeSel, 'EnergyFlow', 'Nodes', 'Sources', 'Type');
     const liveCell = el('span', { class: 'ne-live', text: '…', title: LIVE_HINT });
     liveCells.push({ src, cell: liveCell });
     const rm = el('button', { class: 'ne-remove', type: 'button', text: '✕', title: 'Remove this binding' }) as HTMLButtonElement;
@@ -648,6 +653,9 @@ export function renderNodeEditor(node: any, links: any[], cand: Map<string, any>
       const is32 = () => ['uint32', 'int32', 'float32'].includes(dtSel.value);
       woSel.disabled = !is32();
       dtSel.onchange = () => { src.DataType = dtSel.value === 'uint16' ? undefined : dtSel.value; woSel.disabled = !is32(); };
+      choiceTips(regTypeSel, 'EnergyFlow', 'Nodes', 'Sources', 'RegisterType');
+      choiceTips(dtSel, 'EnergyFlow', 'Nodes', 'Sources', 'DataType');
+      choiceTips(woSel, 'EnergyFlow', 'Nodes', 'Sources', 'WordOrder');
       const explore = btn('Browse…');
       explore.title = 'Read a block of registers from the device and choose one.';
       explore.onclick = () => openModbusExplorer(src, rerender);
@@ -686,6 +694,7 @@ export function renderNodeEditor(node: any, links: any[], cand: Map<string, any>
       dirSel.value = dirs.includes(src.Direction) ? src.Direction : 'out';
       dirSel.title = 'What this source measures: the node supplying or drawing. Split takes one signed value and fans it into both.';
       dirSel.onchange = () => { src.Direction = dirSel.value === 'out' ? undefined : dirSel.value; rerender(); };
+      choiceTips(dirSel, 'EnergyFlow', 'Nodes', 'Sources', 'Direction');
       opt.appendChild(slot('Direction', 'direction', dirSel));
     }
     // Does this counter run forever, or does the device reset it every day?
@@ -693,8 +702,8 @@ export function renderNodeEditor(node: any, links: any[], cand: Map<string, any>
       const accSel = el('select');
       [['lifetime', 'Lifetime'], ['period', 'Daily']].forEach(([v, t]) => accSel.appendChild(el('option', { value: v, text: t })));
       accSel.value = src.Accumulation === 'period' ? 'period' : 'lifetime';
-      accSel.title = 'Lifetime: a total that only rises; its daily figure is its rise since midnight. Daily: the device resets it itself.';
       accSel.onchange = () => { src.Accumulation = accSel.value === 'lifetime' ? undefined : accSel.value; refreshDirty(); };
+      choiceTips(accSel, 'EnergyFlow', 'Nodes', 'Sources', 'Accumulation');
       opt.appendChild(slot('Counter', 'counter', accSel));
     }
     // Input unit → converted to the metric's canonical unit on ingest.

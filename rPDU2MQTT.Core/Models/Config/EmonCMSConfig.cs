@@ -13,7 +13,7 @@ public class EmonCMSConfig
     public bool Enabled { get; set; }
 
     [DefaultValue(EmonCmsTransport.Http)]
-    [Description("How to deliver measurements: HTTP (input/post API) or MQTT (publish to EmonCMS's MQTT input on the same broker).")]
+    [Description("How measurements are sent to EmonCMS.")]
     public EmonCmsTransport Transport { get; set; } = EmonCmsTransport.Http;
 
     /// <summary>Base URL of the EmonCMS server, e.g. "http://emoncms.example.com".</summary>
@@ -66,7 +66,7 @@ public class EmonCMSConfig
     /// because a tier has no device or outlet to name it after.
     /// </summary>
     [DefaultValue("{node}_{metric}")]
-    [Description("Template for an energy-flow node's EmonCMS input key. Placeholders: {node} (its id), {label}, {kind}, {metric}, {units}. e.g. '{node}_{metric}' -> solar_realpower. The history reader looks feeds up by this name.")]
+    [Description("Template for an energy-flow node's EmonCMS input key. Placeholders: {node} (its ID), {label}, {kind}, {metric}, {units}. e.g. '{node}_{metric}' -> solar_realpower. The history reader looks feeds up by this name.")]
     [TemplateVariables("node", "label", "kind", "metric", "units")]
     public string FlowInputNameTemplate { get; set; } = "{node}_{metric}";
 
@@ -162,7 +162,7 @@ public class EmonCmsFeedsConfig
     internal const string EnergyPeriodMetric = "energy_d";
 
     [DefaultValue(EmonCmsFeedEngine.PHPFina)]
-    [Description("Default feed storage engine, for types that don't set their own. PHPFina = fixed-interval time series, PHPTimeSeries = variable interval, MySQL = MySQL storage (no phpfina files).")]
+    [Description("Default feed storage engine, for types that don't set their own.")]
     public EmonCmsFeedEngine Engine { get; set; } = EmonCmsFeedEngine.PHPFina;
 
     [DefaultValue(10)]
@@ -193,7 +193,7 @@ public class EmonCmsFeedsConfig
 public class EmonCmsFeedTypeConfig
 {
     [Description("The measurement type this applies to.")]
-    [AllowedValues("realpower", "energy", "energy_d", "apparentpower", "current", "voltage", "frequency", "powerfactor")]
+    [Choices(typeof(FlowMetric), "realpower", "energy", "energy_d", "apparentpower", "current", "voltage", "frequency", "powerfactor")]
     public string Type { get; set; } = "realpower";
 
     [DefaultValue(true)]
@@ -218,7 +218,7 @@ public class EmonCmsFeedTypeConfig
     [Description("The unit this feed is stored in.")]
     public string Units { get; set; } = "W";
 
-    [Description("Feed storage engine for this type. Blank inherits Feeds.Engine. PHPFina = fixed-interval, PHPTimeSeries = variable, MySQL = MySQL storage.")]
+    [Description("Feed storage engine for this type. Blank inherits Feeds.Engine.")]
     public EmonCmsFeedEngine? Engine { get; set; }
 
     [DefaultValue(10)]

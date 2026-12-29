@@ -19,6 +19,17 @@
 
 ## Code comments
 
-- Comment why, not what. No narration of the change history in comments.
+- One short line at most, and only where the code does not say it. No narration.
+
+## Settings and naming
+
+- Every setting and every enum value has `[Description]` help text. Fixed choices are enums, not `[AllowedValues]` strings.
+- Acronyms are all caps in code and text: IP, PDU, TCP, MQTT, API, ID. Never `Ip`, `Pdu`, `Tcp`.
+- Do not rename saved config keys or values, or public types in `rPDU2MQTT.Core` and `rPDU2MQTT.Abstractions`.
+
+## Tests
+
+- Tests for a plugin go in `rPDU2MQTT.Tests/Plugins/<Plugin>`, in the matching namespace.
+- Test every way a setting is read (YAML, CRD, import, GUI), including letter case.
 
 See `CONTRIBUTING.md` for the full standard.

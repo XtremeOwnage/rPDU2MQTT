@@ -1,14 +1,17 @@
+using System.ComponentModel;
+using System.ComponentModel.DataAnnotations;
+
 namespace rPDU2MQTT.Models.Config;
 
-/// <summary>How the embedded GUI authenticates users.</summary>
 public enum GuiAuthType
 {
-    /// <summary>HTTP Basic auth against Gui.Username / Gui.Password.</summary>
+    [Description("Sign in with the username and password below. The GUI does not start without a password.")]
     Basic,
 
-    /// <summary>OpenID Connect (SSO) via Gui.Oidc.</summary>
+    [Display(Name = "OIDC")]
+    [Description("Sign in through an OpenID Connect provider. Needs the authority and client ID under OIDC.")]
     Oidc,
 
-    /// <summary>No authentication (anyone who can reach the port has full access).</summary>
+    [Description("No sign-in. Anyone who can reach the port can change everything.")]
     None,
 }

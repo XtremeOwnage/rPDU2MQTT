@@ -21,8 +21,8 @@ public class IPVersionConfigTests
     [Theory, MemberData(nameof(AppValues))]
     public void AppSettingIsReadFromYaml(string text, IPVersion expected)
     {
-        Assert.Equal(expected, YamlConfigLoader.DeserializeString($"Network:\n  IPVersion: {text}\n").Network.IPVersion);
-        Assert.Equal(expected, YamlConfigLoader.DeserializeString($"network:\n  ipversion: {text}\n").Network.IPVersion);
+        Assert.Equal(expected, YAMLConfigLoader.DeserializeString($"Network:\n  IPVersion: {text}\n").Network.IPVersion);
+        Assert.Equal(expected, YAMLConfigLoader.DeserializeString($"network:\n  ipversion: {text}\n").Network.IPVersion);
     }
 
     [Theory, MemberData(nameof(AppValues))]
@@ -40,7 +40,7 @@ public class IPVersionConfigTests
     [InlineData("MQTT: {ParentTopic: x}")]
     [InlineData("Network: {}")]
     [InlineData("Network:\n  IPVersion:")]
-    public void AMissingOrBlankAppSettingIsAuto(string yaml) => Assert.Equal(IPVersion.Auto, YamlConfigLoader.DeserializeString(yaml).Network.IPVersion);
+    public void AMissingOrBlankAppSettingIsAuto(string yaml) => Assert.Equal(IPVersion.Auto, YAMLConfigLoader.DeserializeString(yaml).Network.IPVersion);
 
     [Theory]
     [InlineData(IPVersion.Auto)]
@@ -52,14 +52,14 @@ public class IPVersionConfigTests
         cfg.Network.IPVersion = value;
         Assert.Contains($"\"IPVersion\":\"{value}\"", ConfigSchema.ToJson(cfg));
         Assert.Equal(value, ConfigSchema.FromJson(ConfigSchema.ToJson(ConfigSchema.RedactSecrets(cfg))).Network.IPVersion);
-        Assert.Equal(value, YamlConfigLoader.DeserializeString(ConfigSchema.ToYaml(cfg)).Network.IPVersion);
+        Assert.Equal(value, YAMLConfigLoader.DeserializeString(ConfigSchema.ToYaml(cfg)).Network.IPVersion);
     }
 
     [Fact]
     public void TheCrdListsEveryAppValue()
     {
         object At(object node, params string[] path) => path.Aggregate(node, (n, k) => ((Dictionary<object, object>)n)[k]);
-        var crd = new DeserializerBuilder().Build().Deserialize<Dictionary<object, object>>(CrdGenerator.ToYaml());
+        var crd = new DeserializerBuilder().Build().Deserialize<Dictionary<object, object>>(CRDGenerator.ToYaml());
         var version = ((List<object>)At(crd, "spec", "versions"))[0];
         var field = At(version, "schema", "openAPIV3Schema", "properties", "spec", "properties", "Network", "properties", "IPVersion");
         Assert.Equal(Enum.GetNames<IPVersion>(), ((List<object>)At(field, "enum")).Cast<string>());

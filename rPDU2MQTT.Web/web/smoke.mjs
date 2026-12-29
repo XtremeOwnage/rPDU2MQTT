@@ -395,7 +395,7 @@ for (const m of sheet.matchAll(/(^|\})([^{}]*input\[type=checkbox\][^{}]*)\{([^}
   }
 
   // …and it is a credential: masked in the browser, with a way to read back what was pasted.
-  const tokenField = query(ha, 'div', true).find(d => (d.dataset?.path || '').endsWith('EnergyDashboard.Token'));
+  const tokenField = query(ha, 'div', true).find(d => (d.dataset?.path || '').endsWith('HomeAssistant.Token'));
   if (!tokenField) fail('the token field has no path to identify it');
   const box = query(tokenField, 'input', true)[0];
   if (box?.type !== 'password') fail(`the Home Assistant token renders as ${box?.type} — it is a credential`);

@@ -96,7 +96,7 @@ public class FlowDestinationsTests
         cfg.EmonCMS.Feeds.AutoConfigure = true;
         foreach (var t in cfg.EmonCMS.Feeds.Types) t.Enabled = t.Type == "realpower" || t.Type == EnergyPeriod.Metric;
 
-        var desired = EmonCmsFeedPlanner.BuildDesired(new PduData(), cfg, FlowTiers.Graphs(new PduData(), cfg, Live()));
+        var desired = EmonCMSFeedPlanner.BuildDesired(new PduData(), cfg, FlowTiers.Graphs(new PduData(), cfg, Live()));
 
         Assert.Contains(desired.Feeds, f => f.Name == "solar_realpower");
         Assert.Contains(desired.Feeds, f => f.Name == "solar_energy_d");
@@ -199,7 +199,7 @@ public class FlowDestinationsTests
         => ExportPass.Build(snapshots.Select(d => new PduSnapshot("default", DateTime.UtcNow, d)), cfg, Live());
 
     private static Dictionary<string, double> Sent(Config cfg, params PduData[] snapshots)
-        => EmonCmsPayload.Build(Pass(cfg, snapshots), cfg)[EmonCmsPayload.Combined];
+        => EmonCMSPayload.Build(Pass(cfg, snapshots), cfg)[EmonCMSPayload.Combined];
 
     [Fact]
     public void TheEmonCmsPayload_CarriesEveryFlowNode_AlongsideThePduReadings()
@@ -266,10 +266,10 @@ public class FlowDestinationsTests
         cfg.EmonCMS.Transport = EmonCmsTransport.Mqtt;
         cfg.EmonCMS.MqttTopicTemplate = "{base}/{node}/{device}";
 
-        var payloads = EmonCmsPayload.Build(Pass(cfg, OneOutlet(60)), cfg);
+        var payloads = EmonCMSPayload.Build(Pass(cfg, OneOutlet(60)), cfg);
 
         Assert.Equal(60, payloads["rack_pdu_1"]["rack_pdu_1_o0_realpower"]);
-        Assert.Equal(4200, payloads[EmonCmsPayload.Combined]["solar_realpower"]);
+        Assert.Equal(4200, payloads[EmonCMSPayload.Combined]["solar_realpower"]);
     }
 
     /// <summary>
@@ -298,7 +298,7 @@ public class FlowDestinationsTests
             ["both|realpower"] = 120,
             ["both|energy"] = 88.25,
         });
-        return EmonCmsFeedPlanner.BuildDesired(new PduData(), cfg, FlowTiers.Graphs(new PduData(), cfg, live));
+        return EmonCMSFeedPlanner.BuildDesired(new PduData(), cfg, FlowTiers.Graphs(new PduData(), cfg, live));
     }
 
     [Theory]
@@ -380,7 +380,7 @@ public class FlowDestinationsTests
         foreach (var t in c.EmonCMS.Feeds.Types) t.Enabled = t.Type is "realpower" or "energy" or "energy_d";
         var live = new Fixed(new() { ["shop|energy"] = 4.4 });
 
-        var desired = EmonCmsFeedPlanner.BuildDesired(new PduData(), c, FlowTiers.Graphs(new PduData(), c, live));
+        var desired = EmonCMSFeedPlanner.BuildDesired(new PduData(), c, FlowTiers.Graphs(new PduData(), c, live));
 
         var energy = Assert.Single(desired.Inputs, i => i.InputName == MetricsHelper.EmonCmsFlowInputName("shop", "Shop", "panel", "energy", c));
         Assert.DoesNotContain(energy.Steps, s => s.Process == ProcessSlot.KwhToPower);

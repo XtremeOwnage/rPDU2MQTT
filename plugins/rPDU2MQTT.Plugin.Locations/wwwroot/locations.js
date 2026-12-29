@@ -189,7 +189,7 @@ function mount(sec     , host     ) {
     detail.appendChild(c);
     return c;
   };
-  const field = (name        , input     , hint         ) => el('label', { class: 'loc-field' }, el('span', { text: name }), input, hint ? el('small', { class: 'desc', text: hint }) : null);
+  const field = (name        , input     , hint      ) => el('label', { class: 'loc-field' }, el('span', { text: name }), input, typeof hint === 'string' ? el('small', { class: 'desc', text: hint }) : hint || null);
   const text = (v        , set                     , placeholder = '') => {
     const i = el('input', { type: 'text', value: v || '', placeholder });
     i.onchange = () => { set(i.value.trim()); changed(); };
@@ -369,7 +369,7 @@ function mount(sec     , host     ) {
     const how = el('select', {}, ...[['average', 'Average'], ['first', 'First'], ['min', 'Lowest'], ['max', 'Highest']]
       .map(([v, t]) => el('option', { value: v, text: t, selected: (cl.Combine || 'average') === v })));
     how.onchange = () => { cl.Combine = how.value; changed(); };
-    c.appendChild(field('With more than one sensor', how));
+    c.appendChild(field('With more than one sensor', how, host.choiceLine?.(how, ['locations', 'Sites', 'Floors', kind === 'area' ? 'Areas' : 'Rooms', 'Climate', 'Combine'])));
   }
 
   function renderRules(o     ) {
@@ -377,11 +377,11 @@ function mount(sec     , host     ) {
     add.onclick = () => { rulesIn().push({ Match: '', Location: o.Id }); changed(); };
     const c = card('Rules', add);
     const rules = rulesIn().filter(x => x.Location === o.Id);
-    if (!rules.length) { c.appendChild(el('div', { class: 'desc', text: 'Place every node whose id matches a pattern, such as outlet:rack1:*' })); return; }
+    if (!rules.length) { c.appendChild(el('div', { class: 'desc', text: 'Place every node whose ID matches a pattern, such as outlet:rack1:*' })); return; }
     for (const rule of rules) {
       const hits = nodesOf().filter(n => n.location === o.Id && n.via === 'rule' && matches(rule.Match, n.id)).length;
       c.appendChild(el('div', { class: 'loc-rule' },
-        text(rule.Match, v => { rule.Match = v; }, 'Node id, * matches anything'),
+        text(rule.Match, v => { rule.Match = v; }, 'Node ID, * matches anything'),
         el('span', { class: 'loc-via', text: `${hits} node${hits === 1 ? '' : 's'}` }),
         remove(() => { rulesIn().splice(rulesIn().indexOf(rule), 1); changed(); })));
     }
@@ -471,7 +471,7 @@ function mount(sec     , host     ) {
     for (const [key, name, opts, def] of LOC_SYNC) {
       const s = el('select', { 'data-key': key }, ...opts.map(([v, t]) => el('option', { value: v, text: t, selected: (ha[key] || def) === v })));
       s.onchange = () => { ha[key] = s.value; changed(); };
-      sync.appendChild(field(name, s));
+      sync.appendChild(field(name, s, host.choiceLine?.(s, ['locations', 'HomeAssistant', key])));
     }
     if ((ha.Schedule || 'manual') === 'interval') {
       const mins = el('input', { type: 'number', min: '5', max: '10080', step: '5', value: String(ha.IntervalMinutes ?? 60) });

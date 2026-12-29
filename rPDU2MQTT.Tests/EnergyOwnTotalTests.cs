@@ -189,7 +189,7 @@ public class EnergyOwnTotalTests
         src.Values["grid|" + FlowMetricKey.For(FlowMetricKey.OwnEnergyTotal, "in")] = 3;
         var pub = new Captured();
         var pass = ExportPass.Build([new PduSnapshot("pdu", DateTime.UtcNow, new PduData())], cfg, src);
-        await new MqttIntegration(cfg, pub, src).SendAsync(pass, CancellationToken.None);
+        await new MQTTIntegration(cfg, pub, src).SendAsync(pass, CancellationToken.None);
 
         var grid = pub.Sent.Where(kv => !kv.Key.Contains("/config") && !string.IsNullOrWhiteSpace(kv.Value))
             .Select(kv => JsonDocument.Parse(kv.Value).RootElement.Clone())

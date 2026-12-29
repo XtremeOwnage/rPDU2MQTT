@@ -15,7 +15,7 @@ The PDUs to read, each under a name you choose.
 | `Pdus.<name>.Connection.Host` | string |  | Hostname or IP to connect to. |
 | `Pdus.<name>.Connection.Port` | int |  | The port to connect to. Range 0–65535. |
 | `Pdus.<name>.Connection.Timeout` | int |  | Seconds to wait for a connection. Range 1–3600. |
-| `Pdus.<name>.Connection.Scheme` | one of `http`, `https` |  | http or https. |
+| `Pdus.<name>.Connection.Scheme` | one of `http`, `https` |  | How to reach the device. <br>`http`: Unencrypted. The username and password are readable on the network.<br>`https`: Encrypted. For a self-signed certificate, turn off Validate Certificate. |
 | `Pdus.<name>.Connection.ValidateCertificate` | bool | `true` | Enables certificate validation |
 | `Pdus.<name>.Credentials` | object |  | PDU login used for write actions (outlet control). Can also be supplied via RPDU2MQTT_PDU_USERNAME / RPDU2MQTT_PDU_PASSWORD. |
 | `Pdus.<name>.Credentials.Username` | string |  | Username to log in as |

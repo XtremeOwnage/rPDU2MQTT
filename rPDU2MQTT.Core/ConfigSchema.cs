@@ -127,6 +127,7 @@ public static class ConfigSchema
     {
         "URL", "URI", "API", "ID", "IP", "TLS", "SSL", "TCP", "UDP", "HTTP", "HTTPS", "MQTT", "PDU", "GUI",
         "HA", "CRD", "CR", "JSON", "YAML", "CSV", "S3", "CT", "SOC", "PV", "AC", "DC", "VA", "UPS", "OIDC", "DNS",
+        "MCP", "GFCI", "HVAC", "RTU", "KLAP", "TAP", "MPPT", "EV", "UI", "SSO", "MAC", "USB", "HTML", "PDF",
     };
 
     /// <summary>"PrometheusUrl" to "Prometheus URL".</summary>
@@ -139,7 +140,11 @@ public static class ConfigSchema
             .Where(w => w.Length > 0)
             .Select(w => Initialisms.Contains(w) ? w.ToUpperInvariant() : char.ToUpperInvariant(w[0]) + w[1..])
             .ToList();
-        return words.Count == 0 ? name : string.Join(' ', words);
+        if (words.Count == 0) return name;
+        return string.Join(' ', words)
+            .Replace("Emon Cms", "EmonCMS").Replace("Emon CMS", "EmonCMS")
+            .Replace("Oneview", "OneView").Replace("One View", "OneView")
+            .Replace(" Ms", " (ms)");
     }
 
     public static List<SchemaNode> Build() => BuildObject(typeof(Config));
@@ -268,10 +273,13 @@ public static class ConfigSchema
                 .Concat(PluginSourceTypes.Select(p => p.Type))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToArray();
-            if (PluginSourceTypes.Count > 0)
-                node.EnumLabels = PluginSourceTypes
-                    .GroupBy(p => p.Type, StringComparer.OrdinalIgnoreCase)
-                    .ToDictionary(g => g.Key, g => g.First().Label, StringComparer.OrdinalIgnoreCase);
+            Explain(node, typeof(SourceType));
+            foreach (var p in PluginSourceTypes)
+            {
+                (node.EnumLabels ??= []).TryAdd(p.Type, p.Label);
+                if (Array.IndexOf(node.EnumValues, p.Type) is >= 0 and var i && node.EnumDescriptions![i].Length == 0)
+                    node.EnumDescriptions[i] = "From a plugin. Pick the device and the reading.";
+            }
             node.DynamicChoices = true;
             node.Type = "enum";
             return node;
@@ -281,8 +289,9 @@ public static class ConfigSchema
         if (type == typeof(string) && prop.GetCustomAttribute<AllowedValuesAttribute>() is { } allowed)
         {
             var values = allowed.Values.Select(v => v?.ToString() ?? string.Empty);
-            node.EnumValues = (node.Required ? values : values.Prepend(string.Empty)).ToArray();
+            node.EnumValues = (node.Required ? values : values.Prepend(string.Empty)).Distinct().ToArray();
             node.Type = "enum";
+            if (allowed is ChoicesAttribute { Choices: var choices }) Explain(node, choices);
             return node;
         }
 
@@ -290,10 +299,7 @@ public static class ConfigSchema
         {
             var metrics = Core.Flow.FlowUnits.Bindable.AsEnumerable();
             node.EnumValues = (node.Required ? metrics : metrics.Prepend(string.Empty)).ToArray();
-            if (PluginSourceTypes.Count > 0)
-                node.EnumLabels = PluginSourceTypes
-                    .GroupBy(p => p.Type, StringComparer.OrdinalIgnoreCase)
-                    .ToDictionary(g => g.Key, g => g.First().Label, StringComparer.OrdinalIgnoreCase);
+            Explain(node, typeof(FlowMetric));
             node.DynamicChoices = true;
             node.Type = "enum";
             return node;
@@ -302,10 +308,6 @@ public static class ConfigSchema
         if (type == typeof(string) && prop.GetCustomAttribute<TimeZoneChoicesAttribute>() is not null)
         {
             node.EnumValues = Core.Flow.EnergyPeriod.AvailableZones().Prepend(string.Empty).ToArray();
-            if (PluginSourceTypes.Count > 0)
-                node.EnumLabels = PluginSourceTypes
-                    .GroupBy(p => p.Type, StringComparer.OrdinalIgnoreCase)
-                    .ToDictionary(g => g.Key, g => g.First().Label, StringComparer.OrdinalIgnoreCase);
             node.DynamicChoices = true;
             node.Type = "enum";
             return node;
@@ -320,8 +322,7 @@ public static class ConfigSchema
 
         if (prop.GetCustomAttribute<RadioChoicesAttribute>() is not null)
             node.Radio = true;
-        if (EnumDescriptionsOf(type, node.EnumValues) is { } help && help.Any(d => d.Length > 0))
-            node.EnumDescriptions = help;
+        if (prop.GetCustomAttribute<ChoiceHelpAttribute>() is { } help) Explain(node, help.Choices);
 
         if (prop.GetCustomAttribute<MapColumnsAttribute>() is { } cols)
         {
@@ -334,13 +335,15 @@ public static class ConfigSchema
         {
             if (prop.GetCustomAttribute<ItemAllowedValuesAttribute>() is { } items)
             {
-                vs.EnumValues = items.Values;
+                vs.EnumValues = [.. Choice.Values(items.Choices).Cast<string>()];
                 vs.Type = "enum";
+                Explain(vs, items.Choices);
             }
             else if (prop.GetCustomAttribute<MetricItemChoicesAttribute>() is not null)
             {
                 vs.EnumValues = [.. BindableMetrics, Core.Flow.EnergyPeriod.Metric];
                 vs.Type = "enum";
+                Explain(vs, typeof(FlowMetric));
             }
             else if (prop.GetCustomAttribute<TagChoicesAttribute>() is not null)
             {
@@ -350,11 +353,14 @@ public static class ConfigSchema
         return node;
     }
 
-    /// <summary>Each enum member's [Description], in value order.</summary>
-    private static string[]? EnumDescriptionsOf(Type type, string[]? values)
+    /// <summary>Adds the name and help of each choice.</summary>
+    private static void Explain(SchemaNode node, Type choices)
     {
-        if (!type.IsEnum || values is null) return null;
-        return values.Select(v => type.GetField(v)?.GetCustomAttribute<DescriptionAttribute>()?.Description ?? string.Empty).ToArray();
+        if (node.EnumValues is not { } values) return;
+        var help = Choice.Help(choices);
+        if (help.Count > 0) node.EnumDescriptions = [.. values.Select(v => help.GetValueOrDefault(v, string.Empty))];
+        var labels = Choice.Labels(choices).Where(l => values.Contains(l.Key)).ToDictionary(StringComparer.OrdinalIgnoreCase);
+        if (labels.Count > 0) node.EnumLabels = labels;
     }
 
     private static string ClassifyAndPopulate(Type type, string name, SchemaNode node)
@@ -375,9 +381,7 @@ public static class ConfigSchema
         if (type.IsEnum)
         {
             node.EnumValues = Enum.GetNames(type);
-            var labels = node.EnumValues.Select(v => (Value: v, type.GetField(v)?.GetCustomAttribute<DisplayAttribute>()?.Name))
-                .Where(x => x.Name is not null).ToDictionary(x => x.Value, x => x.Name!);
-            if (labels.Count > 0) node.EnumLabels = labels;
+            Explain(node, type);
             return "enum";
         }
 

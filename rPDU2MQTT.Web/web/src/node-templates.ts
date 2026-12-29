@@ -46,7 +46,7 @@ function renderImportPanel(flow: any, existingIds: Set<string>, rerender: () => 
   panel.appendChild(el('div', { class: 'desc', text: 'Fill in the nodes and registers of a known device. The addresses come from the community, so check them against your firmware.' }));
   const row = el('div', { class: 'ld-toolbar' });
   const sel = el('select', { style: { width: 'auto' } }) as HTMLSelectElement;
-  const prefixIn = el('input', { type: 'text', placeholder: 'id prefix (e.g. eg4)' }) as HTMLInputElement;
+  const prefixIn = el('input', { type: 'text', placeholder: 'ID prefix (e.g. eg4)' }) as HTMLInputElement;
   const hostIn = el('input', { type: 'text', placeholder: 'Modbus host / IP' }) as HTMLInputElement;
   const unitIn = el('input', { type: 'number', placeholder: 'unit', style: { width: '70px' } }) as HTMLInputElement;
   const importBtn = btn('Import', 'primary');
@@ -70,9 +70,9 @@ function renderImportPanel(flow: any, existingIds: Set<string>, rerender: () => 
     sel.onchange = showMeta; showMeta();
     importBtn.onclick = () => {
       const t = tpls.find((x: any) => x.id === sel.value); if (!t) return;
-      const prefix = (prefixIn.value || '').trim(); if (!prefix) { toast('An id prefix is required.', false); return; }
+      const prefix = (prefixIn.value || '').trim(); if (!prefix) { toast('An ID prefix is required.', false); return; }
       const clash = (t.nodes || []).map((n: any) => prefix + '-' + n.key).find((id: string) => existingIds.has(id));
-      if (clash) { toast(`Node id '${clash}' already exists — pick a different prefix.`, false); return; }
+      if (clash) { toast(`Node ID '${clash}' already exists — pick a different prefix.`, false); return; }
       const added = instantiateTemplate(t, prefix, hostIn.value.trim(), parseInt(unitIn.value) || 1, flow);
       toast(`Imported ${t.name}: ${added.length} node(s). Set the Modbus host if needed, then Save.`, true);
       rerender();

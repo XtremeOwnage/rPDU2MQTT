@@ -33,7 +33,7 @@ public sealed class PluginCatalog
         var integrations = files.SelectMany(f => f.Integrations).ToList();
         var capabilities = integrations.Count > 0
             ? integrations.SelectMany(Core.Integrations.IntegrationRegistry.Capabilities).Distinct().ToList()
-            : Core.Integrations.IntegrationRegistry.Capabilities(PluginApi.IntegrationInterfaces(main.File));
+            : Core.Integrations.IntegrationRegistry.Capabilities(PluginAPI.IntegrationInterfaces(main.File));
         return new PluginInfo(key, name, info?.ProductVersion?.Split('+')[0], main.Bundled, main.Disabled,
                               integrations.Select(i => i.Id).ToList(),
                               files.Select(f => f.Error).FirstOrDefault(e => e is not null),

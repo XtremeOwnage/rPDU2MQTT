@@ -108,6 +108,20 @@ public Type ConfigType => typeof(MySettings);
 public void ApplyConfig(object s) => settings = (MySettings)s;
 ```
 
+Give every setting a `[Description]`. For a fixed set of values, use an enum and describe each value; the GUI shows the text for the chosen one:
+
+```csharp
+public enum Compression
+{
+    [Description("Sends as is. Use it on a local network.")]
+    None,
+
+    [Display(Name = "GZIP")]
+    [Description("Smaller requests, slightly more CPU.")]
+    GZIP,
+}
+```
+
 That is all the UI you write. The GUI's form is generated from a schema built by reflection at startup —
 not compiled into its bundle — so your settings class becomes a page with typed inputs, defaults and
 descriptions.

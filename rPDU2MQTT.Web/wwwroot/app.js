@@ -1144,16 +1144,16 @@ const TEMPLATE_VARS                              = {
   device: { what: 'PDU name', example: () => 'rack_pdu_1' },
   instance: { what: 'PDU entry key (Pdus)', example: () => firstPdu() || 'default' },
   serial: { what: 'PDU serial number', example: () => 'A1B2C3D4' },
-  source: { what: 'Outlet or source id', example: () => 'dell_md1200' },
-  outlet: { what: 'Outlet id (same as {source})', example: () => 'dell_md1200' },
+  source: { what: 'Outlet or source ID', example: () => 'dell_md1200' },
+  outlet: { what: 'Outlet ID (same as {source})', example: () => 'dell_md1200' },
   name: { what: 'Display name', example: () => 'Dell MD1200' },
   number: { what: 'Outlet number', example: () => '7' },
   group: { what: 'Outlet group name', example: () => 'Rack A' },
   type: { what: 'Measurement type', example: () => 'realpower' },
   metric: { what: 'Metric', example: () => 'realpower' },
   units: { what: 'Units', example: () => 'W' },
-  node: { what: 'Node id', example: () => 'solar' },
-  id: { what: 'Node id', example: () => 'solar' },
+  node: { what: 'Node ID', example: () => 'solar' },
+  id: { what: 'Node ID', example: () => 'solar' },
   label: { what: 'Node label', example: () => 'Solar (PV)' },
   kind: { what: 'Node kind', example: () => 'solar' },
   parent: { what: 'MQTT parent topic', example: () => state.data?.MQTT?.ParentTopic || 'rPDU2MQTT' },
@@ -1252,6 +1252,47 @@ function templateHelp(input     , vars          , opts                   = {}) {
 
   box.append(chips, preview);
   return box;
+}
+
+// ── choices.ts ──────────────────────────────────────────────────
+
+/// The help for one choice; blank means the default.
+function choiceHelp(node     , v        )         {
+  const help = (x     ) => node?.enumDescriptions?.[(node.enumValues || []).indexOf(x)] || '';
+  return help(v) || (v === '' && node?.default ? help(String(node.default)) : '');
+}
+
+/// The schema of a setting, by its path. Lists and maps are stepped into.
+function schemaAt(...path          )      {
+  let nodes        = state.schema || [], found      = null;
+  for (const key of path) {
+    found = nodes.find((n     ) => n.key === key);
+    if (!found) return null;
+    nodes = found.properties || found.valueSchema?.properties || [];
+  }
+  return found;
+}
+
+/// Puts each choice's help on its option, and the chosen one's on the dropdown.
+function choiceTips(sel     , ...path          ) {
+  const node = schemaAt(...path);
+  Array.from(sel.children || []).forEach((o     ) => { o.title = choiceHelp(node, o.value) || o.title || ''; });
+  const base = sel.title || '';
+  const show = () => { sel.title = choiceHelp(node, sel.value) || base; };
+  sel.addEventListener('change', show);
+  show();
+  return sel;
+}
+
+/// The chosen option's help, as a line under the dropdown.
+function choiceLine(sel     , path          , fallback = '') {
+  choiceTips(sel, ...path);
+  const node = schemaAt(...path);
+  const line = el('div', { class: 'desc choice-help' });
+  const show = () => { line.textContent = choiceHelp(node, sel.value) || fallback; };
+  sel.addEventListener('change', show);
+  show();
+  return line;
 }
 
 // ── flow-vocabulary.ts ──────────────────────────────────────────
@@ -1368,12 +1409,12 @@ function dcSide(kindOf                                    , links       )       
 }
 
 // How an unmeasured node is valued — mirrors [AllowedValues] on EnergyFlowNode.Mode.
-const NODE_MODES                             = [
-  ['none', 'None (nothing inferred)', 'No data unless it has its own reading or children. The default for a new node.'],
-  ['auto', 'Auto (aggregate)', 'The sum of its children. If it is the only feeder of a node, what that node uses. With several unmeasured feeders, set one of them to residual.'],
-  ['static', 'Static (fixed value)', 'A fixed leaf valued at the number you enter (still superseded by a bound live source). Reveals the Fixed value field.'],
-  ['residual', 'Residual (untracked feeder)', 'Whatever the node it feeds still needs after its measured feeders. Use it for the feeder you cannot measure.'],
-  ['untracked', 'Untracked (child of a measured parent)', 'Place under a parent that has a measured total (a bound source or fixed value): shows the slice of that total its tracked siblings don’t account for. Contributes nothing if the parent has no measured total.'],
+const NODE_MODES                     = [
+  ['none', 'None (nothing inferred)'],
+  ['auto', 'Auto (aggregate)'],
+  ['static', 'Static (fixed value)'],
+  ['residual', 'Residual (untracked feeder)'],
+  ['untracked', 'Untracked (child of a measured parent)'],
 ];
 
 // ── source-editors.ts ───────────────────────────────────────────
@@ -3958,7 +3999,7 @@ function renderImportPanel(flow     , existingIds             , rerender        
   panel.appendChild(el('div', { class: 'desc', text: 'Fill in the nodes and registers of a known device. The addresses come from the community, so check them against your firmware.' }));
   const row = el('div', { class: 'ld-toolbar' });
   const sel = el('select', { style: { width: 'auto' } })                     ;
-  const prefixIn = el('input', { type: 'text', placeholder: 'id prefix (e.g. eg4)' })                    ;
+  const prefixIn = el('input', { type: 'text', placeholder: 'ID prefix (e.g. eg4)' })                    ;
   const hostIn = el('input', { type: 'text', placeholder: 'Modbus host / IP' })                    ;
   const unitIn = el('input', { type: 'number', placeholder: 'unit', style: { width: '70px' } })                    ;
   const importBtn = btn('Import', 'primary');
@@ -3982,9 +4023,9 @@ function renderImportPanel(flow     , existingIds             , rerender        
     sel.onchange = showMeta; showMeta();
     importBtn.onclick = () => {
       const t = tpls.find((x     ) => x.id === sel.value); if (!t) return;
-      const prefix = (prefixIn.value || '').trim(); if (!prefix) { toast('An id prefix is required.', false); return; }
+      const prefix = (prefixIn.value || '').trim(); if (!prefix) { toast('An ID prefix is required.', false); return; }
       const clash = (t.nodes || []).map((n     ) => prefix + '-' + n.key).find((id        ) => existingIds.has(id));
-      if (clash) { toast(`Node id '${clash}' already exists — pick a different prefix.`, false); return; }
+      if (clash) { toast(`Node ID '${clash}' already exists — pick a different prefix.`, false); return; }
       const added = instantiateTemplate(t, prefix, hostIn.value.trim(), parseInt(unitIn.value) || 1, flow);
       toast(`Imported ${t.name}: ${added.length} node(s). Set the Modbus host if needed, then Save.`, true);
       rerender();
@@ -9003,7 +9044,7 @@ function addFlowSection(nav     , sections     , fixed            ) {
         g.addEventListener('dblclick', (e     ) => {
           e.preventDefault();
           const node = customNodes.find((n     ) => n.Id === c.id); if (!node) return;
-          const next = window.prompt(`Rename “${node.Label || node.Id}” (id ${node.Id} is unchanged)`, node.Label || node.Id);
+          const next = window.prompt(`Rename “${node.Label || node.Id}” (ID ${node.Id} is unchanged)`, node.Label || node.Id);
           if (next == null) return; // cancelled
           node.Label = next.trim() || node.Id;
           toast(`Renamed to ${node.Label}. Save the hierarchy to keep it.`, true);
@@ -9391,7 +9432,7 @@ function openEmonCmsPicker(current        , onPick                     ) {
       tr.appendChild(el('td', { class: 'num', text: f.value != null ? formatNum(f.value) + (f.unit ? ' ' + f.unit : '') : '—' }));
       tr.appendChild(el('td', { class: 'desc', text: f.at ? new Date(f.at).toLocaleString() : 'never' }));
       const use = btn('Use', 'primary');
-      if ((counts.get(f.name) || 0) > 1) use.title = `Several feeds are called “${f.name}”, so this stores its id (${f.id}).`;
+      if ((counts.get(f.name) || 0) > 1) use.title = `Several feeds are called “${f.name}”, so this stores its ID (${f.id}).`;
       use.onclick = () => { onPick(f); close(); };
       tr.appendChild(el('td', {}, use));
       tbody.appendChild(tr);
@@ -9407,8 +9448,8 @@ function openEmonCmsPicker(current        , onPick                     ) {
 
 /// The Source and Details cells for an EmonCMS binding
 function emonCmsSourceEditor(src     , onChange            )             {
-  const feedIn = el('input', { type: 'text', value: src.Feed || '', placeholder: 'feed name or id', style: { width: '220px' } })                    ;
-  feedIn.title = 'The feed to read: its name (e.g. 1_power), tag/name when the name is not unique, or its numeric id.';
+  const feedIn = el('input', { type: 'text', value: src.Feed || '', placeholder: 'feed name or ID', style: { width: '220px' } })                    ;
+  feedIn.title = 'The feed to read: its name (e.g. 1_power), tag/name when the name is not unique, or its numeric ID.';
   feedIn.onchange = () => { src.Feed = feedIn.value.trim() || undefined; onChange(); redraw(); };
 
   const browse = btn('Browse…');
@@ -9471,6 +9512,7 @@ function openModbusExplorer(src     , onPick            ) {
   const bankSel = el('select', { style: { width: 'auto' } })                     ;
   MODBUS_REGISTER_TYPES.forEach(t => bankSel.appendChild(el('option', { value: t, text: t })));
   bankSel.value = src.RegisterType || 'holding';
+  choiceTips(bankSel, 'EnergyFlow', 'Nodes', 'Sources', 'RegisterType');
   const read = btn('Read', 'primary');
   const status = el('span', { class: 'desc', style: { margin: '0 0 0 8px' } });
   bar.append(startIn, countIn, bankSel, read, status);
@@ -9571,7 +9613,7 @@ function openRenameDialog(node     , existingIds             , onRenamed        
     style: { border: '1px solid var(--bad)', borderRadius: '6px', padding: '8px', margin: '8px 0', color: 'var(--fg)' },
   });
   warn.appendChild(el('b', { text: 'Not moved: Home Assistant, Prometheus, EmonCMS.' }));
-  warn.appendChild(el('div', { text: 'The MQTT topic, HA entity, Prometheus series and EmonCMS feed follow the id. Their history stays under the old id.' }));
+  warn.appendChild(el('div', { text: 'The MQTT topic, HA entity, Prometheus series and EmonCMS feed follow the ID. Their history stays under the old ID.' }));
   body.appendChild(warn);
 
   const row = el('div', { class: 'ld-toolbar' });
@@ -9583,9 +9625,9 @@ function openRenameDialog(node     , existingIds             , onRenamed        
 
   apply.onclick = () => {
     const next = (idIn.value || '').trim();
-    if (!next) { err.textContent = 'An id is required.'; return; }
+    if (!next) { err.textContent = 'An ID is required.'; return; }
     if (next === node.Id) { close(); return; }
-    if (existingIds.has(next)) { err.textContent = 'That id already exists.'; return; }
+    if (existingIds.has(next)) { err.textContent = 'That ID already exists.'; return; }
 
     const from = node.Id;
     node.Id = next;
@@ -9600,11 +9642,12 @@ function openRenameDialog(node     , existingIds             , onRenamed        
 }
 
 // A labelled field (label above a control) for the node editor's form grid.
-function field(labelText        , control             , hint         ) {
+function field(labelText        , control             , hint                       ) {
   const f = el('div', { style: { display: 'flex', flexDirection: 'column', gap: '3px' } });
   f.appendChild(el('label', { text: labelText, style: { fontSize: '11px', color: 'var(--muted)' } }));
   f.appendChild(control);
-  if (hint) f.appendChild(el('div', { class: 'desc', text: hint, style: { margin: '0', fontSize: '11px' } }));
+  if (hint && typeof hint !== 'string') f.appendChild(hint);
+  else if (hint) f.appendChild(el('div', { class: 'desc', text: hint, style: { margin: '0', fontSize: '11px' } }));
   return f;
 }
 
@@ -9633,7 +9676,7 @@ function renderNodeEditor(node     , links       , cand                  , reren
   NODE_KINDS.forEach(([v, label]) => kindSel.appendChild(el('option', { value: v, text: label })));
   kindSel.value = node.Kind || 'node';
   kindSel.onchange = () => { node.Kind = kindSel.value === 'node' ? undefined : kindSel.value; rerender(); };
-  grid.appendChild(field('Kind', kindSel));
+  grid.appendChild(field('Kind', kindSel, choiceLine(kindSel, ['EnergyFlow', 'Nodes', 'Kind'])));
 
   // What it counts toward is not what it is.
   const flowCfg = ensure(state.data, 'EnergyFlow', {});
@@ -9647,14 +9690,14 @@ function renderNodeEditor(node     , links       , cand                  , reren
   const modeSel = el('select');
   // An untracked slice is asked for on its parent now
   NODE_MODES.filter(([v]) => v !== 'untracked' || node.Mode === 'untracked')
-    .forEach(([v, label, desc]) => { const o = el('option', { value: v, text: label }); o.title = desc; modeSel.appendChild(o); });
+    .forEach(([v, label]) => modeSel.appendChild(el('option', { value: v, text: label })));
   modeSel.value = node.Mode || 'auto';
   modeSel.onchange = () => {
     node.Mode = modeSel.value === 'auto' ? undefined : modeSel.value;
     if (node.Mode !== 'static') node.Value = undefined;  // a fixed value only belongs to a static node
     rerender();  // toggle the Fixed value field
   };
-  grid.appendChild(field('Mode', modeSel, 'Value with no measurement.'));
+  grid.appendChild(field('Mode', modeSel, choiceLine(modeSel, ['EnergyFlow', 'Nodes', 'Mode'], 'Value with no measurement.')));
 
   const kindOf = (id        ) => id === node.Id ? node.Kind : cand.get(id)?.kind;
   if (node.Mode !== 'untracked' && links.some(l => l.To === node.Id) && dcSide(kindOf, links).has(node.Id)) {
@@ -9662,7 +9705,7 @@ function renderNodeEditor(node     , links       , cand                  , reren
     INPUT_WIRINGS.forEach(([v, label]) => wiringSel.appendChild(el('option', { value: v, text: label })));
     wiringSel.value = node.InputWiring || ((node.Tags || []).includes('pv-string') ? 'series' : '');
     wiringSel.onchange = () => { node.InputWiring = wiringSel.value || undefined; };
-    grid.appendChild(field('Inputs wired in', wiringSel, 'How the nodes feeding this one combine.'));
+    grid.appendChild(field('Inputs wired in', wiringSel, choiceLine(wiringSel, ['EnergyFlow', 'Nodes', 'InputWiring'], 'How the nodes feeding this one combine.')));
   }
 
   // The fixed value only makes sense for a static leaf
@@ -9739,6 +9782,8 @@ function renderNodeEditor(node     , links       , cand                  , reren
     sourceTypes(state.schema).forEach(([v, label]) => typeSel.appendChild(el('option', { value: v, text: label })));
     typeSel.value = src.Type || 'mqtt';
     typeSel.onchange = () => { src.Type = typeSel.value; rerender(); };  // the source fields differ per type
+    choiceTips(metricSel, 'EnergyFlow', 'Nodes', 'Sources', 'Metric');
+    choiceTips(typeSel, 'EnergyFlow', 'Nodes', 'Sources', 'Type');
     const liveCell = el('span', { class: 'ne-live', text: '…', title: LIVE_HINT });
     liveCells.push({ src, cell: liveCell });
     const rm = el('button', { class: 'ne-remove', type: 'button', text: '✕', title: 'Remove this binding' })                     ;
@@ -9817,6 +9862,9 @@ function renderNodeEditor(node     , links       , cand                  , reren
       const is32 = () => ['uint32', 'int32', 'float32'].includes(dtSel.value);
       woSel.disabled = !is32();
       dtSel.onchange = () => { src.DataType = dtSel.value === 'uint16' ? undefined : dtSel.value; woSel.disabled = !is32(); };
+      choiceTips(regTypeSel, 'EnergyFlow', 'Nodes', 'Sources', 'RegisterType');
+      choiceTips(dtSel, 'EnergyFlow', 'Nodes', 'Sources', 'DataType');
+      choiceTips(woSel, 'EnergyFlow', 'Nodes', 'Sources', 'WordOrder');
       const explore = btn('Browse…');
       explore.title = 'Read a block of registers from the device and choose one.';
       explore.onclick = () => openModbusExplorer(src, rerender);
@@ -9855,6 +9903,7 @@ function renderNodeEditor(node     , links       , cand                  , reren
       dirSel.value = dirs.includes(src.Direction) ? src.Direction : 'out';
       dirSel.title = 'What this source measures: the node supplying or drawing. Split takes one signed value and fans it into both.';
       dirSel.onchange = () => { src.Direction = dirSel.value === 'out' ? undefined : dirSel.value; rerender(); };
+      choiceTips(dirSel, 'EnergyFlow', 'Nodes', 'Sources', 'Direction');
       opt.appendChild(slot('Direction', 'direction', dirSel));
     }
     // Does this counter run forever, or does the device reset it every day?
@@ -9862,8 +9911,8 @@ function renderNodeEditor(node     , links       , cand                  , reren
       const accSel = el('select');
       [['lifetime', 'Lifetime'], ['period', 'Daily']].forEach(([v, t]) => accSel.appendChild(el('option', { value: v, text: t })));
       accSel.value = src.Accumulation === 'period' ? 'period' : 'lifetime';
-      accSel.title = 'Lifetime: a total that only rises; its daily figure is its rise since midnight. Daily: the device resets it itself.';
       accSel.onchange = () => { src.Accumulation = accSel.value === 'lifetime' ? undefined : accSel.value; refreshDirty(); };
+      choiceTips(accSel, 'EnergyFlow', 'Nodes', 'Sources', 'Accumulation');
       opt.appendChild(slot('Counter', 'counter', accSel));
     }
     // Input unit → converted to the metric's canonical unit on ingest.
@@ -10108,7 +10157,7 @@ function renderAutoTagRules(flow     , cand                  , rerender         
   const rules = ensure(flow, 'AutoTags', []);
   const box = el('div', { style: { margin: '18px 0' } });
   box.appendChild(el('h3', { text: 'Tags for PDUs and outlets', style: { margin: '4px 0', fontSize: '15px' } }));
-  box.appendChild(el('div', { class: 'desc', text: 'Tags for PDUs and outlets. Match by node id, with * for anything: “outlet:rack_pdu_1:*” is every outlet on that PDU, “pdu:*” is every PDU.' }));
+  box.appendChild(el('div', { class: 'desc', text: 'Tags for PDUs and outlets. Match by node ID, with * for anything: “outlet:rack_pdu_1:*” is every outlet on that PDU, “pdu:*” is every PDU.' }));
 
   const ids = [...cand.keys()].filter(id => id.startsWith('pdu:') || id.startsWith('outlet:'));
 
@@ -10132,7 +10181,7 @@ function renderAutoTagRules(flow     , cand                  , rerender         
       class: 'desc', style: { margin: '0', color: hits.length ? '' : 'var(--warn)' },
       text: hits.length ? `${hits.length} node(s)` : 'nothing',
       title: hits.length ? hits.slice(0, 20).join('\n') + (hits.length > 20 ? `\n…and ${hits.length - 20} more` : '')
-        : 'No PDU or outlet on the current graph has an id this matches.',
+        : 'No PDU or outlet on the current graph has an ID this matches.',
     })));
 
     const del = btn('Remove', 'danger');
@@ -10166,15 +10215,16 @@ function renderGroupManager(flow     , cand                  , rerender         
   const nm = (id        ) => (cand.get(id) || {}).label || id;
 
   const addBar = el('div', { class: 'ld-toolbar' });
-  const idIn = el('input', { type: 'text', placeholder: 'group id (e.g. incoming_pv)' })                    ;
+  const idIn = el('input', { type: 'text', placeholder: 'group ID (e.g. incoming_pv)' })                    ;
   const labIn = el('input', { type: 'text', placeholder: 'label (e.g. Incoming PV)' })                    ;
   const kindSel = el('select', { style: { width: 'auto' } });
   NODE_KINDS.forEach(([v, label]) => kindSel.appendChild(el('option', { value: v, text: label })));
+  choiceTips(kindSel, 'EnergyFlow', 'Groups', 'Kind');
   const addBtn = btn('Add group', 'primary');
   addBtn.onclick = () => {
     const id = (idIn.value || '').trim();
-    if (!id) { toast('A group id is required.', false); return; }
-    if (groups.some((g     ) => g.Id === id) || cand.has(id)) { toast('That id already exists.', false); return; }
+    if (!id) { toast('A group ID is required.', false); return; }
+    if (groups.some((g     ) => g.Id === id) || cand.has(id)) { toast('That ID already exists.', false); return; }
     const g      = { Id: id, Label: (labIn.value || '').trim() || id, Members: [] };
     if (kindSel.value !== 'node') g.Kind = kindSel.value;
     groups.push(g);
@@ -10208,6 +10258,7 @@ function renderGroupManager(flow     , cand                  , rerender         
     const kindEdit = el('select', { style: { width: 'auto' } });
     NODE_KINDS.forEach(([v, label]) => kindEdit.appendChild(el('option', { value: v, text: label })));
     kindEdit.value = g.Kind || 'node';
+    choiceTips(kindEdit, 'EnergyFlow', 'Groups', 'Kind');
     kindEdit.onchange = () => { g.Kind = kindEdit.value === 'node' ? undefined : kindEdit.value; };
     const del = btn('Delete', 'danger');
     del.onclick = () => { groups.splice(groups.indexOf(g), 1); groups.forEach((x     ) => { if (x.Parent === g.Id) delete x.Parent; }); toast(`Group ${g.Label || g.Id} deleted.`, true); rerender(); };
@@ -10225,6 +10276,7 @@ function renderGroupManager(flow     , cand                  , rerender         
     [['replace', 'Replace with members'], ['parents', 'Nest members as parents'], ['children', 'Nest members as children']]
       .forEach(([v, t]) => expSel.appendChild(el('option', { value: v, text: t })));
     expSel.value = g.Expand || 'replace';
+    choiceTips(expSel, 'EnergyFlow', 'Groups', 'Expand');
     expSel.onchange = () => { if (expSel.value === 'replace') delete g.Expand; else g.Expand = expSel.value; };
     const allBox = el('input', { type: 'checkbox', checked: !!g.ExpandChildren })                    ;
     allBox.onchange = () => { if (allBox.checked) g.ExpandChildren = true; else delete g.ExpandChildren; };
@@ -10374,7 +10426,7 @@ function renderNodeManager(flow     , customNodes       , links       , cand    
 
   const tbl = el('table', { class: 'ld' });
   const head = el('tr');
-  const cols = ['Id', 'Label', 'Kind', 'Mode', 'Value', 'Max', 'Tags', 'Fed by', 'Bindings', ''];
+  const cols = ['ID', 'Label', 'Kind', 'Mode', 'Value', 'Max', 'Tags', 'Fed by', 'Bindings', ''];
   cols.forEach(h => {
     const th = el('th', { text: h });
     if (h === 'Tags') th.title = 'Free-form labels for filtering the views. A tag never changes a reading.';
@@ -10422,7 +10474,7 @@ function renderNodeManager(flow     , customNodes       , links       , cand    
     const edit = btn(editing.id === n.Id ? 'Editing…' : 'Edit');
     edit.onclick = () => { editing.id = editing.id === n.Id ? null : n.Id; rerender(); };
     const rename = btn('Rename');
-    rename.title = 'Change this node’s id, moving its wiring with it.';
+    rename.title = 'Change this node’s ID, moving its wiring with it.';
     rename.onclick = () => {
       const taken = new Set        ([...cand.keys(), ...allNodes.map((x     ) => x.Id)]);
       taken.delete(n.Id);
@@ -10506,7 +10558,7 @@ function addNodesSection(nav     , sections     ) {
 
   const bar = document.createElement('div'); bar.className = 'ld-toolbar';
   const instSel = instanceSelector(() => load());
-  const hunt = el('input', { type: 'search', class: 'nd-hunt', placeholder: 'filter by id, name, kind or tag…' })                    ;
+  const hunt = el('input', { type: 'search', class: 'nd-hunt', placeholder: 'filter by ID, name, kind or tag…' })                    ;
   hunt.oninput = () => render();
   const count = document.createElement('span'); count.className = 'ld-count';
   let hideManaged = (() => { try { return localStorage.getItem('rpdu-nodes-hide-managed') !== '0'; } catch { return true; } })();
@@ -10534,16 +10586,17 @@ function addNodesSection(nav     , sections     ) {
     ed.innerHTML = '';
 
     const addBar = el('div', { class: 'ld-toolbar' });
-    const idIn = el('input', { type: 'text', placeholder: 'id (e.g. gridboss)' });
+    const idIn = el('input', { type: 'text', placeholder: 'ID (e.g. gridboss)' });
     const labIn = el('input', { type: 'text', placeholder: 'label (e.g. Grid Boss)' });
     const kindSel = el('select', { style: { width: 'auto' } });
     NODE_KINDS.forEach(([v, label]) => kindSel.appendChild(el('option', { value: v, text: label })));
+    choiceTips(kindSel, 'EnergyFlow', 'Nodes', 'Kind');
     const addBtn = btn('Add node', 'primary');
     const importBtn = btn('Import device template');
     const save = btn('Save', 'primary');
     addBtn.onclick = () => {
-      const id = (idIn.value || '').trim(); if (!id) { toast('Node id is required.', false); return; }
-      if (customNodes.some((n     ) => n.Id === id) || (lastGraph?.nodes || []).some((n     ) => n.id === id)) { toast('That id already exists.', false); return; }
+      const id = (idIn.value || '').trim(); if (!id) { toast('Node ID is required.', false); return; }
+      if (customNodes.some((n     ) => n.Id === id) || (lastGraph?.nodes || []).some((n     ) => n.id === id)) { toast('That ID already exists.', false); return; }
       const node      = { Id: id, Label: (labIn.value || '').trim() || id, Mode: 'none' };
       if (kindSel.value !== 'node') node.Kind = kindSel.value;
       customNodes.push(node); editing.id = id; render();
@@ -10861,7 +10914,7 @@ function openCreateNodeDialog(bindings                 , suggestedId        , cl
   body.appendChild(el('div', { class: 'desc', text: `A node with a binding for each of the ${bindings.length} selected reading(s). It opens in the node editor, and nothing is saved until you press Save there.` }));
 
   const bar = el('div', { class: 'ld-toolbar' });
-  const idIn = el('input', { type: 'text', value: suggestedId, placeholder: 'id (e.g. gridboss)' })                    ;
+  const idIn = el('input', { type: 'text', value: suggestedId, placeholder: 'ID (e.g. gridboss)' })                    ;
   const labIn = el('input', { type: 'text', placeholder: 'label (e.g. Grid Boss)' })                    ;
   const kindSel = el('select', { style: { width: 'auto' } })                     ;
   NODE_KINDS.forEach(([v, label]) => kindSel.appendChild(el('option', { value: v, text: label })));
@@ -10900,8 +10953,8 @@ function openCreateNodeDialog(bindings                 , suggestedId        , cl
 
   create.onclick = () => {
     const id = (idIn.value || '').trim();
-    if (!id) { err.textContent = 'An id is required.'; return; }
-    if (nodes.some((n     ) => n.Id === id)) { err.textContent = 'That id already exists.'; return; }
+    if (!id) { err.textContent = 'An ID is required.'; return; }
+    if (nodes.some((n     ) => n.Id === id)) { err.textContent = 'That ID already exists.'; return; }
     // 'none': the node is valued by the bindings it was created with.
     const node      = { Id: id, Label: (labIn.value || '').trim() || id, Mode: 'none', Sources: sources };
     if (kindSel.value !== 'node') node.Kind = kindSel.value;
@@ -14390,7 +14443,7 @@ function addNodeTrendsSection(nav     , sections     ) {
   const search = el('input', { class: 'trend-search' })                    ;
   search.type = 'search';
   search.placeholder = 'Filter nodes';
-  search.title = 'Show only the nodes whose name, id or tags contain this text.';
+  search.title = 'Show only the nodes whose name, ID or tags contain this text.';
   const listTools = el('div', { class: 'nt-tools' });
   const searchRow = el('div', { class: 'nt-search' }, search, listTools);
   const picker = el('div', { class: 'nt-list' });
@@ -15134,7 +15187,7 @@ function addPanelScheduleSection(nav     , sections     ) {
   panelSel.onchange = () => render();
 
   addPanel.onclick = () => {
-    const id = (prompt('An id for the panel, e.g. main_panel') || '').trim();
+    const id = (prompt('An ID for the panel, e.g. main_panel') || '').trim();
     if (!id) return;
     panelsIn().push({ Id: id, Name: id, Slots: 42, Breakers: [] });
     refreshDirty();
@@ -15354,6 +15407,7 @@ function addPanelScheduleSection(nav     , sections     ) {
     const conductor = el('select', {})                     ;
     [['', 'not stated'], ['copper', 'copper'], ['aluminium', 'aluminium']].forEach(([v, t]) => conductor.appendChild(el('option', { value: v, text: t })));
     conductor.value = b?.conductor || '';
+    choiceTips(conductor, 'EnergyFlow', 'Panels', 'Breakers', 'Conductor');
     const amps = el('input', { type: 'number', min: '1', placeholder: 'e.g. 20' })                    ;
     amps.value = b?.amps == null ? '' : String(b.amps);
     const poles = el('select', {})                     ;
@@ -15367,12 +15421,13 @@ function addPanelScheduleSection(nav     , sections     ) {
     [['identified', 'Identified'], ['unknown', 'Not identified yet'], ['unused', 'Unused slot']]
       .forEach(([v, t]) => stateSel.appendChild(el('option', { value: v, text: t })));
     stateSel.value = b?.state || 'unknown';
+    choiceTips(stateSel, 'EnergyFlow', 'Panels', 'Breakers', 'State');
 
     const wholeBox = el('input', { type: 'checkbox', class: 'ps-whole' })                    ;
     wholeBox.checked = !!clampFor(panel.id, wasNumber, 1)?.Whole;
     const pickers                      = [];
     const pickerRows = el('div', { class: 'ps-legs' });
-    const hunt = el('input', { type: 'search', class: 'ps-hunt', placeholder: 'filter channels by name or id…' })                    ;
+    const hunt = el('input', { type: 'search', class: 'ps-hunt', placeholder: 'filter channels by name or ID…' })                    ;
     const huntCount = el('span', { class: 'desc', style: { margin: '0 0 0 8px' } });
     const above = new Set        ();
     panelsIn().forEach((p     ) => { if (p.Id) above.add(p.Id); if (p.Node) above.add(p.Node); });
@@ -15635,8 +15690,8 @@ function addPanelScheduleSection(nav     , sections     ) {
         else {
           row.appendChild(el('span', { class: 'ps-row-line', text: x.line }));
           const bits = [x.number, x.poles === 2 ? 'double-pole' : x.half ? `tandem half ${x.half}` : '', x.wire, x.amps ? `${x.amps} A` : '',
-            x.channel ? (x.channelKnown ? x.channel : `${x.channel} — no node with that id`) : '',
-            x.channel2 ? (x.channel2Known ? x.channel2 : `${x.channel2} — no node with that id`) : '',
+            x.channel ? (x.channelKnown ? x.channel : `${x.channel} — no node with that ID`) : '',
+            x.channel2 ? (x.channel2Known ? x.channel2 : `${x.channel2} — no node with that ID`) : '',
             x.description || (x.state === 'unused' ? 'unused' : 'not identified')];
           row.appendChild(el('span', { class: 'ps-row-read' + ((x.channel && !x.channelKnown) || (x.channel2 && !x.channel2Known) ? ' is-warn' : ''), text: bits.filter(Boolean).join(' · ') }));
           row.appendChild(el('span', { class: 'ps-row-effect', text: x.effect === 'add' ? 'new' : x.effect === 'update' ? 'updates it' : 'slot taken' }));
@@ -16600,7 +16655,7 @@ function renderPduTags()                                                 {
       return;
     }
     const items = el('table', { class: 'ld', style: { marginTop: '10px' } });
-    items.appendChild(el('thead', {}, el('tr', {}, el('th', { text: 'PDU or outlet' }), el('th', { text: 'Id' }), el('th', { text: 'Its own tags' }))));
+    items.appendChild(el('thead', {}, el('tr', {}, el('th', { text: 'PDU or outlet' }), el('th', { text: 'ID' }), el('th', { text: 'Its own tags' }))));
     const ibody = el('tbody');
     devices.forEach((d     ) => {
       ibody.appendChild(row(d.label || d.id, d.id));
@@ -16649,7 +16704,7 @@ async function fetchPluginPage(integration        , id        )                 
 }
 
 const pluginPageHost = () => ({ api, btn, el, ensure, toast, state, refreshDirty, saveConfig, openHistorySheet, busyInSection, timelineStrip, stepToFit,
-  openSheet, closeSheet, svgEl, formatMeasure, sparkline, analyse, circuitSession, searchSelect, makeMenu, saveFile, tagInput, busyButton,
+  openSheet, closeSheet, svgEl, formatMeasure, sparkline, analyse, circuitSession, searchSelect, choiceLine, choiceHelp, schemaAt, makeMenu, saveFile, tagInput, busyButton,
   pdf: { document: pdfDocument, page: pdfPage, textWidth: pdfTextWidth, wrap: pdfWrap },
   followRange, rangeMoment, goLive: () => setRange(LIVE),
   pages: () => pluginPages,
@@ -16753,8 +16808,6 @@ function choicePicker(current              , set                     )      {
   return wrap;
 }
 
-const choiceHelp = (node     , v        )         => node.enumDescriptions?.[(node.enumValues || []).indexOf(v)] || '';
-
 function scalarInput(node     , obj     )      {
   const touched = () => refreshDirty();
   let el     ;
@@ -16775,7 +16828,7 @@ function scalarInput(node     , obj     )      {
     choices.forEach((v        ) => {
       const o = document.createElement('option');
       o.value = v;
-      o.textContent = v === '' ? '(default)' : (node.enumLabels?.[v] ?? CHOICE_LABELS[v] ?? v) + ((node.enumValues || []).includes(v) ? '' : ' — not recognised');
+      o.textContent = v === '' ? (node.default ? `(default: ${node.enumLabels?.[node.default] ?? node.default})` : '(default)') : (node.enumLabels?.[v] ?? v) + ((node.enumValues || []).includes(v) ? '' : ' — not recognised');
       o.title = choiceHelp(node, v);
       el.appendChild(o);
     });
@@ -16896,7 +16949,7 @@ function radioGroup(node     , obj     ) {
     input.type = 'radio'; input.name = name; input.value = v;
     input.checked = current() === v;
     input.onchange = () => { if (input.checked) { obj[node.key] = v; refreshDirty(); runVisibilitySyncs(); } };
-    const text = document.createElement('span'); text.textContent = humanise(v);
+    const text = document.createElement('span'); text.textContent = node.enumLabels?.[v] ?? humanise(v);
     lab.appendChild(input); lab.appendChild(text);
     // Info mark carrying the choice's explanation.
     if (why) {
@@ -17164,9 +17217,6 @@ const NAV_GROUPS                                        = [
 ];
 /** Old plugin group titles and where they moved. */
 const NAV_GROUP_ALIASES                         = { 'Energy Flow': 'Energy Setup' };
-
-// Display text for choices whose saved value is not in all-caps form.
-const CHOICE_LABELS                         = { Http: 'HTTP', Mqtt: 'MQTT', Oidc: 'OIDC', Klap: 'KLAP', Tcp: 'TCP', RtuOverTcp: 'RTU over TCP', GridBoss: 'GridBOSS', };
 
 // Display-label fixes, keyed by schema section key.
 const LABEL_OVERRIDES                         = { Pdus: 'Vertiv rPDU', Api: 'API', Gui: 'GUI', Modbus: 'Modbus TCP', HomeAssistant: 'Home Assistant' };

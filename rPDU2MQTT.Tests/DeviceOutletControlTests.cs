@@ -37,7 +37,7 @@ public class DeviceOutletControlTests
         }
     }
 
-    private static PduInstanceRegistry Registry(params string[] ids)
+    private static PDUInstanceRegistry Registry(params string[] ids)
     {
         var cfg = new Config();
         foreach (var id in ids)
@@ -46,7 +46,7 @@ public class DeviceOutletControlTests
             pdu.Connection.Host = $"10.0.0.{Array.IndexOf(ids, id) + 1}";
             cfg.Pdus[id] = pdu;
         }
-        return new PduInstanceRegistry(cfg, new PduInstanceFactory(cfg));
+        return new PDUInstanceRegistry(cfg, new PDUInstanceFactory(cfg));
     }
 
     private static DeviceOutletControl Control(Cache cache, params string[] configured)

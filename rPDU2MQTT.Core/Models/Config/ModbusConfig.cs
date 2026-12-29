@@ -18,7 +18,7 @@ public class ModbusConfig
 /// <summary>One Modbus TCP device.</summary>
 public class ModbusConnection
 {
-    [Description("Stable id used to reference this connection from a source binding.")]
+    [Description("Stable ID used to reference this connection from a source binding.")]
     public string Id { get; set; } = "";
 
     [Description("Friendly name for the device (shown in the editor).")]
@@ -32,12 +32,12 @@ public class ModbusConnection
     public int Port { get; set; } = 502;
 
     [DefaultValue("auto")]
-    [Description("Wire protocol: 'auto' (try native Modbus TCP, then Modbus RTU over TCP, and use whichever the device answers), 'tcp' (native Modbus TCP), or 'rtu-over-tcp' (Modbus RTU frames over a raw TCP socket — what most RS485-to-Ethernet gateways / serial dongles speak, e.g. an EG4 inverter on port 4196/8899). Leave on 'auto' unless you want to pin one.")]
-    [AllowedValues("auto", "tcp", "rtu-over-tcp")]
+    [Description("The protocol the device answers. Leave on Auto unless it picks the wrong one.")]
+    [Choices(typeof(ModbusFraming))]
     public string Framing { get; set; } = "auto";
 
     [DefaultValue(1)]
-    [Description("Modbus unit / slave id.")]
+    [Description("Modbus unit / slave ID.")]
     public int UnitId { get; set; } = 1;
 
     [DefaultValue(10)]

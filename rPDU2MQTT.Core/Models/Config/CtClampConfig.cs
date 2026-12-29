@@ -16,7 +16,7 @@ public class CtClampConfig
     [Description("The clamp's rating in amps, as printed on it. For example 50 or 100.")]
     public int? Amps { get; set; }
 
-    [Description("The id of the panel holding the breaker this clamp measures.")]
+    [Description("The ID of the panel holding the breaker this clamp measures.")]
     public string Panel { get; set; } = "";
 
     [Description("The breaker number this clamp measures, as written in the directory. A tandem half is written like '26.1'.")]
@@ -31,7 +31,7 @@ public class CtClampConfig
     [Description("The label on the wire this clamp sits on, for example 'W11'. Blank means the breaker's own wire.")]
     public string Wire { get; set; } = "";
 
-    [Description("The monitor channel this clamp is plugged into, given as the node id the bridge already reads — for example 'n30_1_5'.")]
+    [Description("The monitor channel this clamp is plugged into, given as the node ID the bridge already reads — for example 'n30_1_5'.")]
     public string Channel { get; set; } = "";
 
     /// <summary>One clamp measuring a whole 240 V circuit rather than one of its legs.</summary>

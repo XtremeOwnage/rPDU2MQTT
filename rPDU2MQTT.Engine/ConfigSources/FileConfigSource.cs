@@ -3,17 +3,17 @@ using rPDU2MQTT.Services.Gui;
 
 namespace rPDU2MQTT.Startup.ConfigSources;
 
-/// <summary>The default config source: a YAML file on disk (see <see cref="YamlConfigLoader"/>).</summary>
+/// <summary>The default config source: a YAML file on disk (see <see cref="YAMLConfigLoader"/>).</summary>
 public sealed class FileConfigSource : IConfigSource
 {
-    public string Describe => $"file ({YamlConfigLoader.ResolvedPath ?? "unresolved"})";
+    public string Describe => $"file ({YAMLConfigLoader.ResolvedPath ?? "unresolved"})";
     public bool IsGitOpsManaged => false;
 
     public bool CanWrite
     {
         get
         {
-            var path = YamlConfigLoader.ResolvedPath;
+            var path = YAMLConfigLoader.ResolvedPath;
             if (string.IsNullOrEmpty(path))
                 return false;
             try
@@ -33,11 +33,11 @@ public sealed class FileConfigSource : IConfigSource
         }
     }
 
-    public Config Load() => YamlConfigLoader.GetConfig();
+    public Config Load() => YAMLConfigLoader.GetConfig();
 
     public async Task SaveAsync(Config config, CancellationToken cancellationToken)
     {
-        var path = YamlConfigLoader.ResolvedPath
+        var path = YAMLConfigLoader.ResolvedPath
             ?? throw new InvalidOperationException("Config file path is unknown; cannot save.");
 
         // Keep a single rolling backup before overwriting.

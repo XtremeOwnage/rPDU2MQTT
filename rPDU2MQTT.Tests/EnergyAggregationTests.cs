@@ -72,12 +72,12 @@ public class EnergyAggregationTests
     }
 
     /// <summary>A snapshot cache holding one PDU whose outlet counter the test moves.</summary>
-    private sealed class OnePdu : rPDU2MQTT.Core.ISnapshotCache
+    private sealed class OnePDU : rPDU2MQTT.Core.ISnapshotCache
     {
         private readonly Models.PDU.Measurement m = new() { Type = "energy", Value = "0", Units = "kWh" };
         private readonly rPDU2MQTT.Core.PduSnapshot snap;
 
-        public OnePdu()
+        public OnePDU()
         {
             var outlet = new Models.PDU.Outlet { Key = 3, Entity_Name = "o3", Entity_DisplayName = "Kube05" };
             outlet.Measurements.Add(m);
@@ -106,7 +106,7 @@ public class EnergyAggregationTests
     [Fact]
     public void AnOutletsDailyTotal_IsTheRiseOfItsOwnCounter_NotItsLifetimeFigure()
     {
-        var pdus = new OnePdu();
+        var pdus = new OnePDU();
         var svc = new EnergyAggregationService(PeriodConfig(), new Fixed(), new MemoryEnergyStore(), pdus);
         var t0 = new DateTime(2026, 8, 1, 8, 0, 0, DateTimeKind.Utc);
 
@@ -125,7 +125,7 @@ public class EnergyAggregationTests
     [Fact]
     public void TheDailyTotal_RestartsAtMidnight_WhileTheOutletsOwnCounterRunsOn()
     {
-        var pdus = new OnePdu();
+        var pdus = new OnePDU();
         var svc = new EnergyAggregationService(PeriodConfig(), new Fixed(), new MemoryEnergyStore(), pdus);
 
         pdus.Reads(100);
@@ -146,7 +146,7 @@ public class EnergyAggregationTests
     [Fact]
     public void WithPeriodsOff_NothingIsTracked_AndTheLifetimeMetricIsUnaffected()
     {
-        var pdus = new OnePdu();
+        var pdus = new OnePDU();
         var cfg = PeriodConfig();
         cfg.EnergyFlow.Aggregation.TrackPeriods = false;
         var svc = new EnergyAggregationService(cfg, new Fixed(), new MemoryEnergyStore(), pdus);

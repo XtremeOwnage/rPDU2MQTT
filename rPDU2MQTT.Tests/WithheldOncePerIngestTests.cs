@@ -48,9 +48,9 @@ public class WithheldOncePerIngestTests
             Sources = [new EnergyFlowSource { Type = "emoncms", Metric = "energy", Accumulation = "period",
                                               Feed = "Main Panel Energy Daily" }],
         });
-        var emon = new EmonCmsValueSource(cfg, null, audit);
+        var emon = new EmonCMSValueSource(cfg, null, audit);
         emon.Bind(SourceBindings.For(cfg, "emoncms"));
-        emon.Apply([new EmonCmsFeed("7", "Main Panel Energy Daily", "IotaWatt", "kWh", 1.287, Now)], Now);
+        emon.Apply([new EmonCMSFeed("7", "Main Panel Energy Daily", "IotaWatt", "kWh", 1.287, Now)], Now);
 
         var reported = ((IWithheldSources)emon).Withheld;
 
@@ -71,12 +71,12 @@ public class WithheldOncePerIngestTests
             Sources = [new EnergyFlowSource { Type = "emoncms", Metric = "energy", Accumulation = "period",
                                               Feed = "Main Panel Energy Daily" }],
         });
-        var emon = new EmonCmsValueSource(cfg, null, audit);
+        var emon = new EmonCMSValueSource(cfg, null, audit);
         emon.Bind(SourceBindings.For(cfg, "emoncms"));
 
         // Polled repeatedly, as it is in life.
         for (var i = 0; i < 3; i++)
-            emon.Apply([new EmonCmsFeed("7", "Main Panel Energy Daily", "IotaWatt", "kWh", 1.287, Now)], Now);
+            emon.Apply([new EmonCMSFeed("7", "Main Panel Energy Daily", "IotaWatt", "kWh", 1.287, Now)], Now);
 
         Assert.Single(((IWithheldSources)emon).Withheld);
     }
@@ -104,7 +104,7 @@ public class WithheldOncePerIngestTests
             Sources = [new EnergyFlowSource { Type = "emoncms", Metric = "energy", Accumulation = "period",
                                               Feed = "Main Panel Energy Daily" }],
         });
-        var emon = new EmonCmsValueSource(cfg, null, audit);
+        var emon = new EmonCMSValueSource(cfg, null, audit);
         emon.Bind(SourceBindings.For(cfg, "emoncms"));
         // No Apply(): nothing polled yet, exactly as a second after startup.
 
@@ -121,7 +121,7 @@ public class WithheldOncePerIngestTests
                                           "energy_d", "did not reset at the rollover"));
 
         var cfg = new Config();
-        var emon = new EmonCmsValueSource(cfg, null, audit);
+        var emon = new EmonCMSValueSource(cfg, null, audit);
         emon.Bind(SourceBindings.For(cfg, "emoncms"));
 
         Assert.Empty(((IWithheldSources)emon).Withheld);

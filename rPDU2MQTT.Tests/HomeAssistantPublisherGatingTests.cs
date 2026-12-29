@@ -18,7 +18,7 @@ namespace rPDU2MQTT.Tests;
 public class HomeAssistantPublisherGatingTests
 {
     private static HomeAssistantIntegration Integration(Config cfg)
-        => new(cfg, new HaEnergyDashboardSync(cfg, new Snapshots()));
+        => new(cfg, new HAEnergyDashboardSync(cfg, new Snapshots()));
 
     private sealed class Snapshots : rPDU2MQTT.Core.ISnapshotCache
     {

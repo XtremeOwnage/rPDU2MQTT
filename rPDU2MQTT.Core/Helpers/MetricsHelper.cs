@@ -125,7 +125,7 @@ public static class MetricsHelper
 
     /// <summary>
     /// The EmonCMS input key (and idempotent storage-feed name) for an energy-flow tier. Same rule as
-    /// above: the export writes it and <c>EmonCmsFlowHistory</c> looks the feed up by it.
+    /// above: the export writes it and <c>EmonCMSFlowHistory</c> looks the feed up by it.
     /// </summary>
     public static string EmonCmsFlowInputName(string nodeId, string label, string kind, string metric, Config config)
     {

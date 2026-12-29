@@ -53,7 +53,7 @@ public sealed class TigoPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
         if (!s.Connections.Any(c => c.Enabled && !string.IsNullOrWhiteSpace(c.Host)))
             return "No TAP bus is configured: add a connection with the gateway's host and port.";
         var dup = s.Connections.GroupBy(c => c.Id, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
-        return dup is not null ? $"Two connections share the id '{dup.Key}'." : null;
+        return dup is not null ? $"Two connections share the ID '{dup.Key}'." : null;
     }
 
     /// <summary>Rebinds settings when the saved config changes.</summary>
@@ -270,10 +270,10 @@ public sealed class TigoPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
     {
         if (r.Standby) return new(HealthLevel.Good, "Standby", "another process reads this gateway");
         if (!r.Connected) return new(HealthLevel.Bad, "Not connected", r.LastError ?? "connecting");
-        if (r.Bus.OtherController && r.Settings.Kind == TigoMode.Poll)
+        if (r.Bus.OtherController && r.Settings.Mode == TigoMode.Poll)
             return new(HealthLevel.Warn, "Another controller on the bus", $"a CCA is polling, so Poll mode is not transmitting; it resumes {TigoBus.ControllerGone.TotalMinutes:0} min after the CCA goes quiet, or switch to Listen");
-        if (r.Settings.Kind == TigoMode.Poll && r.Bus.GatewayId is null && r.Bus.LastAnswerUtc is null)
-            return new(HealthLevel.Warn, "Looking for the TAP", $"no TAP answered gateway id {string.Join(" or ", TigoBus.ProbeIds.Select(i => i.ToString("X4")))}; set the gateway id, and check A/B wiring and the gateway's serial settings (38400 8N1, raw TCP)");
+        if (r.Settings.Mode == TigoMode.Poll && r.Bus.GatewayId is null && r.Bus.LastAnswerUtc is null)
+            return new(HealthLevel.Warn, "Looking for the TAP", $"no TAP answered gateway ID {string.Join(" or ", TigoBus.ProbeIds.Select(i => i.ToString("X4")))}; set the gateway ID, and check A/B wiring and the gateway's serial settings (38400 8N1, raw TCP)");
         if (r.SilentSeconds(nowUtc) is { } quiet)
             return new(HealthLevel.Warn, "No serial data", $"connected to {r.Settings.Host}:{r.Settings.Port}, no bytes from the RS485 side in {quiet} s; check A/B wiring and the gateway's serial settings (38400 8N1, raw TCP)");
         if (r.Bus.Frames == 0)
@@ -282,7 +282,7 @@ public sealed class TigoPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
                 : new(HealthLevel.Warn, "No TAP frames", $"{r.BytesReceived} bytes from the gateway, none decode as TAP frames; check the baud rate (38400 8N1) and that its protocol is None");
         if (r.Bus.LastAnswerUtc is not { } answered || nowUtc - answered > Unanswered)
             return new(HealthLevel.Warn, "TAP not answering", $"{r.Bus.Frames} frames, no TAP answer in the last {Unanswered.TotalSeconds:0} s"
-                + (r.Settings.Kind == TigoMode.Listen ? "; is the CCA polling?" : r.Bus.GatewayId is null ? "; set the gateway id" : ""));
+                + (r.Settings.Mode == TigoMode.Listen ? "; is the CCA polling?" : r.Bus.GatewayId is null ? "; set the gateway ID" : ""));
         var seen = r.Bus.Optimizers.Count;
         var reporting = Reporting(r, nowUtc);
         if (seen > 0 && nowUtc - r.Bus.Optimizers.Max(o => o.AtUtc) is var silent && silent > LongestNight)
@@ -308,7 +308,7 @@ public sealed class TigoPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
             staleSeconds = settings.StaleSeconds,
             connections = rs.Select(r => new
             {
-                id = r.Settings.Id, name = r.Settings.Name ?? r.Settings.Id, mode = r.Settings.Kind.ToString().ToLowerInvariant(),
+                id = r.Settings.Id, name = r.Settings.Name ?? r.Settings.Id, mode = r.Settings.Mode.ToString().ToLowerInvariant(),
                 connected = r.Connected, standby = r.Standby, error = r.LastError,
                 state = State(r, nowUtc) is var st ? new { level = st.Level.ToString().ToLowerInvariant(), summary = st.Summary, detail = st.Detail } : null,
                 bytes = r.BytesReceived, silentSeconds = r.SilentSeconds(nowUtc),

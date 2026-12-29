@@ -5,9 +5,10 @@ namespace rPDU2MQTT.Plugin.Locations;
 /// <summary>A temperature/humidity sensor. Read by the ingests like a node, but outside the energy hierarchy.</summary>
 public class SensorConfig
 {
-    [Description("Stable id, referenced from a room's or area's Climate.")]
+    [Description("Stable ID, referenced from a room's or area's Climate.")]
     public string Id { get; set; } = "";
 
+    [Description("Shown wherever the sensor is picked, such as 'Garage'. Blank shows the ID.")]
     public string Name { get; set; } = "";
 
     [Description("Bindings, as on a node: Metric temperature or percent (humidity).")]

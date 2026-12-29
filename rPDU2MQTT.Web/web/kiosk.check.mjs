@@ -127,4 +127,14 @@ if (!text.includes('/kiosk/overview') || !text.includes('/kiosk/sankey')) fail('
 if (run('state.data.Plugins?.kiosk')) fail('opening the page changed the configuration');
 run('const on = sec.querySelectorAll("input")[1]; on.checked = false; on.onchange();');
 if (run('state.data.Plugins.kiosk.Views.length') !== 2 || run('state.data.Plugins.kiosk.Views[1].Enabled') !== false) fail('turning a view off');
-console.log('kiosk: theme from the URL, round axes, power split, battery levels, loads, flow views, addresses, settings');
+// Settings and options show their help.
+const node = (key, description, more = {}) => ({ key, label: key, description, type: 'string', ...more });
+sandbox.kioskSchema = { key: 'kiosk', label: 'Kiosk', type: 'object', properties: [{ key: 'Views', type: 'list', valueSchema: { type: 'object', properties: [
+  node('Metric', 'What the diagram measures.', { type: 'enum', enumValues: ['realpower', 'current'], enumDescriptions: ['In watts.', 'In amps.'] }),
+  node('HideEmpty', 'Leave out nodes at 0.', { type: 'bool' }),
+] } }] };
+run('state.schema.push(kioskSchema); const openRow = [...sec.querySelectorAll("button")].filter(b => b.textContent === "Settings")[1]; openRow.onclick();');
+const marks = run('JSON.stringify([...sec.querySelectorAll(".hint")].map(h => h.attrs.title || h.title))');
+for (const want of ['What the diagram measures.', 'In watts.', 'In amps.', 'Leave out nodes at 0.'])
+  if (!marks.includes(want)) fail(`the kiosk settings do not show "${want}": ${marks}`);
+console.log('kiosk: theme from the URL, round axes, power split, battery levels, loads, flow views, addresses, settings, help');

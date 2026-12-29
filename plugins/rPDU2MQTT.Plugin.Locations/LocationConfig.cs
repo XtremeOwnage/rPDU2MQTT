@@ -12,7 +12,7 @@ public static class LocationKind
 
 public class SiteConfig
 {
-    [Description("Stable unique id for this site, used to refer to it from elsewhere. For example 'home'. Ids are shared by sites, floors, rooms and areas, so each must be unique across all of them.")]
+    [Description("Stable unique ID for this site, used to refer to it from elsewhere. For example 'home'. IDs are shared by sites, floors, rooms and areas, so each must be unique across all of them.")]
     public string Id { get; set; } = "";
 
     [Description("Human-readable name, for example 'Home'.")]
@@ -24,7 +24,7 @@ public class SiteConfig
 
 public class FloorConfig
 {
-    [Description("Stable unique id for this floor, for example 'ground'.")]
+    [Description("Stable unique ID for this floor, for example 'ground'.")]
     public string Id { get; set; } = "";
 
     [Description("Human-readable name, for example 'Ground floor'.")]
@@ -34,7 +34,7 @@ public class FloorConfig
     [Description("Where this floor sits in the building: 0 for the ground floor, 1 for the one above, -1 for a basement. Floors are listed in this order.")]
     public int Level { get; set; }
 
-    [Description("The id of the uploaded floor plan image drawn behind this floor. Images are kept in plan storage, never in the configuration. Blank shows a grid.")]
+    [Description("The ID of the uploaded floor plan image drawn behind this floor. Images are kept in plan storage, never in the configuration. Blank shows a grid.")]
     public string Image { get; set; } = "";
 
     [Range(100, 100000, ErrorMessage = "Width must be between 100 and 100000.")]
@@ -71,11 +71,11 @@ public class FloorConfig
     [Description("Which way north points on the plan, in degrees clockwise from the top: 0 is up, 90 right, 180 down. The plan's compass follows it.")]
     public double North { get; set; }
 
-    [AllowedValues("", Surfaces.Grass, Surfaces.Concrete, Surfaces.Gravel, Surfaces.Dirt, Surfaces.Pavers, Surfaces.Snow)]
+    [Choices(typeof(SurfaceChoice), "", Surfaces.Grass, Surfaces.Concrete, Surfaces.Gravel, Surfaces.Dirt, Surfaces.Pavers, Surfaces.Snow)]
     [Description("What the ground around the rooms looks like: grass, concrete, gravel, dirt, pavers or snow. Blank is plain paper.")]
     public string Ground { get; set; } = "";
 
-    [Description("The Home Assistant floor this floor was linked to, by floor id.")]
+    [Description("The Home Assistant floor this floor was linked to, by floor ID.")]
     public string HaFloor { get; set; } = "";
 
     [Description("The rooms on this floor.")]
@@ -109,15 +109,14 @@ public static class PlanConstraintKind
 
 public class PlanConstraintConfig
 {
-    [Description("Stable unique id for this constraint.")]
+    [Description("Stable unique ID for this constraint.")]
     public string Id { get; set; } = "";
 
-    [AllowedValues(PlanConstraintKind.Coincident, PlanConstraintKind.Colinear, PlanConstraintKind.Parallel, PlanConstraintKind.Perpendicular,
-        PlanConstraintKind.Horizontal, PlanConstraintKind.Vertical, PlanConstraintKind.Angle, PlanConstraintKind.Length)]
+    [Choices(typeof(ConstraintChoice))]
     [Description("Coincident (two corners, or a corner on a wall), colinear, parallel or perpendicular (two walls), horizontal or vertical (a wall), angle (a corner) or length (a wall).")]
     public string Kind { get; set; } = PlanConstraintKind.Length;
 
-    [Description("The corners or walls it holds, each a room or area id with a corner or wall number counted from 0.")]
+    [Description("The corners or walls it holds, each a room or area ID with a corner or wall number counted from 0.")]
     public List<PlanRefConfig> Refs { get; set; } = new();
 
     [Description("For a length, in drawing units; for an angle, in degrees, signed the way the outline turns at that corner.")]
@@ -126,7 +125,7 @@ public class PlanConstraintConfig
 
 public class PlanRefConfig
 {
-    [Description("The id of the room or area.")]
+    [Description("The ID of the room or area.")]
     public string Room { get; set; } = "";
 
     [Description("The corner, counted from 0 in the outline. Blank when this refers to a wall.")]
@@ -166,10 +165,10 @@ public static class OpeningKind
 
 public class OpeningConfig
 {
-    [Description("Stable unique id for this opening.")]
+    [Description("Stable unique ID for this opening.")]
     public string Id { get; set; } = "";
 
-    [AllowedValues(OpeningKind.Door, OpeningKind.DoubleDoor, OpeningKind.SlidingDoor, OpeningKind.GarageDoor, OpeningKind.Window, OpeningKind.Opening)]
+    [Choices(typeof(OpeningChoice))]
     [DefaultValue(OpeningKind.Door)]
     [Description("A door, double door, sliding door, garage door, window, or a plain opening.")]
     public string Kind { get; set; } = OpeningKind.Door;
@@ -186,7 +185,7 @@ public class OpeningConfig
     [Description("How wide the opening is, in drawing units.")]
     public double Width { get; set; } = 90;
 
-    [AllowedValues("left", "right")]
+    [Choices(typeof(DoorSwing))]
     [DefaultValue("left")]
     [Description("Which end of a door the hinges are at.")]
     public string Swing { get; set; } = "left";
@@ -198,7 +197,7 @@ public class OpeningConfig
 
 public class WallConfig
 {
-    [Description("Stable unique id for this wall.")]
+    [Description("Stable unique ID for this wall.")]
     public string Id { get; set; } = "";
 
     [Description("Its ends and bends, in order, in drawing units.")]
@@ -211,7 +210,7 @@ public class WallConfig
 
 public class RoomConfig
 {
-    [Description("Stable unique id for this room, for example 'kitchen'.")]
+    [Description("Stable unique ID for this room, for example 'kitchen'.")]
     public string Id { get; set; } = "";
 
     [Description("Human-readable name, for example 'Kitchen'. Also the name of its Home Assistant area.")]
@@ -224,7 +223,7 @@ public class RoomConfig
     [Description("An outdoor zone rather than a room: a yard, porch, patio, driveway or deck. Drawn as ground, not walls.")]
     public bool Outdoor { get; set; }
 
-    [AllowedValues("", Surfaces.Wood, Surfaces.Tile, Surfaces.Carpet, Surfaces.Concrete, Surfaces.Stone, Surfaces.Grass, Surfaces.Gravel, Surfaces.Dirt, Surfaces.Deck, Surfaces.Pavers, Surfaces.Water, Surfaces.Snow, Surfaces.Stairs)]
+    [Choices(typeof(SurfaceChoice))]
     [Description("The floor or ground inside it: wood, tile, carpet, concrete, stone, grass, gravel, dirt, deck, pavers, water, snow, or stairs for a stairwell. Blank is plain.")]
     public string Surface { get; set; } = "";
 
@@ -245,7 +244,7 @@ public class RoomConfig
     [Description("Where the room's name is drawn, down the plan in drawing units. Blank puts it in the widest part of the room.")]
     public double? LabelY { get; set; }
 
-    [Description("The Home Assistant area this room was linked to, by area id. Written when rooms are published to Home Assistant, so a rename updates the same area.")]
+    [Description("The Home Assistant area this room was linked to, by area ID. Written when rooms are published to Home Assistant, so a rename updates the same area.")]
     public string HaArea { get; set; } = "";
 
     [Description("Sensors for this room's temperature and humidity.")]
@@ -254,13 +253,13 @@ public class RoomConfig
 
 public class AreaConfig
 {
-    [Description("Stable unique id for this area, for example 'server_corner'.")]
+    [Description("Stable unique ID for this area, for example 'server_corner'.")]
     public string Id { get; set; } = "";
 
     [Description("Human-readable name, for example 'Server corner'.")]
     public string Name { get; set; } = "";
 
-    [Description("The ids of the rooms this area takes in. Everything in those rooms counts toward the area as well.")]
+    [Description("The IDs of the rooms this area takes in. Everything in those rooms counts toward the area as well.")]
     public List<string> Rooms { get; set; } = new();
 
     [Description("The area's outline on the plan, as points in drawing units. Optional: an area made of whole rooms needs no outline of its own.")]
@@ -285,22 +284,25 @@ public static class ClimateCombine
 public class ClimateConfig
 {
     [ChoicesFrom("/api/integrations/locations/nodes")]
-    [Description("Sensor ids, or ids of nodes reporting temperature.")]
+    [Description("Sensor IDs, or IDs of nodes reporting temperature.")]
     public List<string> Temperature { get; set; } = new();
 
     [ChoicesFrom("/api/integrations/locations/nodes")]
-    [Description("Sensor ids, or ids of nodes reporting humidity.")]
+    [Description("Sensor IDs, or IDs of nodes reporting humidity.")]
     public List<string> Humidity { get; set; } = new();
 
-    [AllowedValues(ClimateCombine.First, ClimateCombine.Average, ClimateCombine.Min, ClimateCombine.Max)]
+    [Choices(typeof(ClimateCombineChoice))]
     [DefaultValue(ClimateCombine.Average)]
-    [Description("How several sensors combine: first, average, min or max.")]
+    [Description("How several sensors combine.")]
     public string Combine { get; set; } = ClimateCombine.Average;
 }
 
 public class PlanPoint
 {
+    [Description("Distance from the left edge of the plan, in drawing units.")]
     public double X { get; set; }
+
+    [Description("Distance from the top edge of the plan, in drawing units.")]
     public double Y { get; set; }
 }
 
@@ -334,11 +336,10 @@ public static class PlacementKind
 
 public class PlacementConfig
 {
-    [Description("Stable unique id for this item.")]
+    [Description("Stable unique ID for this item.")]
     public string Id { get; set; } = "";
 
-    [AllowedValues(PlacementKind.Outlet, PlacementKind.Switch, PlacementKind.Fixture, PlacementKind.Appliance, PlacementKind.Device, PlacementKind.Fan, PlacementKind.Hvac, PlacementKind.EvCharger, PlacementKind.Junction, PlacementKind.Panel, PlacementKind.Meter, PlacementKind.Pole, PlacementKind.Transformer, PlacementKind.Solar, PlacementKind.Battery, PlacementKind.Inverter, PlacementKind.Generator,
-        PlacementKind.Jack, PlacementKind.PatchPanel, PlacementKind.NetworkSwitch)]
+    [Choices(typeof(PlacementChoice))]
     [DefaultValue(PlacementKind.Outlet)]
     [Description("What this is: an outlet, switch, light fixture, fan, appliance, device, HVAC unit, EV charger, junction box, electrical panel, utility meter, utility pole, transformer, solar array, battery, inverter, generator, network jack, patch panel or network switch.")]
     public string Kind { get; set; } = PlacementKind.Outlet;
@@ -346,10 +347,10 @@ public class PlacementConfig
     [Description("What it is called, for example 'Fridge' or 'Desk outlet'.")]
     public string Label { get; set; } = "";
 
-    [Description("The id of the room or outdoor zone it is in. Blank when it is outdoors, or anywhere not drawn as a room.")]
+    [Description("The ID of the room or outdoor zone it is in. Blank when it is outdoors, or anywhere not drawn as a room.")]
     public string Room { get; set; } = "";
 
-    [Description("The id of the floor it is drawn on. Needed for anything outside every room.")]
+    [Description("The ID of the floor it is drawn on. Needed for anything outside every room.")]
     public string Floor { get; set; } = "";
 
     [Description("For an item drawn at its real size — a washer, a fridge, an AC condenser — its width, in drawing units. Blank draws it as an icon.")]
@@ -370,12 +371,13 @@ public class PlacementConfig
 
     [DefaultValue(false)]
     [Description("A GFCI outlet: everything wired downstream of it, from its load terminals, is protected by it.")]
+    [Display(Name = "GFCI")]
     public bool Gfci { get; set; }
 
     [Description("For an item mounted on a wall, the direction it faces into its room, in degrees clockwise from pointing right. Blank when it stands free.")]
     public double? Facing { get; set; }
 
-    [Description("For an electrical panel placed on the plan, the id of the panel in the panel schedule.")]
+    [Description("For an electrical panel placed on the plan, the ID of the panel in the panel schedule.")]
     public string Panel { get; set; } = "";
 
     [Description("Where it is on the floor plan, across, in drawing units.")]
@@ -384,7 +386,7 @@ public class PlacementConfig
     [Description("Where it is on the floor plan, down, in drawing units.")]
     public double Y { get; set; }
 
-    [Description("The circuit feeding it, as the panel id and breaker number: 'main_panel/B06'. Blank when nobody knows which breaker it is on.")]
+    [Description("The circuit feeding it, as the panel ID and breaker number: 'main_panel/B06'. Blank when nobody knows which breaker it is on.")]
     public string Circuit { get; set; } = "";
 
     [Description("The energy-flow node metering it, when it is individually metered — a smart plug, an ESPHome sensor, a PDU outlet.")]
@@ -394,7 +396,7 @@ public class PlacementConfig
     [Description("For a patch panel or network switch, how many ports it has.")]
     public int? Ports { get; set; }
 
-    [Description("For a network jack, the port its cable is punched down on: a patch panel's or switch's id and the port number, 'patch_panel_1/12'. Blank when it is not known.")]
+    [Description("For a network jack, the port its cable is punched down on: a patch panel's or switch's ID and the port number, 'patch_panel_1/12'. Blank when it is not known.")]
     public string Port { get; set; } = "";
 
     [Description("For a patch panel, the patch cords from its ports to switch ports.")]
@@ -410,7 +412,7 @@ public class GangConfig
     [Description("What it is called, for example 'Lights'.")]
     public string Label { get; set; } = "";
 
-    [Description("Ids of the placed items it switches.")]
+    [Description("IDs of the placed items it switches.")]
     public List<string> Controls { get; set; } = new();
 
     [DefaultValue(false)]
@@ -428,16 +430,16 @@ public class PatchConfig
     [Description("The patch panel's port, from 1.")]
     public int Port { get; set; }
 
-    [Description("The switch port it is patched to: the switch's id and the port number, 'network_switch_1/24'.")]
+    [Description("The switch port it is patched to: the switch's ID and the port number, 'network_switch_1/24'.")]
     public string Switch { get; set; } = "";
 }
 
 public class AutoLocationRule
 {
-    [Description("Node id to match, with '*' matching any run of characters. For example 'outlet:rack_pdu_1:*' for every outlet on that PDU.")]
+    [Description("Node ID to match, with '*' matching any run of characters. For example 'outlet:rack_pdu_1:*' for every outlet on that PDU.")]
     public string Match { get; set; } = "";
 
-    [Description("The id of the room, area, floor or site the matching nodes are in.")]
+    [Description("The ID of the room, area, floor or site the matching nodes are in.")]
     public string Location { get; set; } = "";
 }
 
@@ -452,18 +454,18 @@ public static class RunKind
 
 public class RunConfig
 {
-    [Description("Stable unique id for this run.")]
+    [Description("Stable unique ID for this run.")]
     public string Id { get; set; } = "";
 
-    [AllowedValues(RunKind.Circuit, RunKind.Feeder, RunKind.Service, RunKind.Network)]
+    [Choices(typeof(RunKindChoice))]
     [DefaultValue(RunKind.Circuit)]
-    [Description("A branch circuit, a feeder between panels, the utility service, or a network cable.")]
+    [Description("What the cable is for.")]
     public string Kind { get; set; } = RunKind.Circuit;
 
-    [Description("The id of the floor it is drawn on.")]
+    [Description("The ID of the floor it is drawn on.")]
     public string Floor { get; set; } = "";
 
-    [Description("The circuit it carries, as the panel id and breaker number: 'main_panel/B06'. Blank when it is not known.")]
+    [Description("The circuit it carries, as the panel ID and breaker number: 'main_panel/B06'. Blank when it is not known.")]
     public string Circuit { get; set; } = "";
 
     [Description("The placed item it starts at, on the supply side: runs are drawn from the panel outward, so what is downstream of an item is what its runs lead to. Blank when it starts at a bare point.")]

@@ -46,6 +46,9 @@ def notes(n):
     parts = []
     if n.get("description"):
         parts.append(n["description"])
+    help_ = [(v, h) for v, h in zip(n.get("enumValues") or [], n.get("enumDescriptions") or []) if v and h]
+    if help_:
+        parts.append("<br>".join([""] + [f"`{v}`: {h}" for v, h in help_]))
     if "min" in n or "max" in n:
         parts.append(f"Range {n.get('min', '')}–{n.get('max', '')}.")
     if n.get("templateVars") and "Placeholders" not in n.get("description", ""):

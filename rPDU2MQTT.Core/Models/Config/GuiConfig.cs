@@ -20,13 +20,13 @@ public class GuiConfig
     public bool ShowProjectLink { get; set; } = true;
 
     [DefaultValue("auto")]
-    [AllowedValues("auto", "imperial", "metric")]
-    [Description("How distances and sizes are shown on the floor plans: imperial (feet and inches), metric (metres and centimetres), or auto to follow the browser's language.")]
+    [Choices(typeof(DistanceUnit))]
+    [Description("How distances and sizes are shown on the floor plans.")]
     public string DistanceUnits { get; set; } = "auto";
 
     [DefaultValue("auto")]
-    [AllowedValues("auto", "celsius", "fahrenheit")]
-    [Description("How temperatures are shown: celsius, fahrenheit, or auto to follow the browser's language.")]
+    [Choices(typeof(TemperatureUnit))]
+    [Description("How temperatures are shown.")]
     public string TemperatureUnits { get; set; } = "auto";
 
     [Display(Name = "Price per kWh")]
@@ -39,7 +39,7 @@ public class GuiConfig
 
     [DefaultValue(GuiAuthType.Basic)]
     [Display(Name = "Authentication")]
-    [Description("How users authenticate to the GUI: Basic (username/password), OIDC (SSO), or None (no login).")]
+    [Description("How users sign in to the GUI.")]
     public GuiAuthType AuthType { get; set; } = GuiAuthType.Basic;
 
     [Display(Name = "Trusted networks")]

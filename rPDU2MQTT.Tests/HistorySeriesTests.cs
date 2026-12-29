@@ -73,7 +73,7 @@ public class HistorySeriesTests
     {
         var steps = Day();
         var handler = new Counting(url => EmonBody(url, steps));
-        var history = new EmonCmsFlowHistory(new HttpClient(handler), EmonConfigured());
+        var history = new EmonCMSFlowHistory(new HttpClient(handler), EmonConfigured());
 
         var series = await history.SeriesAsync(new[] { "grid", "solar" }, "energy", steps, CancellationToken.None);
 
@@ -89,7 +89,7 @@ public class HistorySeriesTests
     {
         var steps = Day(6);
         var handler = new Counting(url => EmonBody(url, steps));
-        var history = new EmonCmsFlowHistory(new HttpClient(handler), EmonConfigured());
+        var history = new EmonCMSFlowHistory(new HttpClient(handler), EmonConfigured());
 
         var series = await history.SeriesAsync(new[] { "grid" }, "energy", steps, CancellationToken.None);
 
@@ -106,7 +106,7 @@ public class HistorySeriesTests
         var handler = new Counting(url => url.Contains("/feed/list.json")
             ? """[{"id":"7","name":"grid_energy"}]"""
             : $"[[{only},42]]");
-        var history = new EmonCmsFlowHistory(new HttpClient(handler), EmonConfigured());
+        var history = new EmonCMSFlowHistory(new HttpClient(handler), EmonConfigured());
 
         var series = await history.SeriesAsync(new[] { "grid" }, "energy", steps, CancellationToken.None);
 
@@ -162,7 +162,7 @@ public class HistorySeriesTests
             ? feeds
             : "[" + string.Join(",", steps.Select(st => $"[{new DateTimeOffset(st).ToUnixTimeMilliseconds()},{AskedFor(url)}]")) + "]",
             TimeSpan.FromMilliseconds(40));
-        var history = new EmonCmsFlowHistory(new HttpClient(handler), EmonConfigured());
+        var history = new EmonCMSFlowHistory(new HttpClient(handler), EmonConfigured());
 
         var series = await history.SeriesAsync(nodes, "energy", steps, CancellationToken.None);
 
@@ -185,7 +185,7 @@ public class HistorySeriesTests
             ? feeds
             : $"[[{new DateTimeOffset(at).ToUnixTimeMilliseconds()},{AskedFor(url)}]]",
             TimeSpan.FromMilliseconds(40));
-        var history = new EmonCmsFlowHistory(new HttpClient(handler), EmonConfigured());
+        var history = new EmonCMSFlowHistory(new HttpClient(handler), EmonConfigured());
 
         var found = await history.ValuesAtAsync(nodes, "energy", at, CancellationToken.None);
 

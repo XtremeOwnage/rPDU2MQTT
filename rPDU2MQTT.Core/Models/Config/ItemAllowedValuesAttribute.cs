@@ -6,9 +6,9 @@ namespace rPDU2MQTT.Models.Config;
 [AttributeUsage(AttributeTargets.Property)]
 public sealed class ItemAllowedValuesAttribute : Attribute
 {
-    public ItemAllowedValuesAttribute(params string[] values) => Values = values;
+    public ItemAllowedValuesAttribute(Type choices) => Choices = choices;
 
-    public string[] Values { get; }
+    public Type Choices { get; }
 }
 
 /// <summary>

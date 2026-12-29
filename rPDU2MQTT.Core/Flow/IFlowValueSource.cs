@@ -4,7 +4,7 @@ namespace rPDU2MQTT.Core.Flow;
 /// Supplies live leaf values for flow nodes that aren't derived from a PDU — the seam
 /// <see cref="Models.Config.EnergyFlowNode.Value"/> always described: a node can bind to a real
 /// measurement instead of a hand-entered figure. Implemented today by the MQTT ingest
-/// (<c>EnergyFlowMqttSourceService</c>, e.g. Solar Assistant); CT clamps or an inverter API can plug in
+/// (<c>EnergyFlowMQTTSourceService</c>, e.g. Solar Assistant); CT clamps or an inverter API can plug in
 /// the same way without touching <see cref="FlowGraphBuilder"/>.
 /// </summary>
 public interface IFlowValueSource

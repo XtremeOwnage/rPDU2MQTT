@@ -127,8 +127,8 @@ public sealed class LocationIndex
     {
         void Add(LocationEntry e, IEnumerable<string> countsToward)
         {
-            if (string.IsNullOrWhiteSpace(e.Id)) { problems.Add($"A {e.Kind} named '{e.Label}' has no id, so nothing can refer to it."); return; }
-            if (byId.ContainsKey(e.Id)) { problems.Add($"The id '{e.Id}' is used twice. Every site, floor, room and area needs its own."); return; }
+            if (string.IsNullOrWhiteSpace(e.Id)) { problems.Add($"A {e.Kind} named '{e.Label}' has no ID, so nothing can refer to it."); return; }
+            if (byId.ContainsKey(e.Id)) { problems.Add($"The ID '{e.Id}' is used twice. Every site, floor, room and area needs its own."); return; }
             byId[e.Id] = e;
             all.Add(e);
             containers[e.Id] = new HashSet<string>(countsToward.Prepend(e.Id), Ids);

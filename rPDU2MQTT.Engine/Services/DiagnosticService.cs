@@ -38,8 +38,8 @@ public class DiagnosticService : IHostedService
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         mqtt.OnMessageReceived += OnMessageReceived;
-        await MqttSubscriptions.SubscribeAsync(mqtt, rediscoverTopic, QualityOfService.AtLeastOnceDelivery);
-        await MqttSubscriptions.SubscribeAsync(mqtt, restartTopic, QualityOfService.AtLeastOnceDelivery);
+        await MQTTSubscriptions.SubscribeAsync(mqtt, rediscoverTopic, QualityOfService.AtLeastOnceDelivery);
+        await MQTTSubscriptions.SubscribeAsync(mqtt, restartTopic, QualityOfService.AtLeastOnceDelivery);
         Log.Information($"Diagnostic actions subscribed ({rediscoverTopic}, {restartTopic}).");
     }
 

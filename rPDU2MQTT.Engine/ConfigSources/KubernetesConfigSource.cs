@@ -67,7 +67,7 @@ public sealed class KubernetesConfigSource : IConfigSource
     {
         // One-time synchronous read at startup is acceptable.
         var obj = Client.CustomObjects
-            .GetNamespacedCustomObjectAsync(RpduCrd.Group, RpduCrd.Version, Namespace, RpduCrd.Plural, Name)
+            .GetNamespacedCustomObjectAsync(RpduCRD.Group, RpduCRD.Version, Namespace, RpduCRD.Plural, Name)
             .GetAwaiter().GetResult();
 
         var root = obj is JsonElement je ? je : JsonSerializer.SerializeToElement(obj);
@@ -78,7 +78,7 @@ public sealed class KubernetesConfigSource : IConfigSource
         // Secrets live in the companion Secret, not the CR spec; apply them before env overrides.
         ApplyManagedSecret(cfg);
         // Apply defaults + RPDU2MQTT_* env/secret overrides, same as the file source (env still wins).
-        return YamlConfigLoader.Initialize(cfg);
+        return YAMLConfigLoader.Initialize(cfg);
     }
 
     public async Task SaveAsync(Config config, CancellationToken cancellationToken)
@@ -90,7 +90,7 @@ public sealed class KubernetesConfigSource : IConfigSource
         // JSON Patch "add" on /spec replaces the whole spec (drops removed keys), unlike a merge patch.
         var patch = new V1Patch($"[{{\"op\":\"add\",\"path\":\"/spec\",\"value\":{specJson}}}]", V1Patch.PatchType.JsonPatch);
         await Client.CustomObjects.PatchNamespacedCustomObjectAsync(
-            patch, RpduCrd.Group, RpduCrd.Version, Namespace, RpduCrd.Plural, Name, cancellationToken: cancellationToken);
+            patch, RpduCRD.Group, RpduCRD.Version, Namespace, RpduCRD.Plural, Name, cancellationToken: cancellationToken);
     }
 
     /// <summary>Fill the config's secret fields from the companion Secret (if it exists / is readable).</summary>
@@ -168,14 +168,14 @@ public sealed class KubernetesConfigSource : IConfigSource
         var statusJson = JsonSerializer.Serialize(status, ConfigSchema.Json);
         var patch = new V1Patch($"{{\"status\":{statusJson}}}", V1Patch.PatchType.MergePatch);
         await Client.CustomObjects.PatchNamespacedCustomObjectStatusAsync(
-            patch, RpduCrd.Group, RpduCrd.Version, Namespace, RpduCrd.Plural, Name, cancellationToken: cancellationToken);
+            patch, RpduCRD.Group, RpduCRD.Version, Namespace, RpduCRD.Plural, Name, cancellationToken: cancellationToken);
     }
 
     /// <summary>Read the CR's <c>status</c> subresource (e.g. the operator's update report), or null if unset.</summary>
     public async Task<JsonElement?> ReadStatusAsync(CancellationToken cancellationToken)
     {
         var obj = await Client.CustomObjects.GetNamespacedCustomObjectAsync(
-            RpduCrd.Group, RpduCrd.Version, Namespace, RpduCrd.Plural, Name, cancellationToken: cancellationToken);
+            RpduCRD.Group, RpduCRD.Version, Namespace, RpduCRD.Plural, Name, cancellationToken: cancellationToken);
         var root = obj is JsonElement je ? je : JsonSerializer.SerializeToElement(obj);
         return root.TryGetProperty("status", out var status) && status.ValueKind == JsonValueKind.Object ? status : null;
     }
@@ -184,7 +184,7 @@ public sealed class KubernetesConfigSource : IConfigSource
     public async Task<string> ReadSpecRawAsync(CancellationToken cancellationToken)
     {
         var obj = await Client.CustomObjects.GetNamespacedCustomObjectAsync(
-            RpduCrd.Group, RpduCrd.Version, Namespace, RpduCrd.Plural, Name, cancellationToken: cancellationToken);
+            RpduCRD.Group, RpduCRD.Version, Namespace, RpduCRD.Plural, Name, cancellationToken: cancellationToken);
         var root = obj is JsonElement je ? je : JsonSerializer.SerializeToElement(obj);
         return root.TryGetProperty("spec", out var spec) ? spec.GetRawText() : string.Empty;
     }

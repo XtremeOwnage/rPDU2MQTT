@@ -8,7 +8,7 @@ namespace rPDU2MQTT.Tests;
 
 public class McpToolsTests
 {
-    private static McpTools Tools(Config cfg) => new(
+    private static MCPTools Tools(Config cfg) => new(
         cfg, new NoPduInstances(), new SnapshotCache(new ChannelMessageBus()), new HealthState(), new FakeHiveMQClient(),
         live: null, status: null, history: null);
 
@@ -45,7 +45,7 @@ public class McpToolsTests
     [Fact]
     public async Task IntegrationReads_RunOnlyReadActions()
     {
-        var tools = new McpTools(new Config(), new NoPduInstances(), new SnapshotCache(new ChannelMessageBus()), new HealthState(),
+        var tools = new MCPTools(new Config(), new NoPduInstances(), new SnapshotCache(new ChannelMessageBus()), new HealthState(),
             new FakeHiveMQClient(), null, null, null, new IntegrationRegistry([new FakeActions()]));
 
         Assert.Equal("look", Assert.Single(tools.ListIntegrationReads()).Action);

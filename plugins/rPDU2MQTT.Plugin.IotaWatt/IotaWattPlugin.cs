@@ -94,7 +94,7 @@ public sealed class IotaWattPlugin
         if (!Active(s).Any())
             return "No IoTaWatt is configured: add a device with its URL.";
         var dup = s.Devices.GroupBy(d => d.Id.Trim(), StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
-        return dup is not null ? $"Two devices share the id '{dup.Key}'." : null;
+        return dup is not null ? $"Two devices share the ID '{dup.Key}'." : null;
     }
 
     /// <summary>Rebinds settings when the saved config changes.</summary>
@@ -190,7 +190,7 @@ public sealed class IotaWattPlugin
             {
                 missing.Add(new(b.NodeId, "iotawatt", b.Metric, string.IsNullOrEmpty(named)
                     ? $"{active.Count} IoTaWatts are configured; set Settings.Device to say which one this reads."
-                    : $"No enabled IoTaWatt has the id '{named}'."));
+                    : $"No enabled IoTaWatt has the ID '{named}'."));
                 continue;
             }
             if (!byDevice.TryGetValue(device.Id.Trim(), out var list)) byDevice[device.Id.Trim()] = list = [];

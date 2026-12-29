@@ -92,7 +92,7 @@ public class PanelConfigTests
     {
         // The paper directory this models: a double-pole, an identified circuit with its wire, an
         // unidentified one, and a tandem half that feeds nothing.
-        var config = YamlConfigLoader.DeserializeString("""
+        var config = YAMLConfigLoader.DeserializeString("""
             EnergyFlow:
               Panels:
                 - Id: main_panel

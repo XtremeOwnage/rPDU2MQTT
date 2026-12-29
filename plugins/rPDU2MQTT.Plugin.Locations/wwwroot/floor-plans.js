@@ -4419,7 +4419,7 @@ function mount(sec     , host     ) {
         side.appendChild(el('label', { class: 'ld-inst fp-check', title: 'Whatever is wired from its load side is protected by it.' }, g, ' GFCI outlet'));
       }
       if (!it.Circuit || supply)
-        side.appendChild(field('Metered by', searchSelect(meterChoices(it.Node || ''), it.Node || '', v => { act(() => { it.Node = v; }); placeBeneath(it); }, { placeholder: 'Search meters by name or id…' }),
+        side.appendChild(field('Metered by', searchSelect(meterChoices(it.Node || ''), it.Node || '', v => { act(() => { it.Node = v; }); placeBeneath(it); }, { placeholder: 'Search meters by name or ID…' }),
           'A smart plug, CT, ESPHome sensor, PDU outlet or anything else reading this alone. Pick its circuit instead when it is known.'));
       else if (it.Node) {
         const detach = btn('Detach');
@@ -5034,7 +5034,7 @@ function mount(sec     , host     ) {
         (() => { const b = btn('Centre the drawing'); b.title = 'Move everything drawn on this floor to the middle of the plot.'; b.onclick = () => { arrange('centre'); closeSheet(); }; return b; })(),
         (() => { const b = btn('Fit the plot to the drawing'); b.title = 'Shrink or grow the plot to what is drawn, with a margin all round.'; b.onclick = () => { arrange('fit'); closeSheet(); }; return b; })()),
       el('div', { class: 'desc', text: 'The plot\u2019s edges can also be dragged in Edit with the Select tool.' }),
-      el('div', { class: 'fp-id', text: `id ${f.Id} · ${fl.site.Name || fl.site.Id} · ${Math.round(scale() * 100) / 100} drawing units per metre` }));
+      el('div', { class: 'fp-id', text: `ID ${f.Id} · ${fl.site.Name || fl.site.Id} · ${Math.round(scale() * 100) / 100} drawing units per metre` }));
     const del = btn('Delete floor', 'danger');
     del.onclick = () => {
       const rooms = ensure(f, 'Rooms', []).length;

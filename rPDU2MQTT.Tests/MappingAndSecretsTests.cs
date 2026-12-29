@@ -49,7 +49,7 @@ public class SecretRedactionTests
 }
 
 /// <summary>EmonCMS transport + templating config survives the JSON/YAML round-trips the GUI/CRD use.</summary>
-public class EmonCmsConfigTests
+public class EmonCMSConfigTests
 {
     [Fact]
     public void TransportAndTemplate_JsonRoundTrips()
@@ -73,7 +73,7 @@ public class EmonCmsConfigTests
 }
 
 /// <summary>PDU JSON → model mapping (the dictionary-to-list + string-to-number converters).</summary>
-public class PduMappingTests
+public class PDUMappingTests
 {
     [Fact]
     public void OutletDictionary_DeserializesToListWithKeys()

@@ -15,7 +15,7 @@ public class FlowGraphTests
         return o;
     }
 
-    private static PduData OnePdu(params Outlet[] outlets)
+    private static PduData OnePDU(params Outlet[] outlets)
     {
         var device = new Device { Key = "pdu1", Entity_Name = "pdu1", Entity_DisplayName = "PDU 1" };
         device.Outlets.AddRange(outlets);
@@ -27,7 +27,7 @@ public class FlowGraphTests
     [Fact]
     public void Build_LinksOutletsToTheirPdu_WeightedByRealpower()
     {
-        var graph = FlowGraphBuilder.Build(OnePdu(
+        var graph = FlowGraphBuilder.Build(OnePDU(
             Outlet(0, "Outlet 1", "realpower", "100"),
             Outlet(1, "Outlet 2", "realpower", "50")));
 
@@ -41,7 +41,7 @@ public class FlowGraphTests
 
     private static PduData MeteredPdu(string total, params Outlet[] outlets)
     {
-        var data = OnePdu(outlets);
+        var data = OnePDU(outlets);
         var device = data.Devices[0];
         device.Layout = new Dictionary<int, string[]> { [0] = ["entity/phase0"] };
         var root = new Entity { Key = "phase0" };
@@ -76,7 +76,7 @@ public class FlowGraphTests
     public void Build_KeepsAMeasuredZero_AttachedToItsPdu()
     {
         // A switched-off outlet reads 0, and that is a fact about it: it is there and drawing nothing.
-        var graph = FlowGraphBuilder.Build(OnePdu(
+        var graph = FlowGraphBuilder.Build(OnePDU(
             Outlet(0, "Active", "realpower", "30"),
             Outlet(1, "Idle", "realpower", "0"),
             Outlet(2, "OtherMetric", "current", "2.5")));  // not the requested metric -> nothing to report
@@ -92,7 +92,7 @@ public class FlowGraphTests
     [Fact]
     public void Build_ReportsAPduWhoseOutletsAreAllOff_AsZero()
     {
-        var graph = FlowGraphBuilder.Build(OnePdu(Outlet(0, "Idle", "realpower", "0")));
+        var graph = FlowGraphBuilder.Build(OnePDU(Outlet(0, "Idle", "realpower", "0")));
 
         Assert.Equal(0, graph.Nodes.Single(n => n.Id == "pdu:pdu1").Value);
         Assert.Equal(0, graph.Nodes.Single(n => n.Id == "outlet:pdu1:0").Value);
@@ -102,7 +102,7 @@ public class FlowGraphTests
     public void Build_OmitsAPduNothingMeasured()
     {
         // No reading for the metric at all — not a zero, an absence.
-        var graph = FlowGraphBuilder.Build(OnePdu(Outlet(0, "Idle", "current", "2.5")));
+        var graph = FlowGraphBuilder.Build(OnePDU(Outlet(0, "Idle", "current", "2.5")));
 
         Assert.Empty(graph.Nodes);
         Assert.Empty(graph.Links);
@@ -111,7 +111,7 @@ public class FlowGraphTests
     [Fact]
     public void Build_MergesCustomHierarchy_AndPropagatesValuesUp()
     {
-        var data = OnePdu(Outlet(0, "A", "realpower", "60"), Outlet(1, "B", "realpower", "40"));
+        var data = OnePDU(Outlet(0, "A", "realpower", "60"), Outlet(1, "B", "realpower", "40"));
         var flow = new EnergyFlowConfig
         {
             Nodes = { new EnergyFlowNode { Id = "total", Label = "Total" }, new EnergyFlowNode { Id = "breaker", Label = "Breaker 15" } },
@@ -132,7 +132,7 @@ public class FlowGraphTests
     public void Build_UsesManualLeafValueForSensorlessNodes_AndAggregatesWithPduFlow()
     {
         // A panel fed by the PDU (60W of outlets) plus an untracked-but-known 40W load, under "Total".
-        var data = OnePdu(Outlet(0, "Server", "realpower", "60"));
+        var data = OnePDU(Outlet(0, "Server", "realpower", "60"));
         var flow = new EnergyFlowConfig
         {
             Nodes =
@@ -153,7 +153,7 @@ public class FlowGraphTests
     public void Build_ExplicitParentOverridesAutoPduLink_OneFeederPerNode()
     {
         // Reparenting an outlet onto a custom breaker must suppress its auto PDU->outlet link.
-        var data = OnePdu(Outlet(0, "Server", "realpower", "60"));
+        var data = OnePDU(Outlet(0, "Server", "realpower", "60"));
         var flow = new EnergyFlowConfig
         {
             Nodes = { new EnergyFlowNode { Id = "breaker", Label = "Breaker 15" } },
@@ -170,7 +170,7 @@ public class FlowGraphTests
     [Fact]
     public void Build_IgnoresParentLinksToUnknownNodes()
     {
-        var data = OnePdu(Outlet(0, "A", "realpower", "10"));
+        var data = OnePDU(Outlet(0, "A", "realpower", "10"));
         var flow = new EnergyFlowConfig { Parents = { ["pdu:pdu1"] = "ghost" } }; // 'ghost' has no node def
         var graph = FlowGraphBuilder.Build(data, flow);
 
@@ -182,7 +182,7 @@ public class FlowGraphTests
     public void Build_DirectedLinks_AllowMultipleFeedersIntoOneNode()
     {
         // A transfer switch ("gridboss") fed by both grid and generator, then feeding the PDU.
-        var data = OnePdu(Outlet(0, "Server", "realpower", "100"));
+        var data = OnePDU(Outlet(0, "Server", "realpower", "100"));
         var flow = new EnergyFlowConfig
         {
             Nodes =
@@ -251,7 +251,7 @@ public class FlowGraphTests
     public void Build_ProducerLink_CarriesGenerationIntoWhatItFeeds()
     {
         // Solar (a producer with a known value) feeds the PDU's upstream node; the link width is the generation.
-        var data = OnePdu(Outlet(0, "Load", "realpower", "20"));
+        var data = OnePDU(Outlet(0, "Load", "realpower", "20"));
         var flow = new EnergyFlowConfig
         {
             Nodes = { new EnergyFlowNode { Id = "solar", Label = "Solar", Value = 500 } },
@@ -295,7 +295,7 @@ public class FlowGraphTests
     [Fact]
     public void Build_ProducerFeedingConsumersWithNoDemand_DoesNotGuessASplit()
     {
-        var data = OnePdu(Outlet(0, "Load", "realpower", "10"));
+        var data = OnePDU(Outlet(0, "Load", "realpower", "10"));
         var flow = new EnergyFlowConfig
         {
             Nodes =
@@ -322,7 +322,7 @@ public class FlowGraphTests
     [Fact]
     public void Build_PanelLeftover_IsNotSplitAcrossUnmeteredCircuits()
     {
-        var data = OnePdu(Outlet(0, "Load", "realpower", "10"));
+        var data = OnePDU(Outlet(0, "Load", "realpower", "10"));
         var flow = new EnergyFlowConfig
         {
             Nodes =
@@ -350,7 +350,7 @@ public class FlowGraphTests
     [Fact]
     public void Build_LoadFedByTwoPanels_IsNotSplitBetweenThem()
     {
-        var data = OnePdu(Outlet(0, "Load", "realpower", "10"));
+        var data = OnePDU(Outlet(0, "Load", "realpower", "10"));
         var flow = new EnergyFlowConfig
         {
             Nodes =
@@ -374,7 +374,7 @@ public class FlowGraphTests
     [Fact]
     public void Build_TwoResidualFeeders_AreNotSplit()
     {
-        var data = OnePdu(Outlet(0, "Load", "realpower", "10"));
+        var data = OnePDU(Outlet(0, "Load", "realpower", "10"));
         var flow = new EnergyFlowConfig
         {
             Nodes =
@@ -399,7 +399,7 @@ public class FlowGraphTests
     public void Build_DiamondPaths_AreUnknown_UntilOnePathIsDesignated()
     {
         // A panel reachable from the boss both directly AND via a sub-panel.
-        var data = OnePdu(Outlet(0, "Load", "realpower", "100"));
+        var data = OnePDU(Outlet(0, "Load", "realpower", "100"));
         var flow = new EnergyFlowConfig
         {
             Nodes =
@@ -437,7 +437,7 @@ public class FlowGraphTests
     public void Build_DiamondPaths_ResolveWhenAPathIsMarkedResidual()
     {
         // A residual path attributes a diamond.
-        var data = OnePdu(Outlet(0, "Load", "realpower", "100"));
+        var data = OnePDU(Outlet(0, "Load", "realpower", "100"));
         var flow = new EnergyFlowConfig
         {
             Nodes =
@@ -467,7 +467,7 @@ public class FlowGraphTests
     public void Build_MeasuredFeeder_AbsorbsDemand_UnmeasuredSiblingIsNotFabricated()
     {
         // Grid and Solar both feed the Grid Boss; Solar (6000W) covers the 100W load.
-        var data = OnePdu(Outlet(0, "Load", "realpower", "100"));
+        var data = OnePDU(Outlet(0, "Load", "realpower", "100"));
         var flow = new EnergyFlowConfig
         {
             Nodes =
@@ -497,7 +497,7 @@ public class FlowGraphTests
     public void Build_ResidualNode_AbsorbsTheUntrackedRemainderAfterMeasuredFeeders()
     {
         // Solar supplies 40 of the 100W load; the rest (60) is untracked.
-        var data = OnePdu(Outlet(0, "Load", "realpower", "100"));
+        var data = OnePDU(Outlet(0, "Load", "realpower", "100"));
         var flow = new EnergyFlowConfig
         {
             Nodes =
@@ -524,7 +524,7 @@ public class FlowGraphTests
     public void Build_NoneNode_ContributesNothing_EvenWhenNothingElseIsMeasured()
     {
         // 'none' opts a node out of inference.
-        var data = OnePdu(Outlet(0, "Load", "realpower", "100"));
+        var data = OnePDU(Outlet(0, "Load", "realpower", "100"));
         var flow = new EnergyFlowConfig
         {
             Nodes =
@@ -548,7 +548,7 @@ public class FlowGraphTests
     public void Build_ResidualTakesPrecedenceOverAutoSiblings_ForTheRemainder()
     {
         // A 'residual' node takes the remainder alone.
-        var data = OnePdu(Outlet(0, "Load", "realpower", "100"));
+        var data = OnePDU(Outlet(0, "Load", "realpower", "100"));
         var flow = new EnergyFlowConfig
         {
             Nodes =
@@ -579,7 +579,7 @@ public class FlowGraphTests
     [Fact]
     public void Build_StaticNode_WithAValue_IsAFixedLeaf()
     {
-        var data = OnePdu(Outlet(0, "Load", "realpower", "100"));
+        var data = OnePDU(Outlet(0, "Load", "realpower", "100"));
         var flow = new EnergyFlowConfig
         {
             Nodes = { new EnergyFlowNode { Id = "solar", Label = "Solar", Mode = "static", Value = 500 } },
@@ -595,7 +595,7 @@ public class FlowGraphTests
     public void Build_StaticNode_WithNoValue_ContributesNothing()
     {
         // 'static' with no value set supplies nothing.
-        var data = OnePdu(Outlet(0, "Load", "realpower", "100"));
+        var data = OnePDU(Outlet(0, "Load", "realpower", "100"));
         var flow = new EnergyFlowConfig
         {
             Nodes = { new EnergyFlowNode { Id = "solar", Label = "Solar", Mode = "static" } },
@@ -611,7 +611,7 @@ public class FlowGraphTests
     public void Build_UsesTheNodesDeclaredKindForStyling()
     {
         // A custom node's Kind (battery, inverter, …) flows through to the graph node so the diagram can style it; unset stays the generic "node".
-        var data = OnePdu(Outlet(0, "Load", "realpower", "100"));
+        var data = OnePDU(Outlet(0, "Load", "realpower", "100"));
         var flow = new EnergyFlowConfig
         {
             Nodes =
@@ -636,7 +636,7 @@ public class FlowGraphTests
     public void Build_UntrackedChild_ShowsTheMeasuredParentsUnaccountedConsumption()
     {
         // A panel with a measured total (CT clamp = 250W) feeds a PDU that only accounts for 100W of it.
-        var data = OnePdu(Outlet(0, "Server", "realpower", "100"));
+        var data = OnePDU(Outlet(0, "Server", "realpower", "100"));
         var flow = new EnergyFlowConfig
         {
             Nodes =
@@ -663,7 +663,7 @@ public class FlowGraphTests
     public void Build_UntrackedChild_ContributesNothing_WhenParentHasNoMeasuredTotal()
     {
         // Without a measured total on the parent there's no known figure to take a remainder from, so the untracked child stays at zero.
-        var data = OnePdu(Outlet(0, "Server", "realpower", "100"));
+        var data = OnePDU(Outlet(0, "Server", "realpower", "100"));
         var flow = new EnergyFlowConfig
         {
             Nodes =
@@ -709,7 +709,7 @@ public class FlowGraphTests
     public void Build_BreaksLoops_WhenConfigBypassesTheEditorGuard()
     {
         // A hand-edited config wires a cycle (a → b → a) and a self-loop.
-        var data = OnePdu(Outlet(0, "Load", "realpower", "100"));
+        var data = OnePDU(Outlet(0, "Load", "realpower", "100"));
         var flow = new EnergyFlowConfig
         {
             Nodes = { new EnergyFlowNode { Id = "a", Label = "A" }, new EnergyFlowNode { Id = "b", Label = "B" } },
@@ -874,7 +874,7 @@ public class FlowGraphTests
     public void Build_IntensiveMetric_IsNeverSummedUpTheTree()
     {
         // Voltage is intensive: it describes a condition at a point.
-        var data = OnePdu(
+        var data = OnePDU(
             Outlet(0, "A", "voltage", "120", "V"),
             Outlet(1, "B", "voltage", "120", "V"),
             Outlet(2, "C", "voltage", "120", "V"));
@@ -892,7 +892,7 @@ public class FlowGraphTests
     public void Build_ExtensiveMetric_StillRollsUp()
     {
         // The counterpart: power really does add, and must keep doing so.
-        var data = OnePdu(
+        var data = OnePDU(
             Outlet(0, "A", "realpower", "60"),
             Outlet(1, "B", "realpower", "40"));
 
@@ -905,7 +905,7 @@ public class FlowGraphTests
     public void Build_NoneNodeBetweenPopulatedNodes_KeepsBothItsLinks()
     {
         // A 'none' node wired between two measured ones.
-        var data = OnePdu(Outlet(0, "Server", "realpower", "60"));
+        var data = OnePDU(Outlet(0, "Server", "realpower", "60"));
         var flow = new EnergyFlowConfig
         {
             Nodes =
