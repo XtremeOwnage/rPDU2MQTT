@@ -19,6 +19,10 @@ const graph = {
           L('main', 'office', 600), L('main', 'rack', 400), L('sub', 'ac', 500), L('sub', 'mini', 300)],
 };
 
+// Nothing reports PV's current.
+const byCurrent = { ...graph, metric: 'current', units: 'A',
+  nodes: graph.nodes.filter(n => n.id !== 'pv'), links: graph.links.filter(l => l.source !== 'pv') };
+
 const fn = (() => {
   const sb = { console, window: {}, localStorage: { getItem: () => null, setItem: () => {} } };
   vm.createContext(sb);
@@ -72,7 +76,7 @@ const { sandbox, getEl, storage } = makeDom({
     : url.includes('/api/config') ? { EnergyFlow: { Nodes: [], Links: [] }, History: { Enabled: false } }
     : url.includes('/api/flow/live') ? { ok: true, values: [] }
     : url.includes('/api/flow/withheld') ? { ok: true, sources: [] }
-    : url.includes('/api/flow') ? graph
+    : url.includes('/api/flow') ? (url.includes('metric=current') ? byCurrent : graph)
     : { ok: true },
 });
 storage.set('rpdu-flow-mode', 'treemap');
@@ -95,6 +99,28 @@ box('office').dispatch('mouseenter', { clientX: 10, clientY: 10 });
 const card = query(sandbox.document.body, '.node-card', false);
 if (!card?.classList.contains('show') || !card.textContent.includes('of the total')) fail('hovering a box shows no details');
 box('office').dispatch('mouseleave', {});
+
+// A redraw removes the hovered box, and no mouseleave follows.
+box('pv').dispatch('mouseenter', { clientX: 10, clientY: 10 });
+if (!card.classList.contains('show')) fail('hovering PV shows no details');
+sandbox.MouseEvent = function (type, at) { return { type, ...at }; };
+sandbox.document.elementFromPoint = () => {
+  const b = box('pv');
+  if (b) b.dispatchEvent = (e) => b.dispatch(e.type, { ...e, currentTarget: b });
+  return b || null;
+};
+query(sec, 'button', true).find(b => b.textContent === 'Refresh').click();
+await new Promise(r => setTimeout(r, 100));
+if (!card.classList.contains('show')) fail('a redraw drops the card of a box still under the pointer');
+const metricPick = query(sec, 'select', true).find(s => query(s, 'option', true).some(o => o.value === 'current'));
+metricPick.value = 'current';
+metricPick.dispatch('change', {});
+await new Promise(r => setTimeout(r, 250));
+if (box('pv')) fail('PV is still drawn by current');
+if (card.classList.contains('show')) fail('the hover card stays after its box is gone');
+metricPick.value = 'realpower';
+metricPick.dispatch('change', {});
+await new Promise(r => setTimeout(r, 250));
 
 box('ac').dispatch('click', { stopPropagation() { } });
 await new Promise(r => setTimeout(r, 100));

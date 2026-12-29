@@ -88,6 +88,8 @@ if (Math.abs(widthOf('pdu:rack-2') / widthOf('pdu:rack-1') - 294 / 134) > 0.1) f
 if (!query(cable('pdu:rack-2'), 'path', true)[1].attrs.d || query(cable('device:old nas'), 'path', true)[1].attrs.d) fail('the arrows do not show which cables carry load');
 
 // Horizontal puts what a panel feeds to its right.
+const directionRow = query(sec, '.flow-view-section', true).find(s => query(s, '.flow-view-title')?.textContent === 'Direction');
+if (!directionRow || query(directionRow, 'input', true).length !== 3) fail('Direction is not a row of its own');
 const way = (v) => { const r = query(sec, 'input', true).find(i => (i.name || i.attrs.name) === 'flow-map-direction' && (i.value || i.attrs.value) === v); r.checked = true; r.onchange(); };
 const boxOf = (id) => query(card(id), 'rect', true)[0].attrs;
 if (!(Number(boxOf('pdu:rack-2').y) > Number(boxOf('panel').y))) fail('the map does not start vertical');
