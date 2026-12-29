@@ -1946,7 +1946,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                 }
 
                 var (ok, message, readings) = await Task.Run(() => EnergyFlowModbusSourceService.Probe(
-                    req.Host, req.Port <= 0 ? 502 : req.Port, req.UnitId <= 0 ? 1 : req.UnitId, req.Framing, req.TimeoutMs, items, IpConnect.IPv6First(config.Network.IpVersion)), cts.Token);
+                    req.Host, req.Port <= 0 ? 502 : req.Port, req.UnitId <= 0 ? 1 : req.UnitId, req.Framing, req.TimeoutMs, items, IPConnect.IPv6First(config.Network.IPVersion)), cts.Token);
 
                 // Fold the four decodings of each register into one row.
                 var rows = new List<object>();
@@ -1983,7 +1983,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
                     return Results.Json(new { ok = false, message = "A host is required." }, ConfigSchema.Json);
 
                 var (ok, message, readings) = await Task.Run(() => EnergyFlowModbusSourceService.Probe(
-                    req.Host, req.Port <= 0 ? 502 : req.Port, req.UnitId <= 0 ? 1 : req.UnitId, req.Framing, req.TimeoutMs, req.Items, IpConnect.IPv6First(config.Network.IpVersion)), cts.Token);
+                    req.Host, req.Port <= 0 ? 502 : req.Port, req.UnitId <= 0 ? 1 : req.UnitId, req.Framing, req.TimeoutMs, req.Items, IPConnect.IPv6First(config.Network.IPVersion)), cts.Token);
                 return Results.Json(new { ok, message, readings }, ConfigSchema.Json);
             }
             catch (OperationCanceledException) { return Results.Json(new { ok = false, message = "Modbus probe timed out." }, ConfigSchema.Json); }

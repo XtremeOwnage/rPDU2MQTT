@@ -17,6 +17,7 @@ public class Config
     /// The PDU instances to bridge, keyed by instance name. Each is polled independently and its data
     /// published to MQTT/exporters. (v2 replaced the single <c>PDU</c> section with this map.)
     /// </summary>
+    [System.ComponentModel.DataAnnotations.Display(Name = "PDUs")]
     [YamlMember(Alias = "Pdus", DefaultValuesHandling = DefaultValuesHandling.OmitDefaults, Description = "The PDUs to read, each under a name you choose.")]
     [NavGroup("Sources")]
     public Dictionary<string, PduConfig> Pdus { get; set; } = new();

@@ -93,13 +93,13 @@ public class KasaPluginTests
         => Assert.Throws<KasaException>(() => KasaWire.ParseRealtime("""{"emeter":{"get_realtime":{"err_code":-1,"err_msg":"module not support"}}}"""));
 
     [Fact]
-    public async Task IpVersionFollowsTheApplicationSetting()
+    public async Task IPVersionFollowsTheApplicationSetting()
     {
         List<bool> asked = [];
         var plugin = new KasaPlugin((d, _) => { asked.Add(d.IPv6First); return new FakeStrip(); });
         var cfg = Cfg();
         await plugin.PollAsync(cfg, CancellationToken.None);
-        cfg.Network.IpVersion = "PreferIPv6";
+        cfg.Network.IPVersion = "PreferIPv6";
         await plugin.PollAsync(cfg, CancellationToken.None);
         Assert.Equal([false, true], asked);
     }

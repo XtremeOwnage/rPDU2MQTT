@@ -17,14 +17,14 @@ This web interface.
 | `Gui.TemperatureUnits` | one of `auto`, `celsius`, `fahrenheit` | `auto` | How temperatures are shown: celsius, fahrenheit, or auto to follow the browser's language. |
 | `Gui.EnergyPrice` | double |  | What one kWh costs you. Set it to chart energy as cost on the Trends pages. |
 | `Gui.Currency` | string | `$` | The currency symbol cost is shown with, e.g. $, €, £. |
-| `Gui.AuthType` | one of `Basic`, `Oidc`, `None` | `Basic` | How users authenticate to the GUI: Basic (username/password), Oidc (SSO), or None (no login). |
+| `Gui.AuthType` | one of `Basic`, `Oidc`, `None` | `Basic` | How users authenticate to the GUI: Basic (username/password), OIDC (SSO), or None (no login). |
 | `Gui.TrustedNetworks` | list |  | Addresses or CIDR ranges given read-only access without signing in, e.g. 10.100.64.247/32 for a wall display. Changes still need sign-in. Leave empty to require sign-in for everyone. |
 | `Gui.KioskAuth` | bool | `true` | Require sign-in for the built-in kiosk Overview. Replaced by each view's own setting once the Kiosk page is saved. |
 | `Gui.TrustedProxies` | list |  | Addresses or CIDR ranges of reverse proxies whose X-Forwarded-For header is used to find the client address for Trusted networks. Leave empty to use the connecting address. |
 | `Gui.Port` | int | `8080` | Port the configuration GUI listens on. |
 | `Gui.Username` | string |  | Username required to access the GUI (HTTP Basic auth). |
-| `Gui.Password` | string (secret) |  | Password required to access the GUI (HTTP Basic auth). Required unless Oidc is enabled. |
-| `Gui.Oidc` | object |  | OpenID Connect (SSO) settings (used when AuthType is Oidc). |
+| `Gui.Password` | string (secret) |  | Password required to access the GUI (HTTP Basic auth). Required unless OIDC is enabled. |
+| `Gui.Oidc` | object |  | OpenID Connect (SSO) settings (used when AuthType is OIDC). |
 | `Gui.Oidc.Authority` | string |  | OIDC authority / issuer URL (e.g. https://keycloak.example.com/realms/home). |
 | `Gui.Oidc.ClientId` | string |  | OIDC client ID registered with your identity provider. |
 | `Gui.Oidc.ClientSecret` | string (secret) |  | OIDC client secret. Prefer the RPDU2MQTT_OIDC_CLIENT_SECRET env var (or *_FILE secret). |

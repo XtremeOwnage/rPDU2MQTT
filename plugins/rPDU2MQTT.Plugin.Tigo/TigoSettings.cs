@@ -38,7 +38,7 @@ public sealed class TigoConnection
     [AllowedValues("Inherit", "PreferIPv4", "PreferIPv6")]
     [Display(Name = "IP Version")]
     [Description("Inherit uses System > Network.")]
-    public string IpVersion { get; set; } = "Inherit";
+    public string IPVersion { get; set; } = "Inherit";
 
     internal bool IPv6First { get; set; }
 

@@ -4,7 +4,7 @@ using System.Net.Sockets;
 namespace rPDU2MQTT.Helpers;
 
 /// <summary>TCP connect with a preferred IP version and fallback.</summary>
-public static class IpConnect
+public static class IPConnect
 {
     private static readonly TimeSpan HeadStart = TimeSpan.FromSeconds(1);
 

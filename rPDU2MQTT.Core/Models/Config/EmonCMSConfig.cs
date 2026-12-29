@@ -13,15 +13,15 @@ public class EmonCMSConfig
     public bool Enabled { get; set; }
 
     [DefaultValue(EmonCmsTransport.Http)]
-    [Description("How to deliver measurements: Http (input/post API) or Mqtt (publish to EmonCMS's MQTT input on the same broker).")]
+    [Description("How to deliver measurements: HTTP (input/post API) or MQTT (publish to EmonCMS's MQTT input on the same broker).")]
     public EmonCmsTransport Transport { get; set; } = EmonCmsTransport.Http;
 
     /// <summary>Base URL of the EmonCMS server, e.g. "http://emoncms.example.com".</summary>
-    [Description("Base URL of the EmonCMS server, e.g. http://emoncms.example.com. (Http transport.)")]
+    [Description("Base URL of the EmonCMS server, e.g. http://emoncms.example.com. (HTTP transport.)")]
     public string? Url { get; set; }
 
     /// <summary>EmonCMS write API key (can also be supplied via RPDU2MQTT_EMONCMS_APIKEY).</summary>
-    [Description("EmonCMS write API key (or set RPDU2MQTT_EMONCMS_APIKEY). (Http transport.)")]
+    [Description("EmonCMS write API key (or set RPDU2MQTT_EMONCMS_APIKEY). (HTTP transport.)")]
     public string? ApiKey { get; set; }
 
     /// <summary>EmonCMS input node name.</summary>
@@ -31,7 +31,7 @@ public class EmonCMSConfig
 
     /// <summary>API path (relative to <see cref="Url"/>) that measurements are posted to.</summary>
     [DefaultValue("input/post")]
-    [Description("API path (relative to Url) that measurements are posted to. (Http transport.)")]
+    [Description("API path (relative to the URL) that measurements are posted to. (HTTP transport.)")]
     public string Path { get; set; } = "input/post";
 
     /// <summary>
@@ -72,7 +72,7 @@ public class EmonCMSConfig
 
     /// <summary>Base MQTT topic for EmonCMS's MQTT input (the {base} placeholder of MqttTopicTemplate).</summary>
     [DefaultValue("emon")]
-    [Description("Base MQTT topic for EmonCMS's MQTT input (the {base} placeholder of MqttTopicTemplate). (Mqtt transport.)")]
+    [Description("Base MQTT topic for EmonCMS's MQTT input (the {base} placeholder of MqttTopicTemplate). (MQTT transport.)")]
     public string MqttBaseTopic { get; set; } = "emon";
 
     /// <summary>
@@ -80,11 +80,11 @@ public class EmonCMSConfig
     /// splits the export so each PDU goes to its own topic instead of one combined payload (#165).
     /// </summary>
     [DefaultValue("{base}/{node}")]
-    [Description("Template for the EmonCMS MQTT topic each JSON payload is published to. Placeholders: {base} (MqttBaseTopic), {node}, {device} (the PDU's name). Including {device} splits the export so each PDU publishes to its own topic instead of one combined payload, e.g. '{base}/{node}/{device}'. (Mqtt transport.)")]
+    [Description("Template for the EmonCMS MQTT topic each JSON payload is published to. Placeholders: {base} (MqttBaseTopic), {node}, {device} (the PDU's name). Including {device} splits the export so each PDU publishes to its own topic instead of one combined payload, e.g. '{base}/{node}/{device}'. (MQTT transport.)")]
     [TemplateVariables("base", "node", "device")]
     public string MqttTopicTemplate { get; set; } = "{base}/{node}";
 
-    [Description("Automatically create and maintain EmonCMS feeds from the exported inputs. (Http transport; needs a read/write API key.)")]
+    [Description("Automatically create and maintain EmonCMS feeds from the exported inputs. (HTTP transport; needs a read/write API key.)")]
     public EmonCmsFeedsConfig Feeds { get; set; } = new();
 
     /// <summary>Reading EmonCMS the other way round — feeds as live values for energy-flow nodes.</summary>

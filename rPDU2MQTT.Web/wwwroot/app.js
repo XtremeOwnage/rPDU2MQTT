@@ -16706,7 +16706,7 @@ function scalarInput(node     , obj     )      {
     choices.forEach((v        ) => {
       const o = document.createElement('option');
       o.value = v;
-      o.textContent = v === '' ? '(default)' : v + ((node.enumValues || []).includes(v) ? '' : ' — not recognised');
+      o.textContent = v === '' ? '(default)' : (CHOICE_LABELS[v] ?? v) + ((node.enumValues || []).includes(v) ? '' : ' — not recognised');
       el.appendChild(o);
     });
     if (obj[node.key] != null) el.value = obj[node.key];
@@ -17087,6 +17087,9 @@ const NAV_GROUPS                                        = [
 ];
 /** Old plugin group titles and where they moved. */
 const NAV_GROUP_ALIASES                         = { 'Energy Flow': 'Energy Setup' };
+
+// Display text for choices whose saved value is not in all-caps form.
+const CHOICE_LABELS                         = { Http: 'HTTP', Mqtt: 'MQTT', Oidc: 'OIDC', Klap: 'KLAP', Tcp: 'TCP', RtuOverTcp: 'RTU over TCP', PreferIPv4: 'Prefer IPv4', PreferIPv6: 'Prefer IPv6' };
 
 // Display-label fixes, keyed by schema section key.
 const LABEL_OVERRIDES                         = { Pdus: 'Vertiv rPDU', Api: 'API', Gui: 'GUI', Modbus: 'Modbus TCP', HomeAssistant: 'Home Assistant' };

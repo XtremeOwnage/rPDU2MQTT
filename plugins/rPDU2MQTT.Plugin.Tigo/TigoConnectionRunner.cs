@@ -82,7 +82,7 @@ internal sealed class TigoConnectionRunner
         using (var connect = CancellationTokenSource.CreateLinkedTokenSource(session.Token))
         {
             connect.CancelAfter(TimeSpan.FromSeconds(5));
-            try { opened = await IpConnect.ConnectAsync(Settings.Host.Trim(), Settings.Port, Settings.IPv6First, connect.Token); }
+            try { opened = await IPConnect.ConnectAsync(Settings.Host.Trim(), Settings.Port, Settings.IPv6First, connect.Token); }
             catch (OperationCanceledException) when (!session.IsCancellationRequested)
             {
                 throw new TimeoutException($"No answer from {Settings.Host}:{Settings.Port} in 5 s.");

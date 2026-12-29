@@ -85,11 +85,11 @@ public sealed class Eg4Plugin
     private Eg4Settings Current(Config c)
     {
         if (c.Plugins is null || !c.Plugins.TryGetValue(Id, out var raw) || raw is null) return settings;
-        var print = $"{c.Network.IpVersion}|{(raw is string str ? str : JsonSerializer.Serialize(raw))}";
+        var print = $"{c.Network.IPVersion}|{(raw is string str ? str : JsonSerializer.Serialize(raw))}";
         var seen = parsed;
         if (seen.Print == print) return seen.Settings;
         var next = (Eg4Settings)PluginConfigBinder.Bind(new Eg4Plugin(connect), Id, c.Plugins);
-        foreach (var i in next.Inverters) i.IPv6First = IpConnect.IPv6First(i.IpVersion, c.Network.IpVersion);
+        foreach (var i in next.Inverters) i.IPv6First = IPConnect.IPv6First(i.IPVersion, c.Network.IPVersion);
         parsed = (print, next);
         return next;
     }

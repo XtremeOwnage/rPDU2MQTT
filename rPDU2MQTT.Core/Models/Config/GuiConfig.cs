@@ -39,7 +39,7 @@ public class GuiConfig
 
     [DefaultValue(GuiAuthType.Basic)]
     [Display(Name = "Authentication")]
-    [Description("How users authenticate to the GUI: Basic (username/password), Oidc (SSO), or None (no login).")]
+    [Description("How users authenticate to the GUI: Basic (username/password), OIDC (SSO), or None (no login).")]
     public GuiAuthType AuthType { get; set; } = GuiAuthType.Basic;
 
     [Display(Name = "Trusted networks")]
@@ -65,9 +65,9 @@ public class GuiConfig
     public string Username { get; set; } = "admin";
 
     [YamlMember(DefaultValuesHandling = DefaultValuesHandling.OmitNull)]
-    [Description("Password required to access the GUI (HTTP Basic auth). Required unless Oidc is enabled.")]
+    [Description("Password required to access the GUI (HTTP Basic auth). Required unless OIDC is enabled.")]
     public string? Password { get; set; }
 
-    [Description("OpenID Connect (SSO) settings (used when AuthType is Oidc).")]
+    [Description("OpenID Connect (SSO) settings (used when AuthType is OIDC).")]
     public OidcConfig Oidc { get; set; } = new();
 }

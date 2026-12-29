@@ -53,7 +53,7 @@ public sealed class KasaXorTransport(string host, int port = 9999, bool ipv6Firs
             if (client is null)
             {
                 Stage = "connecting";
-                client = await IpConnect.ConnectAsync(host, port, ipv6First, ct);
+                client = await IPConnect.ConnectAsync(host, port, ipv6First, ct);
                 Address = (client.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString();
             }
             var stream = client.GetStream();
@@ -112,7 +112,7 @@ public sealed class KasaKlapTransport : IKasaTransport
                 UseCookies = false,
                 ConnectCallback = async (_, ct) =>
                 {
-                    var client = await IpConnect.ConnectAsync(host, port, ipv6First, ct);
+                    var client = await IPConnect.ConnectAsync(host, port, ipv6First, ct);
                     Address = (client.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString();
                     return client.GetStream();
                 },

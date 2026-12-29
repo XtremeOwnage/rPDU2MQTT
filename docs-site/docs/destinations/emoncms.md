@@ -17,8 +17,8 @@ Turn on with `EmonCMS.Enabled: true` in the config file. The page appears under 
 | Field | Setting | Default | Notes |
 | --- | --- | --- | --- |
 | Transport | `EmonCMS.Transport` | `Http` | `Http` (input/post API) or `Mqtt` (EmonCMS MQTT input on the same broker) |
-| URL | `EmonCMS.Url` | | Http |
-| API Key | `EmonCMS.ApiKey` | | Write key. Or `RPDU2MQTT_EMONCMS_APIKEY`. Http |
+| URL | `EmonCMS.Url` | | HTTP |
+| API Key | `EmonCMS.ApiKey` | | Write key. Or `RPDU2MQTT_EMONCMS_APIKEY`. HTTP |
 | Node | `EmonCMS.Node` | `rpdu2mqtt` | Input node name |
 | Input Name Template | `EmonCMS.InputNameTemplate` | `{device}_{source}_{type}` | Blank = full raw identifier |
 | Export Flow Nodes | `EmonCMS.ExportFlowNodes` | on | Send each energy-flow node as an input |
@@ -27,7 +27,7 @@ Turn on with `EmonCMS.Enabled: true` in the config file. The page appears under 
 | MQTT Topic Template | `EmonCMS.MqttTopicTemplate` | `{base}/{node}` | Mqtt. Add `{device}` for one topic per PDU |
 | Node Tags › Include / Exclude | `EmonCMS.NodeTags` | all nodes | |
 
-`EmonCMS.Path` (default `input/post`) sets the API path for Http.
+`EmonCMS.Path` (default `input/post`) sets the API path for HTTP.
 
 ### Template placeholders
 
@@ -43,7 +43,7 @@ Results are lower-cased; non-alphanumeric characters become `_`.
 
 | Button | Action |
 | --- | --- |
-| Test EmonCMS connection | Checks the server and API key (Http) or the broker (Mqtt). |
+| Test EmonCMS connection | Checks the server and API key (HTTP) or the broker (MQTT). |
 | Provision feeds now | Creates and updates feeds. |
 | Delete old inputs / Delete old feeds | Lists inputs or feeds this bridge no longer sends or provisions, and deletes them on confirmation. |
 | Delete all feeds | Deletes every feed this bridge created, and its data. Asks three times. |
@@ -51,7 +51,7 @@ Results are lower-cased; non-alphanumeric characters become `_`.
 
 ## Feeds
 
-Under **Feeds**. Http transport; needs a read/write API key.
+Under **Feeds**. HTTP transport; needs a read/write API key.
 
 ![EmonCMS feed settings](../assets/screenshots/emoncms-feeds.webp)
 

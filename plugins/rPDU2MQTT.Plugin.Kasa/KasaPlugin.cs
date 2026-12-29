@@ -62,11 +62,11 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
     private KasaSettings Current(Config c)
     {
         if (c.Plugins is null || !c.Plugins.TryGetValue(Id, out var raw) || raw is null) return settings;
-        var print = $"{c.Network.IpVersion}|{(raw is string str ? str : JsonSerializer.Serialize(raw))}";
+        var print = $"{c.Network.IPVersion}|{(raw is string str ? str : JsonSerializer.Serialize(raw))}";
         var seen = parsed;
         if (seen.Print == print) return seen.Settings;
         var next = (KasaSettings)PluginConfigBinder.Bind(new KasaPlugin(connect), Id, c.Plugins);
-        foreach (var d in next.Devices) d.IPv6First = IpConnect.IPv6First(d.IpVersion, c.Network.IpVersion);
+        foreach (var d in next.Devices) d.IPv6First = IPConnect.IPv6First(d.IPVersion, c.Network.IPVersion);
         parsed = (print, next);
         return next;
     }

@@ -26,10 +26,10 @@ The plugin is off by default and does not load until enabled.
 | ID | `Devices[].Id` | |
 | Enabled | `Devices[].Enabled` | on |
 | Host | `Devices[].Host` | |
-| IP Version | `Devices[].IpVersion`: `Inherit`, `PreferIPv4`, `PreferIPv6` | `Inherit` |
+| IP Version | `Devices[].IPVersion`: `Inherit`, `PreferIPv4`, `PreferIPv6` | `Inherit` |
 | Protocol | `Devices[].Protocol`: `Auto`, `Legacy`, `Klap` | `Auto` |
-| Username | `Devices[].Username`: TP-Link account email; Auto or Klap only | |
-| Password | `Devices[].Password`; Auto or Klap only | |
+| Username | `Devices[].Username`: TP-Link account email; Auto or KLAP only | |
+| Password | `Devices[].Password`; Auto or KLAP only | |
 | Actions Enabled | `Devices[].ActionsEnabled`: off is monitor only | off |
 
 - **Test** reads each device's model, firmware, protocol and outlet count.

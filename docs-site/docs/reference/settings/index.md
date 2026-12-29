@@ -9,7 +9,7 @@ Every setting in `config.yaml`, one page per top-level section, generated from `
 | Section | Settings |
 | --- | --- |
 | [MQTT](mqtt.md) | 23 |
-| [Pdus](pdus.md) | 16 |
+| [PDUs](pdus.md) | 16 |
 | [Home Assistant](homeassistant.md) | 17 |
 | [Overrides](overrides.md) | 38 |
 | [Debug](debug.md) | 3 |

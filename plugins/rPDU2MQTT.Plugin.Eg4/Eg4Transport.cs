@@ -47,7 +47,7 @@ public sealed class Eg4ModbusTransport(string host, int port, int unit, bool rtu
         {
             if (stream is null)
             {
-                client = await IpConnect.ConnectAsync(host, port, ipv6First, ct);
+                client = await IPConnect.ConnectAsync(host, port, ipv6First, ct);
                 stream = client.GetStream();
             }
             pending.Clear();
@@ -135,7 +135,7 @@ public sealed class Eg4DongleTransport(string host, int port, string dongleSeria
         {
             if (stream is null)
             {
-                var c = await IpConnect.ConnectAsync(host, port, ipv6First, ct);
+                var c = await IPConnect.ConnectAsync(host, port, ipv6First, ct);
                 try
                 {
                     client = c;

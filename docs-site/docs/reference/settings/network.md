@@ -11,4 +11,4 @@ Network connections.
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
 | `Network` | object |  | Network connections. |
-| `Network.IpVersion` | one of `Auto`, `PreferIPv4`, `PreferIPv6` | `Auto` | Tried first; the other is the fallback. Auto: IPv4 first. Used by Modbus TCP, EG4, Kasa and Tigo. |
+| `Network.IPVersion` | one of `Auto`, `PreferIPv4`, `PreferIPv6` | `Auto` | Tried first; the other is the fallback. Auto: IPv4 first. Used by Modbus TCP, EG4, Kasa and Tigo. |

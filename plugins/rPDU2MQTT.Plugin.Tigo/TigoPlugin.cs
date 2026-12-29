@@ -60,11 +60,11 @@ public sealed class TigoPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
     private TigoSettings Current(Config cfg)
     {
         if (cfg.Plugins is null || !cfg.Plugins.TryGetValue(Id, out var raw) || raw is null) return settings;
-        var print = $"{cfg.Network.IpVersion}|{(raw is string str ? str : JsonSerializer.Serialize(raw))}";
+        var print = $"{cfg.Network.IPVersion}|{(raw is string str ? str : JsonSerializer.Serialize(raw))}";
         if (print == settingsSeen) return settings;
         settingsSeen = print;
         PluginConfigBinder.Bind(this, Id, cfg.Plugins);
-        foreach (var c in settings.Connections) c.IPv6First = IpConnect.IPv6First(c.IpVersion, cfg.Network.IpVersion);
+        foreach (var c in settings.Connections) c.IPv6First = IPConnect.IPv6First(c.IPVersion, cfg.Network.IPVersion);
         return settings;
     }
 
@@ -246,7 +246,7 @@ public sealed class TigoPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
             {
                 using var t = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 t.CancelAfter(TimeSpan.FromSeconds(4));
-                using var client = await IpConnect.ConnectAsync(c.Host.Trim(), c.Port, c.IPv6First, t.Token);
+                using var client = await IPConnect.ConnectAsync(c.Host.Trim(), c.Port, c.IPv6First, t.Token);
                 var r = Runners().FirstOrDefault(x => string.Equals(x.Settings.Id, c.Id, StringComparison.OrdinalIgnoreCase));
                 if (r is null) { ok = false; results.Add($"{c.Id}: {c.Host}:{c.Port} reachable, not read yet"); continue; }
                 var state = State(r, DateTime.UtcNow);

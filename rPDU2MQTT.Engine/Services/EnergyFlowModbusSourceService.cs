@@ -146,7 +146,7 @@ public sealed class EnergyFlowModbusSourceService : BackgroundService, IFlowValu
 
         var periodKey = CurrentPeriodKey(nowUtc);
 
-        ReadBatch(conn.Host, conn.Port, conn.UnitId, framing, conn.TimeoutMs, forConn.Select(f => f.Source).ToList(), IpConnect.IPv6First(cfg.Network.IpVersion),
+        ReadBatch(conn.Host, conn.Port, conn.UnitId, framing, conn.TimeoutMs, forConn.Select(f => f.Source).ToList(), IPConnect.IPv6First(cfg.Network.IPVersion),
             onValue: (src, value) =>
             {
                 // Same check the MQTT ingest applies (#340): a register declared as a daily counter has to
@@ -230,7 +230,7 @@ public sealed class EnergyFlowModbusSourceService : BackgroundService, IFlowValu
     private static void ReadBatch(string host, int port, int unitId, string? framing, int timeoutMs, IReadOnlyList<EnergyFlowSource> items, bool ipv6First,
         Action<EnergyFlowSource, double> onValue, Action<EnergyFlowSource, string>? onError = null, Action<string>? onResolved = null)
     {
-        var endpoint = new IPEndPoint(IpConnect.ResolveAsync(host, ipv6First).GetAwaiter().GetResult(), port);
+        var endpoint = new IPEndPoint(IPConnect.ResolveAsync(host, ipv6First).GetAwaiter().GetResult(), port);
         var candidates = FramingCandidates(framing);
         ModbusClient? client = null;
         string chosen = candidates[0];
