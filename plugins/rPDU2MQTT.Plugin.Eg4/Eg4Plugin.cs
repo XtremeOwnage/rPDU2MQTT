@@ -82,7 +82,7 @@ public sealed class Eg4Plugin
         return dup is not null ? $"Two devices share the id '{dup.Key}'." : null;
     }
 
-    private Eg4Settings Current(Config c)
+    internal Eg4Settings Current(Config c)
     {
         if (c.Plugins is null || !c.Plugins.TryGetValue(Id, out var raw) || raw is null) return settings;
         var print = $"{c.Network.IPVersion}|{(raw is string str ? str : JsonSerializer.Serialize(raw))}";

@@ -57,7 +57,7 @@ public sealed class TigoPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
     }
 
     /// <summary>Rebinds settings when the saved config changes.</summary>
-    private TigoSettings Current(Config cfg)
+    internal TigoSettings Current(Config cfg)
     {
         if (cfg.Plugins is null || !cfg.Plugins.TryGetValue(Id, out var raw) || raw is null) return settings;
         var print = $"{cfg.Network.IPVersion}|{(raw is string str ? str : JsonSerializer.Serialize(raw))}";

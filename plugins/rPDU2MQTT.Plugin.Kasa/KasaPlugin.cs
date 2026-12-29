@@ -59,7 +59,7 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
     }
 
     /// <summary>Settings from <paramref name="c"/>, parsed once per section.</summary>
-    private KasaSettings Current(Config c)
+    internal KasaSettings Current(Config c)
     {
         if (c.Plugins is null || !c.Plugins.TryGetValue(Id, out var raw) || raw is null) return settings;
         var print = $"{c.Network.IPVersion}|{(raw is string str ? str : JsonSerializer.Serialize(raw))}";
