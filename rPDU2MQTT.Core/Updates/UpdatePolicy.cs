@@ -1,3 +1,5 @@
+using System.ComponentModel;
+
 namespace rPDU2MQTT.Updates;
 
 /// <summary>
@@ -7,10 +9,12 @@ namespace rPDU2MQTT.Updates;
 /// </summary>
 public enum UpdatePolicy
 {
-    /// <summary>Only newer patches on the same <c>MAJOR.MINOR</c> line (e.g. 1.2.3 → 1.2.9).</summary>
+    [Description("Fixes only, such as 1.2.3 to 1.2.9.")]
     Patch,
-    /// <summary>Newer patches or minors within the same <c>MAJOR</c> line (e.g. 1.2.3 → 1.5.0). No breaking changes.</summary>
+
+    [Description("Fixes and new features, such as 1.2.3 to 1.5.0. No breaking changes.")]
     Minor,
-    /// <summary>Any newer release, including a new major (e.g. 1.2.3 → 2.0.0). May include breaking changes.</summary>
+
+    [Description("Any newer release, such as 1.2.3 to 2.0.0. May need changes to your configuration.")]
     Major,
 }

@@ -100,7 +100,7 @@ public static partial class LocationMigration
             if (floor is null || floor.Kind != LocationKind.Floor) { skipped.Add(new($"tag '{m.Tag}'", "No floor was chosen for it.")); continue; }
 
             var id = IdFor(m.Tag);
-            if (id.Length == 0) { skipped.Add(new($"tag '{m.Tag}'", "It has no letters or digits to make an id from.")); continue; }
+            if (id.Length == 0) { skipped.Add(new($"tag '{m.Tag}'", "It has no letters or digits to make an ID from.")); continue; }
             if (index[id] is { } existing)
             {
                 target[m.Tag] = existing.Id;

@@ -21,7 +21,7 @@ A new place's id follows its first name. Deleting a place clears every reference
 
 ## Climate
 
-Not inherited: a room reads only the sensors picked for it. A Climate entry is a sensor id, or a node id for a PDU probe. Published on `location:<id>` as `temperature` and `humidity`, with Home Assistant sensors on the place's device. Unknown values are left out.
+Not inherited: a room reads only the sensors picked for it. A Climate entry is a sensor ID, or a node ID for a PDU probe. Published on `location:<id>` as `temperature` and `humidity`, with Home Assistant sensors on the place's device. Unknown values are left out.
 
 ```yaml
 Plugins:

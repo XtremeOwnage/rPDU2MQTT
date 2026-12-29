@@ -77,8 +77,8 @@ public class LocalHistoryImportTests : IDisposable
     [Fact]
     public void AFeedReadKeepsItsRealPointsInOrder_AndDropsTheGaps()
     {
-        var points = EmonCmsWire.Points("[[3000,3.5],[1000,null],[2000,\"2\"],[4000,1]]");
+        var points = EmonCMSWire.Points("[[3000,3.5],[1000,null],[2000,\"2\"],[4000,1]]");
         Assert.Equal([(2000L, 2d), (3000L, 3.5), (4000L, 1d)], points);
-        Assert.Empty(EmonCmsWire.Points("{\"success\":false}"));
+        Assert.Empty(EmonCMSWire.Points("{\"success\":false}"));
     }
 }

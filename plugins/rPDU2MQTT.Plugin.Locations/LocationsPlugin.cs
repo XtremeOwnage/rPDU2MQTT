@@ -42,14 +42,14 @@ public sealed class LocationsPlugin : IIntegration, IConfigurablePlugin, IEntity
     private IPluginStore store = new NullPluginStore();
     public void UseStore(IPluginStore store) => this.store = store;
 
-    private HaSyncRunner? runner;
+    private HASyncRunner? runner;
     private ISingleOwnerLease? lease;
     public void UseLease(ISingleOwnerLease lease) { this.lease = lease; StartRunner(); }
 
     private void StartRunner()
     {
         if (host is not { } h || lease is null || runner is not null) return;
-        runner = new HaSyncRunner(Endpoints, () => h.Config, lease);
+        runner = new HASyncRunner(Endpoints, () => h.Config, lease);
         runner.Start();
     }
 

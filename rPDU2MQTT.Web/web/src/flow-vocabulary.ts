@@ -112,10 +112,10 @@ export function dcSide(kindOf: (id: string) => string | undefined, links: any[])
 }
 
 // How an unmeasured node is valued — mirrors [AllowedValues] on EnergyFlowNode.Mode.
-export const NODE_MODES: [string, string, string][] = [
-  ['none', 'None (nothing inferred)', 'No data unless it has its own reading or children. The default for a new node.'],
-  ['auto', 'Auto (aggregate)', 'The sum of its children. If it is the only feeder of a node, what that node uses. With several unmeasured feeders, set one of them to residual.'],
-  ['static', 'Static (fixed value)', 'A fixed leaf valued at the number you enter (still superseded by a bound live source). Reveals the Fixed value field.'],
-  ['residual', 'Residual (untracked feeder)', 'Whatever the node it feeds still needs after its measured feeders. Use it for the feeder you cannot measure.'],
-  ['untracked', 'Untracked (child of a measured parent)', 'Place under a parent that has a measured total (a bound source or fixed value): shows the slice of that total its tracked siblings don’t account for. Contributes nothing if the parent has no measured total.'],
+export const NODE_MODES: [string, string][] = [
+  ['none', 'None (nothing inferred)'],
+  ['auto', 'Auto (aggregate)'],
+  ['static', 'Static (fixed value)'],
+  ['residual', 'Residual (untracked feeder)'],
+  ['untracked', 'Untracked (child of a measured parent)'],
 ];

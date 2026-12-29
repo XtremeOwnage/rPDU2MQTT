@@ -36,7 +36,7 @@ The edit list for adding a destination — say InfluxDB — before this work:
 | `ConfigurationFaults.cs` | required-field check |
 | `StartupSummary.cs` | banner line |
 | `StatusReporter.cs` | component report |
-| `GuiService.cs` | test endpoint |
+| `GUIService.cs` | test endpoint |
 | `web/src/actions.ts` | test button |
 | `config-form.ts` | nav group + icon |
 | `crd.yaml` ×2, `schema.fixture.json` | regenerate |
@@ -111,7 +111,7 @@ only thing that knows what it would publish today, so it owns the clean-up.
 ### Actions, and how a plugin reaches the API
 
 Roughly half the GUI's endpoints are integration-specific — `/api/emoncms/provision-feeds`,
-`/api/modbus/scan`, `/api/mqtt/topics`, `/api/ha/orphans/clear` — each hand-written into `GuiService` and
+`/api/modbus/scan`, `/api/mqtt/topics`, `/api/ha/orphans/clear` — each hand-written into `GUIService` and
 hand-wired to a button in `actions.ts`. A plugin declares actions instead, and the host exposes every one of
 them on `/api/integrations/{id}/{action}`.
 

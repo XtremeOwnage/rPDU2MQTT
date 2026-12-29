@@ -147,7 +147,7 @@ EnergyFlow:
 
 - **Define tag**: name and description. Declaring is optional.
 - The table lists each tag, what carries it, and which destinations filter on it.
-- **Tags for PDUs and outlets**: rules matched by node id with `*`, for example `outlet:rack_pdu_1:*`. Per-PDU and per-outlet tags are on [Vertiv rPDU](../vertiv/index.md).
+- **Tags for PDUs and outlets**: rules matched by node ID with `*`, for example `outlet:rack_pdu_1:*`. Per-PDU and per-outlet tags are on [Vertiv rPDU](../vertiv/index.md).
 - Destination filters: `EnergyFlow.MqttExportTags`, `HomeAssistant.EnergyDashboard.NodeTags`, `Prometheus.NodeTags`, `EmonCMS.NodeTags`. `Exclude` wins over `Include`.
 
 ```yaml

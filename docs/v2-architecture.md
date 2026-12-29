@@ -38,13 +38,13 @@ built yet — it's the plan to review and steer before code churn.
 ## Current architecture (v1.x) and why it must change
 
 ```
-Program.cs ─ Host ─ DI singletons: Config, IHiveMQClient, PDU, PduApiHandler
+Program.cs ─ Host ─ DI singletons: Config, IHiveMQClient, PDU, PDUAPIHandler
                      hosted services (all share the one PDU + broker):
                        MQTTPublishingService ─┐
                        PrometheusExportService ├─ each calls PDU.GetRootData_Public() (shared cache)
                        EmonCmsExportService    │
                        HomeAssistantDiscovery ─┘
-                     GuiService (embedded web UI + REST-ish endpoints)
+                     GUIService (embedded web UI + REST-ish endpoints)
 ```
 
 Limitations for v2.0:

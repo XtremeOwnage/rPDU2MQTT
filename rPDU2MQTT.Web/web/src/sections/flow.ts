@@ -1407,7 +1407,7 @@ export function addFlowSection(nav: any, sections: any, fixed?: FixedFlow) {
         g.addEventListener('dblclick', (e: any) => {
           e.preventDefault();
           const node = customNodes.find((n: any) => n.Id === c.id); if (!node) return;
-          const next = window.prompt(`Rename “${node.Label || node.Id}” (id ${node.Id} is unchanged)`, node.Label || node.Id);
+          const next = window.prompt(`Rename “${node.Label || node.Id}” (ID ${node.Id} is unchanged)`, node.Label || node.Id);
           if (next == null) return; // cancelled
           node.Label = next.trim() || node.Id;
           toast(`Renamed to ${node.Label}. Save the hierarchy to keep it.`, true);

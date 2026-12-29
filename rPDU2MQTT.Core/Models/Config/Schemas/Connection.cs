@@ -33,9 +33,9 @@ public class Connection
     /// (e.g. <see cref="MqttConnection"/>: mqtt/mqtts/ws/wss) can narrow the allowed values.
     /// </summary>
     [YamlMember(Alias = "Scheme", DefaultValuesHandling = DefaultValuesHandling.OmitNull)]
-    [Display(Name = "Connection Scheme", Description = "http or https.")]
+    [Display(Name = "Connection Scheme", Description = "How to reach the device.")]
     [Description("Default connection scheme.")]
-    [AllowedValues("http", "https")]
+    [Choices(typeof(HttpScheme))]
     public virtual string? Scheme { get; set; }
 
     [DefaultValue(true)]

@@ -1,6 +1,7 @@
 // Schema-driven config form, nav, and build().
 import { ensure, el, btn, busyButton, activate, slug, api, toast, navLink, navLabel, navMatches } from './helpers.js';
 import { templateHelp } from './template-field.js';
+import { choiceHelp } from './choices.js';
 import { state } from './state.js';
 import { expectRestart } from './realtime.js';
 import { registerField, clearFieldRegistry, refreshDirty, onDirty, changeCountFor } from './dirty.js';
@@ -61,8 +62,6 @@ function choicePicker(current: () => string, set: (v: string) => void): any {
   return wrap;
 }
 
-const choiceHelp = (node: any, v: string): string => node.enumDescriptions?.[(node.enumValues || []).indexOf(v)] || '';
-
 function scalarInput(node: any, obj: any): any {
   const touched = () => refreshDirty();
   let el: any;
@@ -83,7 +82,7 @@ function scalarInput(node: any, obj: any): any {
     choices.forEach((v: string) => {
       const o = document.createElement('option');
       o.value = v;
-      o.textContent = v === '' ? '(default)' : (node.enumLabels?.[v] ?? CHOICE_LABELS[v] ?? v) + ((node.enumValues || []).includes(v) ? '' : ' — not recognised');
+      o.textContent = v === '' ? (node.default ? `(default: ${node.enumLabels?.[node.default] ?? node.default})` : '(default)') : (node.enumLabels?.[v] ?? v) + ((node.enumValues || []).includes(v) ? '' : ' — not recognised');
       o.title = choiceHelp(node, v);
       el.appendChild(o);
     });
@@ -204,7 +203,7 @@ function radioGroup(node: any, obj: any) {
     input.type = 'radio'; input.name = name; input.value = v;
     input.checked = current() === v;
     input.onchange = () => { if (input.checked) { obj[node.key] = v; refreshDirty(); runVisibilitySyncs(); } };
-    const text = document.createElement('span'); text.textContent = humanise(v);
+    const text = document.createElement('span'); text.textContent = node.enumLabels?.[v] ?? humanise(v);
     lab.appendChild(input); lab.appendChild(text);
     // Info mark carrying the choice's explanation.
     if (why) {
@@ -474,9 +473,6 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
 ];
 /** Old plugin group titles and where they moved. */
 const NAV_GROUP_ALIASES: Record<string, string> = { 'Energy Flow': 'Energy Setup' };
-
-// Display text for choices whose saved value is not in all-caps form.
-const CHOICE_LABELS: Record<string, string> = { Http: 'HTTP', Mqtt: 'MQTT', Oidc: 'OIDC', Klap: 'KLAP', Tcp: 'TCP', RtuOverTcp: 'RTU over TCP', GridBoss: 'GridBOSS', };
 
 // Display-label fixes, keyed by schema section key.
 const LABEL_OVERRIDES: Record<string, string> = { Pdus: 'Vertiv rPDU', Api: 'API', Gui: 'GUI', Modbus: 'Modbus TCP', HomeAssistant: 'Home Assistant' };

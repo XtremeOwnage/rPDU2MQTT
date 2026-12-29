@@ -17,7 +17,7 @@ Make readings available to Prometheus.
 | `Prometheus.NodeTags.Exclude` | list |  | Never send nodes with any of these tags, even if Include matches. |
 | `Prometheus.Port` | int | `9184` | Port the /metrics endpoint listens on (Exporter). |
 | `Prometheus.MetricNameTemplate` | string | `rpdu2mqtt_{type}` | Template for Prometheus metric names. Placeholders: {type}, {device}, {source} (a.k.a. {outlet}), {units}. e.g. 'rpdu2mqtt_{type}' -> rpdu2mqtt_realpower; 'pdu_{device}_{type}' -> pdu_rack_pdu_1_realpower. (device/source/units are also emitted as labels.) |
-| `Prometheus.Labels` | list |  | Labels attached to every exported metric. Available: device, device_name (the device's display name), source, name (the outlet/entity's display name), number, type, type_name (the measurement said in English, e.g. 'Real Power'), units, instance (PDU instance key), hierarchy (the energy-flow tier feeding it). Changing this changes every metric's label set. |
+| `Prometheus.Labels` | list |  | Labels attached to every exported metric. Changing this changes every metric's label set. |
 | `Prometheus.Pushgateway` | object |  | Push metrics to a Prometheus Pushgateway. |
 | `Prometheus.Pushgateway.Enabled` | bool | `false` | Push metrics to a Pushgateway. |
 | `Prometheus.Pushgateway.Url` | string |  | Pushgateway endpoint, e.g. http://pushgateway:9091/metrics. |

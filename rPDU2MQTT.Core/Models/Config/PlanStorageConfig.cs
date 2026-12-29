@@ -31,7 +31,7 @@ public class PlanObjectStoreConfig
     [Description("The region requests are signed for. Most self-hosted stores accept 'us-east-1'.")]
     public string Region { get; set; } = "us-east-1";
 
-    [Description("Access key id.")]
+    [Description("Access key ID.")]
     public string AccessKeyId { get; set; } = "";
 
     [YamlMember(DefaultValuesHandling = DefaultValuesHandling.OmitNull)]

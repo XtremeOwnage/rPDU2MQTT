@@ -14,6 +14,7 @@ import { sparkline } from './charts.js';
 import { analyse } from './circuit-finder.js';
 import { circuitSession } from './circuit-session.js';
 import { searchSelect } from './search-select.js';
+import { choiceHelp, choiceLine, schemaAt } from './choices.js';
 import { makeMenu } from './context-menu.js';
 import { tagInput } from './tags.js';
 import { pdfDocument, pdfPage, pdfTextWidth, pdfWrap } from './pdf.js';
@@ -44,7 +45,7 @@ export async function fetchPluginPage(integration: string, id: string): Promise<
 }
 
 export const pluginPageHost = () => ({ api, btn, el, ensure, toast, state, refreshDirty, saveConfig, openHistorySheet, busyInSection, timelineStrip, stepToFit,
-  openSheet, closeSheet, svgEl, formatMeasure, sparkline, analyse, circuitSession, searchSelect, makeMenu, saveFile, tagInput, busyButton,
+  openSheet, closeSheet, svgEl, formatMeasure, sparkline, analyse, circuitSession, searchSelect, choiceLine, choiceHelp, schemaAt, makeMenu, saveFile, tagInput, busyButton,
   pdf: { document: pdfDocument, page: pdfPage, textWidth: pdfTextWidth, wrap: pdfWrap },
   followRange, rangeMoment, goLive: () => setRange(LIVE),
   pages: () => pluginPages,

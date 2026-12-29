@@ -69,7 +69,7 @@ export function openCreateNodeDialog(bindings: PickedBinding[], suggestedId: str
   body.appendChild(el('div', { class: 'desc', text: `A node with a binding for each of the ${bindings.length} selected reading(s). It opens in the node editor, and nothing is saved until you press Save there.` }));
 
   const bar = el('div', { class: 'ld-toolbar' });
-  const idIn = el('input', { type: 'text', value: suggestedId, placeholder: 'id (e.g. gridboss)' }) as HTMLInputElement;
+  const idIn = el('input', { type: 'text', value: suggestedId, placeholder: 'ID (e.g. gridboss)' }) as HTMLInputElement;
   const labIn = el('input', { type: 'text', placeholder: 'label (e.g. Grid Boss)' }) as HTMLInputElement;
   const kindSel = el('select', { style: { width: 'auto' } }) as HTMLSelectElement;
   NODE_KINDS.forEach(([v, label]) => kindSel.appendChild(el('option', { value: v, text: label })));
@@ -108,8 +108,8 @@ export function openCreateNodeDialog(bindings: PickedBinding[], suggestedId: str
 
   create.onclick = () => {
     const id = (idIn.value || '').trim();
-    if (!id) { err.textContent = 'An id is required.'; return; }
-    if (nodes.some((n: any) => n.Id === id)) { err.textContent = 'That id already exists.'; return; }
+    if (!id) { err.textContent = 'An ID is required.'; return; }
+    if (nodes.some((n: any) => n.Id === id)) { err.textContent = 'That ID already exists.'; return; }
     // 'none': the node is valued by the bindings it was created with.
     const node: any = { Id: id, Label: (labIn.value || '').trim() || id, Mode: 'none', Sources: sources };
     if (kindSel.value !== 'node') node.Kind = kindSel.value;

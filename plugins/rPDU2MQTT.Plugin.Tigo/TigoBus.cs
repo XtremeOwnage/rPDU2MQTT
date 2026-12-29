@@ -1,11 +1,13 @@
+using System.ComponentModel;
+
 namespace rPDU2MQTT.Plugin.Tigo;
 
 public enum TigoMode
 {
-    /// <summary>Read-only beside a CCA; never transmits.</summary>
+    [Description("A CCA is on the bus. Reads its traffic and sends nothing.")]
     Listen,
 
-    /// <summary>Polls the TAP in place of a CCA; no commissioning or RSD release.</summary>
+    [Description("There is no CCA. Asks the TAP directly. Do not use it with a CCA connected.")]
     Poll,
 }
 
@@ -33,7 +35,7 @@ public sealed class TigoBus
     private bool echoPossible;
     private int behind;
 
-    public TigoBus(TigoMode mode, ushort? gatewayId = null, double ampsScale = TapPackets.DefaultAmpsScale, DateTime? startedUtc = null)
+    public TigoBus(TigoMode mode, ushort? gatewayId = null, double ampsScale = TAPPackets.DefaultAmpsScale, DateTime? startedUtc = null)
     {
         this.mode = mode;
         this.ampsScale = ampsScale;
@@ -90,16 +92,16 @@ public sealed class TigoBus
         }
     }
 
-    public void OnFrame(TapFrame frame, DateTime nowUtc)
+    public void OnFrame(TAPFrame frame, DateTime nowUtc)
     {
         lock (gate)
         {
             Frames++;
             LastFrameUtc = nowUtc;
-            if (!frame.FromTap && mode == TigoMode.Poll && frame.Type == TapFrames.Poll)
+            if (!frame.FromTap && mode == TigoMode.Poll && frame.Type == TAPFrames.Poll)
             {
                 // The gateway may echo the bridge's own poll, once.
-                if (echoPossible && frame.Payload.AsSpan().SequenceEqual(TapPackets.PollPayload(requestedPacket))) echoPossible = false;
+                if (echoPossible && frame.Payload.AsSpan().SequenceEqual(TAPPackets.PollPayload(requestedPacket))) echoPossible = false;
                 else
                 {
                     OtherController = true;
@@ -109,30 +111,30 @@ public sealed class TigoBus
                 }
             }
             // Enumeration frames carry address 0.
-            if (frame.Type is TapFrames.Poll or TapFrames.PollResponse && frame.GatewayId != 0)
+            if (frame.Type is TAPFrames.Poll or TAPFrames.PollResponse && frame.GatewayId != 0)
                 GatewayId = mode == TigoMode.Poll ? GatewayId ?? frame.GatewayId : frame.GatewayId;
             // A TAP answering a probe.
-            if (frame.FromTap && frame.Type == TapFrames.ProbeResponse && frame.GatewayId != 0 && mode == TigoMode.Poll && GatewayId is null)
+            if (frame.FromTap && frame.Type == TAPFrames.ProbeResponse && frame.GatewayId != 0 && mode == TigoMode.Poll && GatewayId is null)
             {
                 GatewayId = frame.GatewayId;
                 awaitingSince = DateTime.MinValue;
             }
             if (!frame.FromTap || (mode == TigoMode.Poll && frame.GatewayId != GatewayId)) return;
 
-            if (frame.Type == TapFrames.PollResponse) Answer(frame, nowUtc);
-            else if (frame.Type == TapFrames.CommandResponse && TapPackets.Command(frame.Payload) is { } cmd)
+            if (frame.Type == TAPFrames.PollResponse) Answer(frame, nowUtc);
+            else if (frame.Type == TAPFrames.CommandResponse && TAPPackets.Command(frame.Payload) is { } cmd)
             {
                 var paging = nodeTablePage is not null;
-                if (cmd.Subcommand == 0x0027 && TapPackets.NodeTable(cmd.Body) is { } page) NodeTablePage(frame.GatewayId, cmd.Body, page);
+                if (cmd.Subcommand == 0x0027 && TAPPackets.NodeTable(cmd.Body) is { } page) NodeTablePage(frame.GatewayId, cmd.Body, page);
                 if (paging && cmd.Subcommand == 0x0027) awaitingSince = DateTime.MinValue;
             }
         }
     }
 
-    private void Answer(TapFrame frame, DateTime nowUtc)
+    private void Answer(TAPFrame frame, DateTime nowUtc)
     {
-        if (TapPackets.ParseResponse(frame.Payload) is not { } parsed) return;
-        if (TapPackets.Split(parsed.Packets) is not { } packets) return;
+        if (TAPPackets.ParseResponse(frame.Payload) is not { } parsed) return;
+        if (TAPPackets.Split(parsed.Packets) is not { } packets) return;
         LastAnswerUtc = nowUtc;
 
         if (mode == TigoMode.Poll && awaitingSince != DateTime.MinValue && nodeTablePage is null)
@@ -153,16 +155,16 @@ public sealed class TigoBus
         {
             switch (p.Type)
             {
-                case 0x31 when TapPackets.Power(p.Data, ampsScale) is { } power:
+                case 0x31 when TAPPackets.Power(p.Data, ampsScale) is { } power:
                     PowerReports++;
                     var serial = serials.TryGetValue((frame.GatewayId, p.NodeId), out var s) ? s : Unnamed(frame.GatewayId, p.NodeId);
                     var count = readings.TryGetValue(serial, out var prev) ? prev.Reports + 1 : 1;
                     readings[serial] = new OptimizerReading(serial, frame.GatewayId, p.NodeId, power, nowUtc, count);
                     break;
-                case 0x27 when TapPackets.NodeTable(p.Data) is { } page:
+                case 0x27 when TAPPackets.NodeTable(p.Data) is { } page:
                     NodeTablePage(frame.GatewayId, p.Data, page);
                     break;
-                case 0x09 when TapPackets.Topology(p.Data) is { } named:
+                case 0x09 when TAPPackets.Topology(p.Data) is { } named:
                     Name(frame.GatewayId, named);
                     break;
             }
@@ -214,7 +216,7 @@ public sealed class TigoBus
                 if (nowUtc - lastPoll < pollEvery) return null;
                 lastPoll = nowUtc;
                 awaitingSince = nowUtc;
-                return TapFrames.Encode(ProbeIds[probes++ % ProbeIds.Length], TapFrames.Probe, []);
+                return TAPFrames.Encode(ProbeIds[probes++ % ProbeIds.Length], TAPFrames.Probe, []);
             }
 
             if (nodeTablePage is null && nowUtc - lastNodeTable >= NodeTableEvery) nodeTablePage = 0;
@@ -222,7 +224,7 @@ public sealed class TigoBus
             {
                 awaitingSince = nowUtc;
                 dsn = (byte)(dsn is 0 or 0xFE ? 1 : dsn + 1);
-                return TapFrames.Encode(gw, TapFrames.Command, TapPackets.NodeTableRequest(dsn, start));
+                return TAPFrames.Encode(gw, TAPFrames.Command, TAPPackets.NodeTableRequest(dsn, start));
             }
 
             if (nowUtc - lastPoll < pollEvery) return null;
@@ -231,7 +233,7 @@ public sealed class TigoBus
             requestedPacket = nextPacket;
             echoPossible = true;
             Polls++;
-            return TapFrames.Encode(gw, TapFrames.Poll, TapPackets.PollPayload(nextPacket));
+            return TAPFrames.Encode(gw, TAPFrames.Poll, TAPPackets.PollPayload(nextPacket));
         }
     }
 }

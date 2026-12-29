@@ -28,7 +28,7 @@ export function addNodeTrendsSection(nav: any, sections: any) {
   const search = el('input', { class: 'trend-search' }) as HTMLInputElement;
   search.type = 'search';
   search.placeholder = 'Filter nodes';
-  search.title = 'Show only the nodes whose name, id or tags contain this text.';
+  search.title = 'Show only the nodes whose name, ID or tags contain this text.';
   const listTools = el('div', { class: 'nt-tools' });
   const searchRow = el('div', { class: 'nt-search' }, search, listTools);
   const picker = el('div', { class: 'nt-list' });

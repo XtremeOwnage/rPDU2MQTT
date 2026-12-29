@@ -8,12 +8,12 @@ namespace rPDU2MQTT.Plugin.Vertiv;
 public sealed class VertivPlugin : IIntegration, IStatusProvider, IDeviceSourcePlugin, IDeviceControlPlugin, IPduInstanceProvider
 {
     private ISnapshotCache? snapshots;
-    private PduInstanceRegistry? registry;
+    private PDUInstanceRegistry? registry;
 
     public IPduInstances Attach(Config cfg, ISnapshotCache snapshots)
     {
         this.snapshots = snapshots;
-        return registry = new PduInstanceRegistry(cfg, new PduInstanceFactory(cfg));
+        return registry = new PDUInstanceRegistry(cfg, new PDUInstanceFactory(cfg));
     }
 
     public string InstanceId => registry?.PrimaryId ?? Config.DefaultInstanceKey;

@@ -79,7 +79,6 @@ public class MQTTConfig
     /// </summary>
     [DefaultValue(MessageTimestampMode.None)]
     [YamlMember(Alias = "MessageTimestamp", DefaultValuesHandling = DefaultValuesHandling.OmitNull)]
-    [Display(Name = "Message Timestamp", Description = "Send the time each reading was taken. None sends the value only. UserProperty adds an MQTT v5 'timestamp' property; some brokers and clients disconnect when they see one, so test it first. Payload sends {\"value\": …, \"timestamp\": …} instead of the bare value; Home Assistant discovery is adjusted to match.")]
-    [AllowedValues("None", "UserProperty", "Payload")]
+    [Display(Name = "Message Timestamp", Description = "Send the time each reading was taken.")]
     public MessageTimestampMode MessageTimestamp { get; set; } = MessageTimestampMode.None;
 }

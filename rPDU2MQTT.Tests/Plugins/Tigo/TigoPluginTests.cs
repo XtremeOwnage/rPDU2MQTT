@@ -17,13 +17,13 @@ public class TigoPluginTests
     [Fact]
     public void TheCrcMatchesOpenTapToX()
         // Regression vector from openTAPtoX.
-        => Assert.Equal(0x1A06, TapFrames.Crc(Convert.FromHexString("00000014372492661235")));
+        => Assert.Equal(0x1A06, TAPFrames.Crc(Convert.FromHexString("00000014372492661235")));
 
     [Fact]
     public void AFrameSurvivesTheRoundTrip_WithEveryEscapedByteInIt()
     {
         byte[] payload = [0x7E, 0x24, 0x23, 0x25, 0xA4, 0xA3, 0xA5, 0x00, 0x08, 0x07];
-        var wire = TapFrames.Encode(Gw, TapFrames.PollResponse, payload, fromTap: true);
+        var wire = TAPFrames.Encode(Gw, TAPFrames.PollResponse, payload, fromTap: true);
         Assert.Equal([0x00, 0xFF, 0xFF, 0x7E, 0x07], wire[..5]);
         Assert.Equal([0x7E, 0x08], wire[^2..]);
         // No unescaped 0x7E between the markers.
@@ -31,27 +31,27 @@ public class TigoPluginTests
         for (var i = 0; i < inner.Length; i++)
             if (inner[i] == 0x7E) { Assert.InRange(inner[i + 1], 0, 6); i++; }
 
-        var frame = Assert.Single(new TapFramer().Push(wire));
+        var frame = Assert.Single(new TAPFramer().Push(wire));
         Assert.True(frame.FromTap);
         Assert.Equal(Gw, frame.GatewayId);
-        Assert.Equal(TapFrames.PollResponse, frame.Type);
+        Assert.Equal(TAPFrames.PollResponse, frame.Type);
         Assert.Equal(payload, frame.Payload);
     }
 
     [Fact]
     public void TheFramer_JoinsSplitReads_DropsAHalfFrameAndRejectsABadCrc()
     {
-        var a = TapFrames.Encode(Gw, TapFrames.Poll, TapPackets.PollPayload(0x1234));
-        var b = TapFrames.Encode(Gw, TapFrames.PollResponse, [0xFF, 0xFF, 0x01, 0x00, 0x05], fromTap: true);
-        var bad = TapFrames.Encode(Gw, TapFrames.Poll, TapPackets.PollPayload(1));
+        var a = TAPFrames.Encode(Gw, TAPFrames.Poll, TAPPackets.PollPayload(0x1234));
+        var b = TAPFrames.Encode(Gw, TAPFrames.PollResponse, [0xFF, 0xFF, 0x01, 0x00, 0x05], fromTap: true);
+        var bad = TAPFrames.Encode(Gw, TAPFrames.Poll, TAPPackets.PollPayload(1));
         bad[^4] ^= 0x01;   // corrupt the CRC
 
-        var framer = new TapFramer();
+        var framer = new TAPFramer();
         var stream = a[7..].Concat(a).Concat(bad).Concat(b).ToArray();   // joined mid-frame, then three frames
-        var got = new List<TapFrame>();
+        var got = new List<TAPFrame>();
         foreach (var chunk in stream.Chunk(3)) got.AddRange(framer.Push(chunk));
 
-        Assert.Equal([TapFrames.Poll, TapFrames.PollResponse], got.Select(f => f.Type));
+        Assert.Equal([TAPFrames.Poll, TAPFrames.PollResponse], got.Select(f => f.Type));
         Assert.True(framer.Rejected >= 1);
     }
 
@@ -67,22 +67,22 @@ public class TigoPluginTests
     public void APowerReportDecodes_InputPowerFromInputVoltsAndAmps()
     {
         // 38.2 V in, 40.1 V out, 8.12 A in (1450 counts × 0.0056), 41.7 °C.
-        var r = TapPackets.Power(PowerData(764, 401, 128, 1450, 417))!;
+        var r = TAPPackets.Power(PowerData(764, 401, 128, 1450, 417))!;
         Assert.Equal(38.2, r.VoltsIn, 3);
         Assert.Equal(40.1, r.VoltsOut, 3);
         Assert.Equal(8.12, r.AmpsIn, 3);
         Assert.Equal(41.7, r.TemperatureC, 3);
         Assert.Equal(38.2 * 8.12, r.Watts, 2);
         Assert.Equal(180, r.Rssi);
-        Assert.Null(TapPackets.Power(new byte[12]));
+        Assert.Null(TAPPackets.Power(new byte[12]));
     }
 
     [Fact]
     public void AnAnswerIsReadOnlyWhenItsPacketsAddUp()
     {
         var packet = Packet(0x31, 5, PowerData(700, 700, 100, 1000, 300));
-        Assert.Single(TapPackets.Split(packet)!);
-        Assert.Null(TapPackets.Split([.. packet, 0x31, 0x00]));   // torn tail
+        Assert.Single(TAPPackets.Split(packet)!);
+        Assert.Null(TAPPackets.Split([.. packet, 0x31, 0x00]));   // torn tail
     }
 
     private static byte[] Packet(byte type, ushort node, byte[] data) =>
@@ -99,17 +99,17 @@ public class TigoPluginTests
     private static byte[] Answer(ushort echoed, params byte[][] packets)
         => [0x00, 0x0F, (byte)(echoed >> 8), (byte)echoed, 0x00, 0x10, .. packets.SelectMany(p => p)];
 
-    private static TapFrame FromTap(ushort type, byte[] payload) => new(true, Gw, type, payload);
+    private static TAPFrame FromTap(ushort type, byte[] payload) => new(true, Gw, type, payload);
 
     [Fact]
     public void Listening_NamesEachOptimizerBySerial_EvenWhenItReportedBeforeTheTableArrived()
     {
         var bus = new TigoBus(TigoMode.Listen, startedUtc: T0);
-        bus.OnFrame(new TapFrame(false, Gw, TapFrames.Poll, TapPackets.PollPayload(0x10)), T0);   // the CCA polling
-        bus.OnFrame(FromTap(TapFrames.PollResponse, Answer(0x10, Packet(0x31, 5, PowerData(764, 401, 128, 1450, 417)))), T0);
+        bus.OnFrame(new TAPFrame(false, Gw, TAPFrames.Poll, TAPPackets.PollPayload(0x10)), T0);   // the CCA polling
+        bus.OnFrame(FromTap(TAPFrames.PollResponse, Answer(0x10, Packet(0x31, 5, PowerData(764, 401, 128, 1450, 417)))), T0);
         Assert.Equal(TigoBus.Unnamed(Gw, 5), Assert.Single(bus.Optimizers).Serial);
 
-        bus.OnFrame(FromTap(TapFrames.PollResponse, Answer(0x11, Packet(0x27, 0, NodeTable(0, ("04C05B4000ABCDEF", 5), ("04C05B4000ABCD00", 6))))), T0);
+        bus.OnFrame(FromTap(TAPFrames.PollResponse, Answer(0x11, Packet(0x27, 0, NodeTable(0, ("04C05B4000ABCDEF", 5), ("04C05B4000ABCD00", 6))))), T0);
         var named = Assert.Single(bus.Optimizers);
         Assert.Equal("04C05B4000ABCDEF", named.Serial);
         Assert.Equal(38.2 * 8.12, named.Report.Watts, 2);
@@ -121,9 +121,9 @@ public class TigoPluginTests
     public void Listening_IgnoresEnumerationFrames_WhenLearningTheGatewayId()
     {
         var bus = new TigoBus(TigoMode.Listen, startedUtc: T0);
-        bus.OnFrame(new TapFrame(false, 0, 0x0014, [0x37]), T0);   // the CCA enumerating gateways
-        bus.OnFrame(new TapFrame(true, 0, 0x0015, []), T0);
-        bus.OnFrame(FromTap(TapFrames.PollResponse, Answer(0x10, Packet(0x31, 5, PowerData(764, 401, 128, 1450, 417)))), T0);
+        bus.OnFrame(new TAPFrame(false, 0, 0x0014, [0x37]), T0);   // the CCA enumerating gateways
+        bus.OnFrame(new TAPFrame(true, 0, 0x0015, []), T0);
+        bus.OnFrame(FromTap(TAPFrames.PollResponse, Answer(0x10, Packet(0x31, 5, PowerData(764, 401, 128, 1450, 417)))), T0);
         Assert.Equal(Gw, bus.GatewayId);
         Assert.Single(bus.Optimizers);
         Assert.NotNull(bus.LastAnswerUtc);
@@ -136,27 +136,27 @@ public class TigoPluginTests
         Assert.Null(bus.NextTransmit(T0.AddSeconds(1), TimeSpan.FromSeconds(1)));
 
         var t = T0 + TigoBus.ListenFirst;
-        var first = Assert.Single(new TapFramer().Push(bus.NextTransmit(t, TimeSpan.FromSeconds(1))!));
-        Assert.Equal(TapFrames.Command, first.Type);
-        Assert.Equal(0x0026, TapPackets.Command(first.Payload)!.Value.Subcommand);
+        var first = Assert.Single(new TAPFramer().Push(bus.NextTransmit(t, TimeSpan.FromSeconds(1))!));
+        Assert.Equal(TAPFrames.Command, first.Type);
+        Assert.Equal(0x0026, TAPPackets.Command(first.Payload)!.Value.Subcommand);
 
         // Node table (0x0B10, sub-command 0x27): one page, then an empty one.
-        var dsn = TapPackets.Command(first.Payload)!.Value.Dsn;
-        bus.OnFrame(FromTap(TapFrames.CommandResponse, [0x00, 0x05, 0x00, 0x27, dsn, .. NodeTable(0, ("04C05B4000ABCDEF", 5))]), t);
-        var page2 = Assert.Single(new TapFramer().Push(bus.NextTransmit(t, TimeSpan.FromSeconds(1))!));
-        Assert.Equal(TapFrames.Command, page2.Type);
-        bus.OnFrame(FromTap(TapFrames.CommandResponse, [0x00, 0x05, 0x00, 0x27, 2, .. NodeTable(1)]), t);
+        var dsn = TAPPackets.Command(first.Payload)!.Value.Dsn;
+        bus.OnFrame(FromTap(TAPFrames.CommandResponse, [0x00, 0x05, 0x00, 0x27, dsn, .. NodeTable(0, ("04C05B4000ABCDEF", 5))]), t);
+        var page2 = Assert.Single(new TAPFramer().Push(bus.NextTransmit(t, TimeSpan.FromSeconds(1))!));
+        Assert.Equal(TAPFrames.Command, page2.Type);
+        bus.OnFrame(FromTap(TAPFrames.CommandResponse, [0x00, 0x05, 0x00, 0x27, 2, .. NodeTable(1)]), t);
 
         // Receive queue: two packets at 0x0040, so the next poll asks for 0x0042.
-        var poll = Assert.Single(new TapFramer().Push(bus.NextTransmit(t, TimeSpan.FromSeconds(1))!));
-        Assert.Equal(TapFrames.Poll, poll.Type);
-        Assert.Equal(TapPackets.PollPayload(0), poll.Payload);
-        bus.OnFrame(FromTap(TapFrames.PollResponse, Answer(0x0040,
+        var poll = Assert.Single(new TAPFramer().Push(bus.NextTransmit(t, TimeSpan.FromSeconds(1))!));
+        Assert.Equal(TAPFrames.Poll, poll.Type);
+        Assert.Equal(TAPPackets.PollPayload(0), poll.Payload);
+        bus.OnFrame(FromTap(TAPFrames.PollResponse, Answer(0x0040,
             Packet(0x31, 5, PowerData(764, 401, 128, 1450, 417)), Packet(0x18, 5, new byte[3]))), t);
         Assert.Equal("04C05B4000ABCDEF", Assert.Single(bus.Optimizers).Serial);
 
-        var next = Assert.Single(new TapFramer().Push(bus.NextTransmit(t.AddSeconds(1), TimeSpan.FromSeconds(1))!));
-        Assert.Equal(TapPackets.PollPayload(0x0042), next.Payload);
+        var next = Assert.Single(new TAPFramer().Push(bus.NextTransmit(t.AddSeconds(1), TimeSpan.FromSeconds(1))!));
+        Assert.Equal(TAPPackets.PollPayload(0x0042), next.Payload);
 
         // No answer: times out, is counted, then polled again.
         Assert.Null(bus.NextTransmit(t.AddSeconds(1.5), TimeSpan.FromSeconds(1)));
@@ -168,7 +168,7 @@ public class TigoPluginTests
     public void Polling_StandsDown_WhenItHearsAnotherController()
     {
         var bus = new TigoBus(TigoMode.Poll, gatewayId: Gw, startedUtc: T0);
-        bus.OnFrame(new TapFrame(false, Gw, TapFrames.Poll, TapPackets.PollPayload(0x99)), T0.AddSeconds(2));
+        bus.OnFrame(new TAPFrame(false, Gw, TAPFrames.Poll, TAPPackets.PollPayload(0x99)), T0.AddSeconds(2));
         Assert.True(bus.OtherController);
         Assert.Null(bus.NextTransmit(T0.AddSeconds(20), TimeSpan.FromSeconds(1)));
     }
@@ -177,17 +177,17 @@ public class TigoPluginTests
     public void Polling_TakesOver_WhereTheOtherControllerStopped()
     {
         var bus = new TigoBus(TigoMode.Poll, gatewayId: Gw, startedUtc: T0);
-        bus.OnFrame(new TapFrame(false, Gw, TapFrames.Poll, TapPackets.PollPayload(0x99)), T0.AddSeconds(2));
-        bus.OnFrame(FromTap(TapFrames.PollResponse, Answer(0x0099, Packet(0x31, 5, PowerData(764, 401, 128, 1450, 417)))), T0.AddSeconds(2));
+        bus.OnFrame(new TAPFrame(false, Gw, TAPFrames.Poll, TAPPackets.PollPayload(0x99)), T0.AddSeconds(2));
+        bus.OnFrame(FromTap(TAPFrames.PollResponse, Answer(0x0099, Packet(0x31, 5, PowerData(764, 401, 128, 1450, 417)))), T0.AddSeconds(2));
         Assert.Null(bus.NextTransmit(T0.AddSeconds(20), TimeSpan.FromSeconds(1)));
 
         var t = T0.AddSeconds(2) + TigoBus.ControllerGone;
-        var first = Assert.Single(new TapFramer().Push(bus.NextTransmit(t, TimeSpan.FromSeconds(1))!));
+        var first = Assert.Single(new TAPFramer().Push(bus.NextTransmit(t, TimeSpan.FromSeconds(1))!));
         Assert.False(bus.OtherController);
-        Assert.Equal(TapFrames.Command, first.Type);   // the node table first
-        bus.OnFrame(FromTap(TapFrames.CommandResponse, [0x00, 0x05, 0x00, 0x27, TapPackets.Command(first.Payload)!.Value.Dsn, .. NodeTable(0)]), t);
-        var poll = Assert.Single(new TapFramer().Push(bus.NextTransmit(t, TimeSpan.FromSeconds(1))!));
-        Assert.Equal(TapPackets.PollPayload(0x009A), poll.Payload);
+        Assert.Equal(TAPFrames.Command, first.Type);   // the node table first
+        bus.OnFrame(FromTap(TAPFrames.CommandResponse, [0x00, 0x05, 0x00, 0x27, TAPPackets.Command(first.Payload)!.Value.Dsn, .. NodeTable(0)]), t);
+        var poll = Assert.Single(new TAPFramer().Push(bus.NextTransmit(t, TimeSpan.FromSeconds(1))!));
+        Assert.Equal(TAPPackets.PollPayload(0x009A), poll.Payload);
     }
 
     /// <summary>A bus polling from packet 0x4000, and the time of its next poll.</summary>
@@ -196,9 +196,9 @@ public class TigoPluginTests
         var bus = new TigoBus(TigoMode.Poll, gatewayId: Gw, startedUtc: T0);
         var t = T0 + TigoBus.ListenFirst;
         bus.NextTransmit(t, TimeSpan.FromSeconds(1));
-        bus.OnFrame(FromTap(TapFrames.CommandResponse, [0x00, 0x05, 0x00, 0x27, 1, .. NodeTable(0)]), t);
+        bus.OnFrame(FromTap(TAPFrames.CommandResponse, [0x00, 0x05, 0x00, 0x27, 1, .. NodeTable(0)]), t);
         bus.NextTransmit(t, TimeSpan.FromSeconds(1));
-        bus.OnFrame(FromTap(TapFrames.PollResponse, Answer(0x4000)), t);
+        bus.OnFrame(FromTap(TAPFrames.PollResponse, Answer(0x4000)), t);
         return (bus, t.AddSeconds(1));
     }
 
@@ -209,21 +209,21 @@ public class TigoPluginTests
         var report = Packet(0x31, 5, PowerData(764, 401, 128, 1450, 417));
         for (var i = 1; i <= TigoBus.ResyncAfter; i++, t = t.AddSeconds(1))
         {
-            Assert.Equal(TapPackets.PollPayload(0x4000), Assert.Single(new TapFramer().Push(bus.NextTransmit(t, TimeSpan.FromSeconds(1))!)).Payload);
-            bus.OnFrame(FromTap(TapFrames.PollResponse, Answer(0x0010, report)), t);
+            Assert.Equal(TAPPackets.PollPayload(0x4000), Assert.Single(new TAPFramer().Push(bus.NextTransmit(t, TimeSpan.FromSeconds(1))!)).Payload);
+            bus.OnFrame(FromTap(TAPFrames.PollResponse, Answer(0x0010, report)), t);
             Assert.Equal(i == TigoBus.ResyncAfter ? 1 : 0, bus.PowerReports);
         }
-        Assert.Equal(TapPackets.PollPayload(0x0011), Assert.Single(new TapFramer().Push(bus.NextTransmit(t, TimeSpan.FromSeconds(1))!)).Payload);
+        Assert.Equal(TAPPackets.PollPayload(0x0011), Assert.Single(new TAPFramer().Push(bus.NextTransmit(t, TimeSpan.FromSeconds(1))!)).Payload);
     }
 
     [Fact]
     public void Polling_StandsDown_WhenAControllerReturnsBetweenItsOwnPolls()
     {
         var (bus, t) = PollingFrom0x4000();
-        var own = Assert.Single(new TapFramer().Push(bus.NextTransmit(t, TimeSpan.FromSeconds(1))!));
+        var own = Assert.Single(new TAPFramer().Push(bus.NextTransmit(t, TimeSpan.FromSeconds(1))!));
         bus.OnFrame(own, t);   // echoed by the gateway
         Assert.False(bus.OtherController);
-        bus.OnFrame(new TapFrame(false, Gw, TapFrames.Poll, TapPackets.PollPayload(0x4000)), t.AddMilliseconds(100));
+        bus.OnFrame(new TAPFrame(false, Gw, TAPFrames.Poll, TAPPackets.PollPayload(0x4000)), t.AddMilliseconds(100));
         Assert.True(bus.OtherController);
         Assert.Null(bus.NextTransmit(t.AddSeconds(2), TimeSpan.FromSeconds(1)));
     }
@@ -233,20 +233,20 @@ public class TigoPluginTests
     {
         var bus = new TigoBus(TigoMode.Poll, startedUtc: T0);
         var t = T0 + TigoBus.ListenFirst;
-        var probe = Assert.Single(new TapFramer().Push(bus.NextTransmit(t, TimeSpan.FromSeconds(1))!));
-        Assert.Equal(TapFrames.Probe, probe.Type);
+        var probe = Assert.Single(new TAPFramer().Push(bus.NextTransmit(t, TimeSpan.FromSeconds(1))!));
+        Assert.Equal(TAPFrames.Probe, probe.Type);
         Assert.Equal(TigoBus.ProbeIds[0], probe.GatewayId);
 
         // No answer on the first id: the next poll interval tries the second.
         Assert.Null(bus.NextTransmit(t.AddSeconds(0.9), TimeSpan.FromSeconds(1)));
-        var second = Assert.Single(new TapFramer().Push(bus.NextTransmit(t.AddSeconds(1), TimeSpan.FromSeconds(1))!));
+        var second = Assert.Single(new TAPFramer().Push(bus.NextTransmit(t.AddSeconds(1), TimeSpan.FromSeconds(1))!));
         Assert.Equal(TigoBus.ProbeIds[1], second.GatewayId);
-        bus.OnFrame(new TapFrame(true, TigoBus.ProbeIds[1], TapFrames.ProbeResponse, []), t.AddSeconds(1.1));
+        bus.OnFrame(new TAPFrame(true, TigoBus.ProbeIds[1], TAPFrames.ProbeResponse, []), t.AddSeconds(1.1));
         Assert.Equal(TigoBus.ProbeIds[1], bus.GatewayId);
 
-        var next = Assert.Single(new TapFramer().Push(bus.NextTransmit(t.AddSeconds(1.2), TimeSpan.FromSeconds(1))!));
+        var next = Assert.Single(new TAPFramer().Push(bus.NextTransmit(t.AddSeconds(1.2), TimeSpan.FromSeconds(1))!));
         Assert.Equal(TigoBus.ProbeIds[1], next.GatewayId);
-        Assert.NotEqual(TapFrames.Probe, next.Type);
+        Assert.NotEqual(TAPFrames.Probe, next.Type);
     }
 
     [Fact]
@@ -254,9 +254,9 @@ public class TigoPluginTests
     {
         var bus = new TigoBus(TigoMode.Poll, startedUtc: T0);
         bus.Restore([], [], Gw);
-        var first = Assert.Single(new TapFramer().Push(bus.NextTransmit(T0 + TigoBus.ListenFirst, TimeSpan.FromSeconds(1))!));
+        var first = Assert.Single(new TAPFramer().Push(bus.NextTransmit(T0 + TigoBus.ListenFirst, TimeSpan.FromSeconds(1))!));
         Assert.Equal(Gw, first.GatewayId);
-        Assert.Equal(TapFrames.Command, first.Type);
+        Assert.Equal(TAPFrames.Command, first.Type);
     }
 
     /// <summary>Status, Test, Optimizers and the page agree on the bus state.</summary>
@@ -306,7 +306,7 @@ public class TigoPluginTests
         Assert.False((await plugin.ProbeAsync(cfg, default)).Ok);   // reachable, but the TAP has not answered
         AllSay(plugin, cfg, await plugin.ProbeAsync(cfg, default), "Waiting for data");
         var wire = accepted.GetStream();
-        await wire.WriteAsync(TapFrames.Encode(Gw, TapFrames.PollResponse,
+        await wire.WriteAsync(TAPFrames.Encode(Gw, TAPFrames.PollResponse,
             Answer(1, Packet(0x27, 0, NodeTable(0, ("04C05B4000ABCDEF", 5))), Packet(0x31, 5, PowerData(764, 401, 128, 1450, 417))), fromTap: true));
 
         var deadline = DateTime.UtcNow.AddSeconds(10);
@@ -356,7 +356,7 @@ public class TigoPluginTests
         await first.ReconcileAsync(cfg, [], default);
         using (var accepted = await gateway.AcceptTcpClientAsync().WaitAsync(TimeSpan.FromSeconds(10)))
         {
-            await accepted.GetStream().WriteAsync(TapFrames.Encode(Gw, TapFrames.PollResponse,
+            await accepted.GetStream().WriteAsync(TAPFrames.Encode(Gw, TAPFrames.PollResponse,
                 Answer(1, Packet(0x27, 0, NodeTable(0, ("04C05B4000ABCDEF", 5))), Packet(0x31, 5, PowerData(764, 401, 128, 1450, 417))), fromTap: true));
             var deadline = DateTime.UtcNow.AddSeconds(10);
             while (DateTime.UtcNow < deadline && !System.Text.Json.JsonSerializer.Serialize(first.Snapshot(DateTime.UtcNow)).Contains("04C05B4000ABCDEF"))
@@ -379,7 +379,7 @@ public class TigoPluginTests
     [Fact]
     public void AnOldUnnamedReading_DoesNotReplaceANewerNamedOne()
     {
-        var report = TapPackets.Power(PowerData(764, 401, 128, 1450, 417))!;
+        var report = TAPPackets.Power(PowerData(764, 401, 128, 1450, 417))!;
         var bus = new TigoBus(TigoMode.Poll, startedUtc: T0);
         bus.Restore([(Gw, 5, "04C05B4000ABCDEF")],
         [
@@ -402,7 +402,7 @@ public class TigoPluginTests
             ["Enabled"] = true,
             ["Connections"] = new List<object?> { new Dictionary<string, object?> { ["Id"] = "roof", ["Host"] = "127.0.0.1", ["Port"] = ((IPEndPoint)gateway.LocalEndpoint).Port } },
         };
-        var reading = new OptimizerReading("04C05B4000ABCDEF", Gw, 5, TapPackets.Power(PowerData(764, 401, 128, 1450, 417))!, DateTime.UtcNow.AddHours(-hours), 1);
+        var reading = new OptimizerReading("04C05B4000ABCDEF", Gw, 5, TAPPackets.Power(PowerData(764, 401, 128, 1450, 417))!, DateTime.UtcNow.AddHours(-hours), 1);
         var store = new MemoryStore();
         store.Write("readings:roof", new Dictionary<string, string> { [reading.Serial] = System.Text.Json.JsonSerializer.Serialize(reading) });
         var plugin = new TigoPlugin();
@@ -411,7 +411,7 @@ public class TigoPluginTests
         await plugin.ReconcileAsync(cfg, [new SourceBinding("panel_a1", "realpower", source)], default);
 
         using var accepted = await gateway.AcceptTcpClientAsync().WaitAsync(TimeSpan.FromSeconds(10));
-        await accepted.GetStream().WriteAsync(TapFrames.Encode(Gw, TapFrames.PollResponse, Answer(1), fromTap: true));
+        await accepted.GetStream().WriteAsync(TAPFrames.Encode(Gw, TAPFrames.PollResponse, Answer(1), fromTap: true));
         var expected = zero ? "TAP answering · 0/1 reporting" : "No optimizers reporting";
         var deadline = DateTime.UtcNow.AddSeconds(5);
         while (DateTime.UtcNow < deadline && plugin.Status(cfg).Summary != expected) await Task.Delay(20);

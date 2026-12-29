@@ -137,7 +137,7 @@ public class FlowHistoryTests
     {
         const string json = """[{"id":"12","name":"fridge_realpower"},{"id":13,"name":"grid"}]""";
 
-        var feeds = EmonCmsWire.Feeds(json);
+        var feeds = EmonCMSWire.Feeds(json);
 
         Assert.Equal("12", feeds["fridge_realpower"]);
         Assert.Equal("13", feeds["grid"]);
@@ -148,9 +148,9 @@ public class FlowHistoryTests
     {
         const string json = "[[1000,5.0],[2000,6.0],[3000,7.0]]";
 
-        Assert.Equal(6.0, EmonCmsWire.PointAt(json, 2500));
-        Assert.Equal(7.0, EmonCmsWire.PointAt(json, 9999));
-        Assert.Null(EmonCmsWire.PointAt(json, 500));   // nothing that early
+        Assert.Equal(6.0, EmonCMSWire.PointAt(json, 2500));
+        Assert.Equal(7.0, EmonCMSWire.PointAt(json, 9999));
+        Assert.Null(EmonCMSWire.PointAt(json, 500));   // nothing that early
     }
 
     [Fact]
@@ -158,10 +158,10 @@ public class FlowHistoryTests
     {
         // EmonCMS records a gap as a null in the same array as real points. Taking the last element
         // regardless would report the gap as a reading.
-        Assert.Equal(6.0, EmonCmsWire.PointAt("[[1000,5.0],[2000,6.0],[3000,null]]", 9999));
-        Assert.Null(EmonCmsWire.PointAt("[[1000,null]]", 9999));
-        Assert.Null(EmonCmsWire.PointAt("[]", 9999));
-        Assert.Null(EmonCmsWire.PointAt("not json", 9999));
+        Assert.Equal(6.0, EmonCMSWire.PointAt("[[1000,5.0],[2000,6.0],[3000,null]]", 9999));
+        Assert.Null(EmonCMSWire.PointAt("[[1000,null]]", 9999));
+        Assert.Null(EmonCMSWire.PointAt("[]", 9999));
+        Assert.Null(EmonCMSWire.PointAt("not json", 9999));
     }
 
     // --- The seam --------------------------------------------------------------------------------------

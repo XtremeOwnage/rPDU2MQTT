@@ -64,13 +64,13 @@ public static class ServiceConfiguration
 
         services.ConfigureLogging(cfg);
 
-        services.AddSingleton<IHiveMQClient, HiveMQClient>((sp) => new HiveMQClient(MqttOptionsFactory.Build(cfg)));
+        services.AddSingleton<IHiveMQClient, HiveMQClient>((sp) => new HiveMQClient(MQTTOptionsFactory.Build(cfg)));
 
         // Re-points the live client when broker or credentials change.
-        services.AddSingleton<Services.MqttReconfigurator>();
+        services.AddSingleton<Services.MQTTReconfigurator>();
 
         // Instantiated explicitly in Program.cs before the initial connect.
-        services.AddSingleton(sp => new MqttEventHandler((HiveMQClient)sp.GetRequiredService<IHiveMQClient>()));
+        services.AddSingleton(sp => new MQTTEventHandler((HiveMQClient)sp.GetRequiredService<IHiveMQClient>()));
 
 
         services.AddSingleton<MQTTServiceDependencies>();
@@ -91,7 +91,7 @@ public static class ServiceConfiguration
 
         services.AddSingleton<DiscoveryCoordinator>();
 
-        services.AddSingleton<Services.HaEnergyDashboardSync>();
+        services.AddSingleton<Services.HAEnergyDashboardSync>();
 
         // Live values written directly by in-process sources.
         var liveValues = new Core.Flow.FlowValueCache();
@@ -99,9 +99,9 @@ public static class ServiceConfiguration
         services.AddSingleton<Abstractions.Pipeline.ISnapshotSink<Abstractions.Flow.MeasurementSnapshot>>(sp =>
             new Core.Flow.FlowValueSink(liveValues, sp.GetService<Microsoft.Extensions.Logging.ILogger<Core.Flow.FlowValueSink>>()));
         services.AddSingleton<Abstractions.Pdu.IOutletControl, Services.DeviceOutletControl>();
-        services.AddSingleton<Services.EnergyFlowMqttSourceService>();
+        services.AddSingleton<Services.EnergyFlowMQTTSourceService>();
         if (worker)
-            services.AddHostedService(sp => sp.GetRequiredService<Services.EnergyFlowMqttSourceService>());
+            services.AddHostedService(sp => sp.GetRequiredService<Services.EnergyFlowMQTTSourceService>());
 
         // Modbus polls only on the worker; many gateways accept a single TCP client.
         services.AddSingleton<Services.EnergyFlowModbusSourceService>();
@@ -137,7 +137,7 @@ public static class ServiceConfiguration
         var haSource = new Integrations.HomeAssistant.HomeAssistantValueSource(cfg);
         services.AddSingleton<Core.Integrations.IIntegration>(haSource);
         // The built-in ingests as integrations, using the same instances the flow reads.
-        services.AddSingleton<Core.Integrations.IIntegration>(sp => sp.GetRequiredService<Services.EnergyFlowMqttSourceService>());
+        services.AddSingleton<Core.Integrations.IIntegration>(sp => sp.GetRequiredService<Services.EnergyFlowMQTTSourceService>());
         services.AddSingleton<Core.Integrations.IIntegration>(sp => sp.GetRequiredService<Services.EnergyFlowModbusSourceService>());
 
         var pluginSources = pluginIntegrations.OfType<Core.Integrations.IValueSourcePlugin>()
@@ -151,7 +151,7 @@ public static class ServiceConfiguration
             services.AddSingleton(sp => new Services.EnergyAggregationService(
                 cfg,
                 new Core.Flow.CompositeFlowValueSource(
-                    [sp.GetRequiredService<Services.EnergyFlowMqttSourceService>(), liveValues, haSource, .. pluginSources]),
+                    [sp.GetRequiredService<Services.EnergyFlowMQTTSourceService>(), liveValues, haSource, .. pluginSources]),
                 sp.GetRequiredService<Core.Flow.IEnergyStore>(),
                 sp.GetRequiredService<Core.ISnapshotCache>(),
                 sp.GetService<LeaderState>(),
@@ -172,7 +172,7 @@ public static class ServiceConfiguration
         services.AddSingleton<Core.Flow.IFlowValueSource>(sp => new Core.Flow.DerivedFlowValueSource(
             aggregationOn || periodsOn
             ? new Core.Flow.CompositeFlowValueSource(
-                [sp.GetRequiredService<Services.EnergyFlowMqttSourceService>(),
+                [sp.GetRequiredService<Services.EnergyFlowMQTTSourceService>(),
                 liveValues,
                 haSource,
                 .. pluginSources,
@@ -182,7 +182,7 @@ public static class ServiceConfiguration
                     ? new Core.Flow.IFlowValueSource[] { sp.GetRequiredService<Core.Flow.HistoryValueSource>() }
                     : [])])
             : new Core.Flow.CompositeFlowValueSource(
-                [sp.GetRequiredService<Services.EnergyFlowMqttSourceService>(), liveValues,
+                [sp.GetRequiredService<Services.EnergyFlowMQTTSourceService>(), liveValues,
                  haSource, .. pluginSources,
                  .. (cfg.History.Enabled && cfg.History.ValueFallback
                      ? new Core.Flow.IFlowValueSource[] { sp.GetRequiredService<Core.Flow.HistoryValueSource>() }
@@ -238,16 +238,16 @@ public static class ServiceConfiguration
         });
         // Records enabled-but-unrunnable integrations into the shared faults collection.
         services.AddHostedService<Hosting.IntegrationFaultReporter>();
-        services.AddSingleton<Core.Integrations.IMessagePublisher, Services.MqttMessagePublisher>();
+        services.AddSingleton<Core.Integrations.IMessagePublisher, Services.MQTTMessagePublisher>();
         services.AddSingleton<Core.Integrations.IBrokerConnection, Services.HiveMqBrokerConnection>();
 
-        services.AddSingleton<Core.Integrations.INodeProvider, Hosting.MqttNodeProvider>();
+        services.AddSingleton<Core.Integrations.INodeProvider, Hosting.MQTTNodeProvider>();
         services.AddSingleton<Core.Integrations.INodeProvider, Hosting.ModbusNodeProvider>();
 
         if (worker)
             services.AddHostedService<Services.DevicePollService>();
 
-        services.AddSingleton<Services.MqttPduPublisher>();
+        services.AddSingleton<Services.MQTTPDUPublisher>();
         services.AddSingleton<Core.Integrations.IntegrationStatus>();
         services.AddSingleton<Core.Status.StatusBoard>();
         services.AddSingleton<Core.Discovery.TopicIndex>();
@@ -276,7 +276,7 @@ public static class ServiceConfiguration
         services.AddHostedService<Hosting.StatusReporter>();
 
         // Subscribes only while someone is browsing topics.
-        services.AddHostedService<Hosting.MqttTopicIndexService>();
+        services.AddHostedService<Hosting.MQTTTopicIndexService>();
 
         services.AddHostedService<Services.RestartCommandService>();
 
@@ -312,11 +312,11 @@ public static class ServiceConfiguration
 
         // ---- Api role ----
         if (api && cfg.Api.Enabled)
-            services.AddHostedService<ApiService>();
+            services.AddHostedService<APIService>();
 
         // ---- Ui role ----
         if (ui && cfg.Gui.Enabled)
-            services.AddHostedService<Services.Gui.GuiService>();
+            services.AddHostedService<Services.Gui.GUIService>();
 
         // Stopped before the web hosts so they keep answering while the gateway stops routing here.
         if (leaderLease)

@@ -1,6 +1,7 @@
 // Nodes page and the group manager.
 import { api, btn, el, ensure, activate, navLink, toast } from '../helpers.js';
 import { state } from '../state.js';
+import { choiceTips } from '../choices.js';
 import { refreshDirty, onDirty } from '../dirty.js';
 import { kindMeta, NODE_KINDS } from '../flow-vocabulary.js';
 import { flowGroups } from '../flow-view.js';
@@ -28,7 +29,7 @@ export function renderAutoTagRules(flow: any, cand: Map<string, any>, rerender: 
   const rules = ensure(flow, 'AutoTags', []);
   const box = el('div', { style: { margin: '18px 0' } });
   box.appendChild(el('h3', { text: 'Tags for PDUs and outlets', style: { margin: '4px 0', fontSize: '15px' } }));
-  box.appendChild(el('div', { class: 'desc', text: 'Tags for PDUs and outlets. Match by node id, with * for anything: “outlet:rack_pdu_1:*” is every outlet on that PDU, “pdu:*” is every PDU.' }));
+  box.appendChild(el('div', { class: 'desc', text: 'Tags for PDUs and outlets. Match by node ID, with * for anything: “outlet:rack_pdu_1:*” is every outlet on that PDU, “pdu:*” is every PDU.' }));
 
   const ids = [...cand.keys()].filter(id => id.startsWith('pdu:') || id.startsWith('outlet:'));
 
@@ -52,7 +53,7 @@ export function renderAutoTagRules(flow: any, cand: Map<string, any>, rerender: 
       class: 'desc', style: { margin: '0', color: hits.length ? '' : 'var(--warn)' },
       text: hits.length ? `${hits.length} node(s)` : 'nothing',
       title: hits.length ? hits.slice(0, 20).join('\n') + (hits.length > 20 ? `\n…and ${hits.length - 20} more` : '')
-        : 'No PDU or outlet on the current graph has an id this matches.',
+        : 'No PDU or outlet on the current graph has an ID this matches.',
     })));
 
     const del = btn('Remove', 'danger');
@@ -86,15 +87,16 @@ export function renderGroupManager(flow: any, cand: Map<string, any>, rerender: 
   const nm = (id: string) => (cand.get(id) || {}).label || id;
 
   const addBar = el('div', { class: 'ld-toolbar' });
-  const idIn = el('input', { type: 'text', placeholder: 'group id (e.g. incoming_pv)' }) as HTMLInputElement;
+  const idIn = el('input', { type: 'text', placeholder: 'group ID (e.g. incoming_pv)' }) as HTMLInputElement;
   const labIn = el('input', { type: 'text', placeholder: 'label (e.g. Incoming PV)' }) as HTMLInputElement;
   const kindSel = el('select', { style: { width: 'auto' } });
   NODE_KINDS.forEach(([v, label]) => kindSel.appendChild(el('option', { value: v, text: label })));
+  choiceTips(kindSel, 'EnergyFlow', 'Groups', 'Kind');
   const addBtn = btn('Add group', 'primary');
   addBtn.onclick = () => {
     const id = (idIn.value || '').trim();
-    if (!id) { toast('A group id is required.', false); return; }
-    if (groups.some((g: any) => g.Id === id) || cand.has(id)) { toast('That id already exists.', false); return; }
+    if (!id) { toast('A group ID is required.', false); return; }
+    if (groups.some((g: any) => g.Id === id) || cand.has(id)) { toast('That ID already exists.', false); return; }
     const g: any = { Id: id, Label: (labIn.value || '').trim() || id, Members: [] };
     if (kindSel.value !== 'node') g.Kind = kindSel.value;
     groups.push(g);
@@ -128,6 +130,7 @@ export function renderGroupManager(flow: any, cand: Map<string, any>, rerender: 
     const kindEdit = el('select', { style: { width: 'auto' } });
     NODE_KINDS.forEach(([v, label]) => kindEdit.appendChild(el('option', { value: v, text: label })));
     kindEdit.value = g.Kind || 'node';
+    choiceTips(kindEdit, 'EnergyFlow', 'Groups', 'Kind');
     kindEdit.onchange = () => { g.Kind = kindEdit.value === 'node' ? undefined : kindEdit.value; };
     const del = btn('Delete', 'danger');
     del.onclick = () => { groups.splice(groups.indexOf(g), 1); groups.forEach((x: any) => { if (x.Parent === g.Id) delete x.Parent; }); toast(`Group ${g.Label || g.Id} deleted.`, true); rerender(); };
@@ -145,6 +148,7 @@ export function renderGroupManager(flow: any, cand: Map<string, any>, rerender: 
     [['replace', 'Replace with members'], ['parents', 'Nest members as parents'], ['children', 'Nest members as children']]
       .forEach(([v, t]) => expSel.appendChild(el('option', { value: v, text: t })));
     expSel.value = g.Expand || 'replace';
+    choiceTips(expSel, 'EnergyFlow', 'Groups', 'Expand');
     expSel.onchange = () => { if (expSel.value === 'replace') delete g.Expand; else g.Expand = expSel.value; };
     const allBox = el('input', { type: 'checkbox', checked: !!g.ExpandChildren }) as HTMLInputElement;
     allBox.onchange = () => { if (allBox.checked) g.ExpandChildren = true; else delete g.ExpandChildren; };
@@ -294,7 +298,7 @@ export function renderNodeManager(flow: any, customNodes: any[], links: any[], c
 
   const tbl = el('table', { class: 'ld' });
   const head = el('tr');
-  const cols = ['Id', 'Label', 'Kind', 'Mode', 'Value', 'Max', 'Tags', 'Fed by', 'Bindings', ''];
+  const cols = ['ID', 'Label', 'Kind', 'Mode', 'Value', 'Max', 'Tags', 'Fed by', 'Bindings', ''];
   cols.forEach(h => {
     const th = el('th', { text: h });
     if (h === 'Tags') th.title = 'Free-form labels for filtering the views. A tag never changes a reading.';
@@ -342,7 +346,7 @@ export function renderNodeManager(flow: any, customNodes: any[], links: any[], c
     const edit = btn(editing.id === n.Id ? 'Editing…' : 'Edit');
     edit.onclick = () => { editing.id = editing.id === n.Id ? null : n.Id; rerender(); };
     const rename = btn('Rename');
-    rename.title = 'Change this node’s id, moving its wiring with it.';
+    rename.title = 'Change this node’s ID, moving its wiring with it.';
     rename.onclick = () => {
       const taken = new Set<string>([...cand.keys(), ...allNodes.map((x: any) => x.Id)]);
       taken.delete(n.Id);
@@ -426,7 +430,7 @@ export function addNodesSection(nav: any, sections: any) {
 
   const bar = document.createElement('div'); bar.className = 'ld-toolbar';
   const instSel = instanceSelector(() => load());
-  const hunt = el('input', { type: 'search', class: 'nd-hunt', placeholder: 'filter by id, name, kind or tag…' }) as HTMLInputElement;
+  const hunt = el('input', { type: 'search', class: 'nd-hunt', placeholder: 'filter by ID, name, kind or tag…' }) as HTMLInputElement;
   hunt.oninput = () => render();
   const count = document.createElement('span'); count.className = 'ld-count';
   let hideManaged = (() => { try { return localStorage.getItem('rpdu-nodes-hide-managed') !== '0'; } catch { return true; } })();
@@ -454,16 +458,17 @@ export function addNodesSection(nav: any, sections: any) {
     ed.innerHTML = '';
 
     const addBar = el('div', { class: 'ld-toolbar' });
-    const idIn = el('input', { type: 'text', placeholder: 'id (e.g. gridboss)' });
+    const idIn = el('input', { type: 'text', placeholder: 'ID (e.g. gridboss)' });
     const labIn = el('input', { type: 'text', placeholder: 'label (e.g. Grid Boss)' });
     const kindSel = el('select', { style: { width: 'auto' } });
     NODE_KINDS.forEach(([v, label]) => kindSel.appendChild(el('option', { value: v, text: label })));
+    choiceTips(kindSel, 'EnergyFlow', 'Nodes', 'Kind');
     const addBtn = btn('Add node', 'primary');
     const importBtn = btn('Import device template');
     const save = btn('Save', 'primary');
     addBtn.onclick = () => {
-      const id = (idIn.value || '').trim(); if (!id) { toast('Node id is required.', false); return; }
-      if (customNodes.some((n: any) => n.Id === id) || (lastGraph?.nodes || []).some((n: any) => n.id === id)) { toast('That id already exists.', false); return; }
+      const id = (idIn.value || '').trim(); if (!id) { toast('Node ID is required.', false); return; }
+      if (customNodes.some((n: any) => n.Id === id) || (lastGraph?.nodes || []).some((n: any) => n.id === id)) { toast('That ID already exists.', false); return; }
       const node: any = { Id: id, Label: (labIn.value || '').trim() || id, Mode: 'none' };
       if (kindSel.value !== 'node') node.Kind = kindSel.value;
       customNodes.push(node); editing.id = id; render();

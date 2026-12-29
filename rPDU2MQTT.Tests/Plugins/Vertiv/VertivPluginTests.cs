@@ -114,8 +114,8 @@ public class VertivPluginTests
     [Fact]
     public async Task EachPdu_IsPolledAndSwitched_ThroughTheDeviceInterfaces()
     {
-        using var a = new FakePdu("dev-a");
-        using var b = new FakePdu("dev-b");
+        using var a = new FakePDU("dev-a");
+        using var b = new FakePDU("dev-b");
         var cfg = new Config();
         cfg.Pdus["default"] = a.Config(actions: true, interval: 7);
         cfg.Pdus["rack-b"] = b.Config(actions: false, interval: 30);
@@ -152,14 +152,14 @@ public class VertivPluginTests
     }
 
     /// <summary>A PDU with one device and one outlet, answering on loopback.</summary>
-    private sealed class FakePdu : IDisposable
+    private sealed class FakePDU : IDisposable
     {
         private readonly System.Net.HttpListener listener = new();
         private readonly int port;
         private readonly string device;
         public readonly System.Collections.Concurrent.ConcurrentQueue<string> Commands = new();
 
-        public FakePdu(string device)
+        public FakePDU(string device)
         {
             this.device = device;
             using (var free = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0))

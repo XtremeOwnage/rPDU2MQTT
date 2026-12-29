@@ -61,7 +61,7 @@ public class PluginConfigTypesTests
     [InlineData(true)]
     public void PluginSettings_KeepTheirDeclaredTypes(bool viewer)
     {
-        var config = YamlConfigLoader.DeserializeString(Yaml);
+        var config = YAMLConfigLoader.DeserializeString(Yaml);
         var root = JsonNode.Parse(viewer ? ConfigSchema.ToViewerJson(config, Plugins) : ConfigSchema.ToJson(config, Plugins))!;
         var site = root["Plugins"]!["locations"]!["Sites"]![0]!;
         var floor = site["Floors"]![0]!;
@@ -85,7 +85,7 @@ public class PluginConfigTypesTests
     [Fact]
     public void EntityExtensions_KeepTheirDeclaredTypes()
     {
-        var flow = JsonNode.Parse(ConfigSchema.ToJson(YamlConfigLoader.DeserializeString(Yaml), Plugins))!["EnergyFlow"]!;
+        var flow = JsonNode.Parse(ConfigSchema.ToJson(YAMLConfigLoader.DeserializeString(Yaml), Plugins))!["EnergyFlow"]!;
         var node = flow["Nodes"]![0]!["Ext"]!["test"]!;
         var panel = flow["Panels"]![0]!;
 
@@ -100,7 +100,7 @@ public class PluginConfigTypesTests
     [Fact]
     public void SavingUnchangedPluginSettings_NeedsNoRestart()
     {
-        var running = YamlConfigLoader.DeserializeString(Yaml);
+        var running = YAMLConfigLoader.DeserializeString(Yaml);
         var posted = ConfigSchema.FromJson(ConfigSchema.ToJson(running, Plugins).Replace("100.0", "100"));
 
         Assert.Empty(ConfigApply.NeedingRestart(running, posted));

@@ -34,7 +34,24 @@ New PRs start from [the template](.github/pull_request_template.md). Say what th
 - Unit tests are in `rPDU2MQTT.Tests`. Run them with `dotnet test`.
 - A bug fix includes a test that fails without the fix.
 - New behavior has a test.
+- Test every way a setting is read (YAML, CRD, import, GUI), including letter case.
+- Tests for a plugin go in `rPDU2MQTT.Tests/Plugins/<Plugin>`, in the namespace `rPDU2MQTT.Tests.Plugins.<Plugin>`.
 - Documentation, workflow and dependency PRs do not need new tests.
+
+## Settings
+
+- Every setting has `[Description]`: what it does and when to change it. The label already says its name.
+- A fixed set of values is an enum. Each value has `[Description]`, and `[Display(Name = "…")]` when the name alone does not read well.
+- A string setting that needs lowercase or hyphenated saved values uses `[Choices(typeof(TheEnum))]`, with `[EnumMember(Value = "saved-text")]` on each value. A list of them uses `[ItemAllowedValues]`.
+- Never rename a saved key or value. Set the label with `[Display(Name = "…")]` instead.
+- `HelpCheck.Complete` fails a setting or value with no description. A new plugin gets its own `<Plugin>HelpTests`.
+- After changing settings, regenerate the CRDs (`--emit-crd`), `rPDU2MQTT.Web/web/schema.fixture.json` and the settings reference (`--emit-schema`).
+
+## Naming
+
+- Acronyms are all caps, in code and in text: `IPVersion`, `PDUInstanceFactory`, `MQTTIntegration`, "IP address", "node ID". Never `Ip`, `Pdu`, `Mqtt` or "id".
+- Brand names keep their own spelling: EmonCMS, OneView, GridBOSS, IoTaWatt.
+- Existing exceptions: saved config keys and values, public types in `rPDU2MQTT.Core` and `rPDU2MQTT.Abstractions` (external plugins compile against them), and project and folder names (`EnabledPlugins` and `DisabledPlugins` refer to them).
 
 ## Issue types
 

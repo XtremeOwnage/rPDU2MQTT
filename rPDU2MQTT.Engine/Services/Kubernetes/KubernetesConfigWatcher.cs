@@ -13,7 +13,7 @@ public sealed class KubernetesConfigWatcher : IHostedService, IDisposable
     private readonly IHostApplicationLifetime lifetime;
     private readonly Config config;
     private readonly Core.Integrations.IPduInstances instances;
-    private readonly MqttReconfigurator mqtt;
+    private readonly MQTTReconfigurator mqtt;
     private readonly HostRole roles;
     private readonly PeriodicTimer timer = new(TimeSpan.FromSeconds(30));
     private readonly CancellationTokenSource stoppingCts = new();
@@ -21,7 +21,7 @@ public sealed class KubernetesConfigWatcher : IHostedService, IDisposable
     private string? baselineSpec;
     private readonly Core.Integrations.IntegrationRegistry? integrations;
 
-    public KubernetesConfigWatcher(KubernetesConfigSource source, IHostApplicationLifetime lifetime, Config config, Core.Integrations.IPduInstances instances, MqttReconfigurator mqtt, HostRole roles,
+    public KubernetesConfigWatcher(KubernetesConfigSource source, IHostApplicationLifetime lifetime, Config config, Core.Integrations.IPduInstances instances, MQTTReconfigurator mqtt, HostRole roles,
                                    Core.Integrations.IntegrationRegistry? integrations = null)
     {
         this.integrations = integrations;

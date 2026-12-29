@@ -1,11 +1,15 @@
+using System.ComponentModel;
+using System.ComponentModel.DataAnnotations;
+
 namespace rPDU2MQTT.Models.Config;
 
-/// <summary>How measurements are delivered to EmonCMS.</summary>
 public enum EmonCmsTransport
 {
-    /// <summary>POST to the EmonCMS <c>input/post</c> HTTP API (default).</summary>
+    [Display(Name = "HTTP")]
+    [Description("Posts to the EmonCMS web API. Needs the URL and API key.")]
     Http,
 
-    /// <summary>Publish to EmonCMS's MQTT input (the broker rPDU2MQTT already connects to).</summary>
+    [Display(Name = "MQTT")]
+    [Description("Publishes to this app's broker. EmonCMS must read its inputs from the same broker.")]
     Mqtt,
 }

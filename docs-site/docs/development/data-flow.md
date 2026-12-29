@@ -121,7 +121,7 @@ flowchart TD
 V×I, P÷PF … when bound as derived`"]
   D --> C["CompositeFlowValueSource"]
   C --> S1["`1. MQTT ingest
-EnergyFlowMqttSourceService`"]
+EnergyFlowMQTTSourceService`"]
   S1 -->|nothing fresh| S2["`2. Live value cache
 Modbus and plugin sources write here`"]
   S2 -->|nothing fresh| S3["3. Home Assistant entities"]
@@ -135,7 +135,7 @@ only with History.ValueFallback`"]
 never 0`"]
 ```
 
-- **MQTT** (`EnergyFlowMqttSourceService`) subscribes to the bound topics and keeps the latest value.
+- **MQTT** (`EnergyFlowMQTTSourceService`) subscribes to the bound topics and keeps the latest value.
   Subscriptions are reconciled on a timer, so a topic bound in the GUI works without a restart.
 - **Modbus** (`ModbusPollService`) polls each physical device (`host:port:unitId`) once per cycle, however many connections name it.
 - **Home Assistant, EmonCMS and plugin sources** are kept in step with their bindings by
@@ -188,7 +188,7 @@ panels, sites`"] --> G
 
 | Destination | PDU readings | Flow tiers |
 | --- | --- | --- |
-| MQTT (`MqttPduIntegration`, `MqttIntegration`) | `<parent>/<serial>/…` topics | `<parent>/energyflow/<id>` JSON, when `EnergyFlow.MqttExport` is on |
+| MQTT (`MQTTPDUIntegration`, `MQTTIntegration`) | `<parent>/<serial>/…` topics | `<parent>/energyflow/<id>` JSON, when `EnergyFlow.MqttExport` is on |
 | Home Assistant discovery | a device per PDU, outlet and group | a device per exported tier |
 | Prometheus | `rpdu2mqtt_<type>` gauges | `rpdu2mqtt_flow_*` gauges |
 | EmonCMS | inputs / feeds | flow-node feeds |

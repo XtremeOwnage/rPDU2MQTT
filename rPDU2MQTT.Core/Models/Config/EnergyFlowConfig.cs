@@ -20,7 +20,7 @@ public class EnergyFlowConfig
     /// Custom upstream nodes that aren't auto-derived from a PDU (e.g. a breaker, a transfer-switch
     /// output, the grid "Total"). Auto nodes use ids like <c>pdu:&lt;name&gt;</c> / <c>outlet:&lt;pdu&gt;:&lt;n&gt;</c>.
     /// </summary>
-    [Description("Custom upstream flow nodes (breakers, transfer-switch outputs, Total, ...), keyed by a stable id.")]
+    [Description("Custom upstream flow nodes (breakers, transfer-switch outputs, Total, ...), keyed by a stable ID.")]
     public List<EnergyFlowNode> Nodes { get; set; } = new();
 
     /// <summary>
@@ -51,7 +51,7 @@ public class EnergyFlowConfig
     /// what a view shows and what the exports are allowed to carry.
     /// </para>
     /// </summary>
-    [Description("Tags for PDUs and outlets, which are not in the node list. Matched by node id, e.g. 'outlet:rack_pdu_1:*'.")]
+    [Description("Tags for PDUs and outlets, which are not in the node list. Matched by node ID, e.g. 'outlet:rack_pdu_1:*'.")]
     public List<AutoTagRule> AutoTags { get; set; } = new();
 
     /// <summary>
@@ -120,7 +120,7 @@ public class EnergyFlowConfig
     /// Legacy single-feeder map (child id → parent id), superseded by <see cref="Links"/>. Still honored on
     /// load (each entry behaves like a link parent → child) so older configs keep working.
     /// </summary>
-    [Description("Legacy single-feeder map (child id -> parent id). Prefer Links; still honored for back-compat.")]
+    [Description("Legacy single-feeder map (child ID -> parent ID). Prefer Links; still honored for back-compat.")]
     public Dictionary<string, string> Parents { get; set; } = new();
 
     /// <summary>
@@ -215,26 +215,26 @@ public class AutoTagRule
 
 public class EnergyFlowGroup
 {
-    [Description("Stable unique id for the group (used in the group's exported topic/metric).")]
+    [Description("Stable unique ID for the group (used in the group's exported topic/metric).")]
     public string Id { get; set; } = "";
 
     [Description("Human-readable label shown on the flow diagram when the group is collapsed.")]
     public string Label { get; set; } = "";
 
     [DefaultValue("node")]
-    [Description("What the group represents, for diagram styling: 'node', 'panel', 'breaker', 'inverter', 'battery', 'solar', 'grid', or 'load'.")]
-    [AllowedValues("node", "panel", "breaker", "inverter", "battery", "solar", "grid", "load")]
+    [Description("What the group represents. Sets its colour and icon on the diagram.")]
+    [Choices(typeof(NodeKind))]
     public string Kind { get; set; } = "node";
 
-    [Description("The ids of the member nodes this group aggregates.")]
+    [Description("The IDs of the member nodes this group aggregates.")]
     public List<string> Members { get; set; } = new();
 
-    [Description("Id of the group this group is nested in. It shows only while that group is expanded.")]
+    [Description("ID of the group this group is nested in. It shows only while that group is expanded.")]
     public string? Parent { get; set; }
 
     [DefaultValue("replace")]
-    [Description("How the group draws when expanded: 'replace' shows its members in place of the group node, 'parents' draws the members feeding the group node, 'children' draws the group node feeding its members.")]
-    [AllowedValues("replace", "parents", "children")]
+    [Description("How the group draws when expanded.")]
+    [Choices(typeof(GroupExpand))]
     public string Expand { get; set; } = "replace";
 
     [DefaultValue(false)]
@@ -252,17 +252,17 @@ public class EnergyFlowGroup
 /// <summary>A directed energy-flow link: energy flows <see cref="From"/> → <see cref="To"/>.</summary>
 public class EnergyFlowLink
 {
-    [Description("Source node id — energy flows out of here.")]
+    [Description("Source node ID — energy flows out of here.")]
     public string From { get; set; } = "";
 
-    [Description("Target node id — energy flows into here.")]
+    [Description("Target node ID — energy flows into here.")]
     public string To { get; set; } = "";
 }
 
 /// <summary>A custom flow node (see <see cref="EnergyFlowConfig.Nodes"/>).</summary>
 public class EnergyFlowNode : IExtensible
 {
-    [Description("Stable unique id used to wire parents/children.")]
+    [Description("Stable unique ID used to wire parents/children.")]
     public string Id { get; set; } = "";
 
     [Description("Human-readable label shown in the flow diagram.")]
@@ -278,8 +278,8 @@ public class EnergyFlowNode : IExtensible
     /// is the plain virtual node it has always been.
     /// </summary>
     [DefaultValue("node")]
-    [Description("What this node represents: 'node' (generic), 'panel', 'breaker' (a circuit that feeds other nodes), 'inverter', 'battery', 'solar', 'grid', or 'load' (where power is used, so it feeds nothing). Drives styling and the fields the editor offers.")]
-    [AllowedValues("node", "panel", "breaker", "inverter", "battery", "solar", "grid", "load")]
+    [Description("What this node represents. Sets its colour and the measurements the editor offers.")]
+    [Choices(typeof(NodeKind))]
     public string Kind { get; set; } = "node";
 
     /// <summary>
@@ -323,7 +323,7 @@ public class EnergyFlowNode : IExtensible
     [YamlMember(Alias = "Location")]
     public string? LegacyLocation { get; set; }
 
-    [Description("The circuit this node is plugged into, as the panel id and breaker number: 'main_panel/B06'. A circuit then shows it among its metered devices and reports what is left unmetered.")]
+    [Description("The circuit this node is plugged into, as the panel ID and breaker number: 'main_panel/B06'. A circuit then shows it among its metered devices and reports what is left unmetered.")]
     public string Circuit { get; set; } = "";
 
     [DefaultValue(false)]
@@ -347,7 +347,7 @@ public class EnergyFlowNode : IExtensible
     public string? EmonCmsVirtualTag { get; set; }
 
     [ExtensionPoint(EntityKind.Node)]
-    [Description("Settings plugins keep on this node, keyed by plugin id. Kept as they are while the plugin is not loaded.")]
+    [Description("Settings plugins keep on this node, keyed by plugin ID. Kept as they are while the plugin is not loaded.")]
     public Dictionary<string, object?>? Ext { get; set; }
 
     /// <summary>For <see cref="Kind"/> <c>battery</c>: usable storage capacity in kWh. Metadata for the
@@ -380,12 +380,12 @@ public class EnergyFlowNode : IExtensible
     /// </list>
     /// </summary>
     [DefaultValue("auto")]
-    [Description("What to show when this node has no reading of its own. auto: the sum of its children, or what it must be supplying if it is the only feeder. static: the fixed Value. residual: whatever the node it feeds still needs after its other feeders. untracked: what its measured parent uses beyond the parent's other children. none: no data. A live reading is always used first.")]
-    [AllowedValues("auto", "static", "residual", "untracked", "none")]
+    [Description("What to show when this node has no reading of its own. A live reading is always used first.")]
+    [Choices(typeof(NodeMode))]
     public string Mode { get; set; } = "auto";
 
-    [Description("For solar, battery and MPPT nodes: how the nodes feeding it are wired. series adds volts, parallel adds amps. Used only for values this node does not measure itself.")]
-    [AllowedValues("series", "parallel")]
+    [Description("For solar, battery and MPPT nodes: how the nodes feeding it are wired. Used only for values this node does not measure itself.")]
+    [Choices(typeof(WiringType))]
     public string? InputWiring { get; set; }
 
     /// <summary>
@@ -418,8 +418,8 @@ public class EnergyFlowNode : IExtensible
 public class EnergyFlowSource
 {
     [DefaultValue("mqtt")]
-    [Description("Where this value comes from: 'mqtt' (subscribe to a broker topic), 'modbus' (read a register from a Modbus TCP connection), 'emoncms' (read an EmonCMS feed's current value), 'homeassistant' (read an entity's state), or 'derived' (work it out from this node's other readings — current as power ÷ voltage, for a meter that reports watts and volts but no amps).")]
-    [AllowedValues("mqtt", "modbus", "emoncms", "homeassistant", "derived")]
+    [Description("Where this value comes from.")]
+    [Choices(typeof(SourceType))]
     public string Type { get; set; } = "mqtt";
 
     [DefaultValue("realpower")]
@@ -461,13 +461,13 @@ public class EnergyFlowSource
     /// </para>
     /// </summary>
     [DefaultValue("lifetime")]
-    [Description("For energy only. lifetime: a counter that only goes up. period: a counter the device resets every day. Check which one your device sends: a daily counter set to lifetime stops publishing after midnight, and a lifetime counter set to period shows its whole total as today's.")]
-    [AllowedValues("lifetime", "period")]
+    [Description("For energy only. Whether the device resets the total every day.")]
+    [Choices(typeof(EnergyCounter))]
     public string Accumulation { get; set; } = "lifetime";
 
     [DefaultValue("out")]
-    [Description("out: battery discharge, grid import, solar production. in: battery charge, grid export. split: one reading that is positive for out and negative for in. Only used for power, current and energy.")]
-    [AllowedValues("out", "in", "split")]
+    [Description("Which way the energy in this reading flows. Only used for power, current and energy.")]
+    [Choices(typeof(SourceDirection))]
     public string Direction { get; set; } = "out";
 
     /// <summary>
@@ -499,25 +499,25 @@ public class EnergyFlowSource
 
     // --- Type 'modbus' -----------------------------------------------------------------------------
 
-    [Description("For Type 'modbus': the id of the Modbus connection (from the Modbus section) to read from.")]
+    [Description("For Type 'modbus': the ID of the Modbus connection (from the Modbus section) to read from.")]
     public string? Connection { get; set; }
 
     [Description("For Type 'modbus': the register address to read (0-based).")]
     public int Register { get; set; }
 
     [DefaultValue("holding")]
-    [Description("For Type 'modbus': which register bank — 'holding' (function 3) or 'input' (function 4).")]
-    [AllowedValues("holding", "input")]
+    [Description("For Type 'modbus': which register bank to read. The device's manual says which.")]
+    [Choices(typeof(ModbusBank))]
     public string RegisterType { get; set; } = "holding";
 
     [DefaultValue("uint16")]
-    [Description("For Type 'modbus': how to decode the register(s) — uint16, int16, uint32, int32, or float32.")]
-    [AllowedValues("uint16", "int16", "uint32", "int32", "float32")]
+    [Description("For Type 'modbus': how the device stores the number.")]
+    [Choices(typeof(ModbusDataType))]
     public string DataType { get; set; } = "uint16";
 
     [DefaultValue("big")]
-    [Description("For Type 'modbus' 32-bit values: word order — 'big' (ABCD, high word first) or 'little' (CDAB, word-swapped).")]
-    [AllowedValues("big", "little")]
+    [Description("For Type 'modbus': the order of the two registers in a 32-bit value.")]
+    [Choices(typeof(ModbusWordOrder))]
     public string WordOrder { get; set; } = "big";
 
     // --- Type 'emoncms' ----------------------------------------------------------------------------
@@ -533,7 +533,7 @@ public class EnergyFlowSource
     /// ambiguous and read as nothing, rather than silently picking one of them.
     /// </para>
     /// </summary>
-    [Description("For Type 'emoncms': the feed to read — its numeric id (e.g. 945), or its name (e.g. '1_power'). Qualify a name with its tag as 'tag/name' when the same name exists under several tags.")]
+    [Description("For Type 'emoncms': the feed to read — its numeric ID (e.g. 945), or its name (e.g. '1_power'). Qualify a name with its tag as 'tag/name' when the same name exists under several tags.")]
     public string? Feed { get; set; }
 
     // --- Plugin-supplied source types --------------------------------------------------------------

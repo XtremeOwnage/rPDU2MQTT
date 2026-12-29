@@ -140,7 +140,7 @@ public class HistoryProbeTests
 /// lookup key comes from FlowInputNameTemplate, so changing that template leaves every feed in place and
 /// every read empty — a shelf full of data nobody can address.
 /// </summary>
-public class EmonCmsProbeTests
+public class EmonCMSProbeTests
 {
     private sealed class Canned(string body) : HttpMessageHandler
     {
@@ -148,14 +148,14 @@ public class EmonCmsProbeTests
             => Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(body) });
     }
 
-    private static EmonCmsFlowHistory History(string feedsJson, string template = "{node}_{metric}")
+    private static EmonCMSFlowHistory History(string feedsJson, string template = "{node}_{metric}")
     {
         var cfg = new Config();
         cfg.EmonCMS.Url = "http://emoncms";
         cfg.EmonCMS.ApiKey = "k";
         cfg.EmonCMS.FlowInputNameTemplate = template;
         cfg.EnergyFlow.Nodes.Add(new rPDU2MQTT.Models.Config.EnergyFlowNode { Id = "main_panel" });
-        return new EmonCmsFlowHistory(new HttpClient(new Canned(feedsJson)), cfg);
+        return new EmonCMSFlowHistory(new HttpClient(new Canned(feedsJson)), cfg);
     }
 
     [Fact]

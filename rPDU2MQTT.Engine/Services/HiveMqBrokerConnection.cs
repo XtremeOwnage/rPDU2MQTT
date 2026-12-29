@@ -5,7 +5,7 @@ namespace rPDU2MQTT.Services;
 
 /// <summary>
 /// <see cref="IBrokerConnection"/> over the shared HiveMQ client. The one place that knows which MQTT
-/// library this build uses, alongside <see cref="MqttMessagePublisher"/>.
+/// library this build uses, alongside <see cref="MQTTMessagePublisher"/>.
 /// </summary>
 public sealed class HiveMqBrokerConnection : IBrokerConnection
 {

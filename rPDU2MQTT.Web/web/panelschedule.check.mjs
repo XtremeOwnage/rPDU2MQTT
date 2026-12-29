@@ -704,8 +704,8 @@ if (!rowSaying('Office lights').classList.contains('is-add')) fail('a breaker no
 if (!rowSaying('Dryer').classList.contains('is-clash')) fail('a line landing on a slot already held is not flagged');
 if (!rowSaying('Kitchen lights rewritten').classList.contains('is-update')) fail('a line for a breaker already there is not shown as an update');
 // A channel nothing reads is said to be unknown rather than quietly mapped.
-if (!/n30_9_9 . no node with that id/.test(rowSaying('Shed').textContent || '')) fail(`a channel the bridge does not read is not flagged: "${rowSaying('Shed').textContent}"`);
-if (/no node with that id/.test(rowSaying('Office lights').textContent || '')) fail('a channel the bridge does read is flagged as unknown');
+if (!/n30_9_9 . no node with that ID/.test(rowSaying('Shed').textContent || '')) fail(`a channel the bridge does not read is not flagged: "${rowSaying('Shed').textContent}"`);
+if (/no node with that ID/.test(rowSaying('Office lights').textContent || '')) fail('a channel the bridge does read is flagged as unknown');
 // Nothing is written by looking at it.
 if (breakerIn('B07')) fail('the preview wrote a breaker into the config before it was applied');
 

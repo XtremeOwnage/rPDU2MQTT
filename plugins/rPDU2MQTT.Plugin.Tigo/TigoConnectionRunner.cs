@@ -28,7 +28,7 @@ internal sealed class TigoConnectionRunner
     public TigoConnectionRunner(TigoConnection settings)
     {
         Settings = settings;
-        Bus = new TigoBus(settings.Kind, settings.Gateway, settings.AmpsScale);
+        Bus = new TigoBus(settings.Mode, settings.Gateway, settings.AmpsScale);
     }
 
     /// <summary>Settings that require a restart when changed.</summary>
@@ -92,9 +92,9 @@ internal sealed class TigoConnectionRunner
         quietSince ??= DateTime.UtcNow;
         Connected = true;
         var stream = client.GetStream();
-        var framer = new TapFramer();
+        var framer = new TAPFramer();
 
-        var writer = Settings.Kind == TigoMode.Poll ? Task.Run(() => Write(stream, session.Token)) : Task.CompletedTask;
+        var writer = Settings.Mode == TigoMode.Poll ? Task.Run(() => Write(stream, session.Token)) : Task.CompletedTask;
         var buffer = new byte[4096];
         try
         {

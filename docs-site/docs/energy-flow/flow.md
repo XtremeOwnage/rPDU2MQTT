@@ -139,7 +139,7 @@ Status is the bar at the left of each card.
 
 - An outlet linked to another PDU on [Hierarchy](#hierarchy) is drawn as the cable to it.
 - Scroll or pinch to zoom, drag to pan, Shift + scroll to move sideways. **⤢** fits the map to the page.
-- **Find** highlights cards by name or node id.
+- **Find** highlights cards by name or node ID.
 - Click a card, then **Trace**, to highlight what feeds it and what it feeds.
 
     ![Backup server traced back to the solar strings](../assets/screenshots/flow-map-trace.webp)

@@ -16,7 +16,7 @@ public class PluginBlankFieldTests
         Assert.Null(w); Assert.Single(s.Connections); Assert.Equal(180, s.StaleSeconds); Assert.Equal(1000, s.Connections[0].PollIntervalMs);
     }
 }
-public class PluginJsonSectionBlankTests
+public class PluginJSONSectionBlankTests
 {
     [Fact]
     public void BlankFields_InAJsonSection_KeepTheirDefaults()

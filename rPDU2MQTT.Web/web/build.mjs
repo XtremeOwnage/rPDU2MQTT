@@ -20,6 +20,7 @@ const MODULES = [
   'dirty.ts',
   'tags.ts',
   'template-field.ts',
+  'choices.ts',
   'flow-vocabulary.ts',
   'source-editors.ts',
   'energy.ts',

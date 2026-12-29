@@ -85,7 +85,7 @@ public class EntityExtensionTests
         var cfg = FromJson("""{ "where": { "Location": "kitchen" } }""");
         EntityExtensions.Write(cfg.EnergyFlow.Nodes[0], "other", new Where { Location = "garage", Weight = 5 });
 
-        var reloaded = YamlConfigLoader.DeserializeString(ConfigSchema.ToYaml(cfg));
+        var reloaded = YAMLConfigLoader.DeserializeString(ConfigSchema.ToYaml(cfg));
         var node = reloaded.EnergyFlow.Nodes.Single();
 
         Assert.Equal("kitchen", EntityExtensions.Read<Where>(node, "where").Location);
@@ -101,7 +101,7 @@ public class EntityExtensionTests
         var yaml = ConfigSchema.ToYaml(cfg);
 
         Assert.DoesNotContain("ValueKind", yaml);
-        var reloaded = YamlConfigLoader.DeserializeString(yaml);
+        var reloaded = YAMLConfigLoader.DeserializeString(yaml);
         Assert.Equal("kitchen", PluginConfigBinder.ToJson(reloaded.Plugins["where"])!["Location"]!.GetValue<string>());
     }
 
@@ -153,7 +153,7 @@ public class EntityExtensionTests
     [Fact]
     public void TheCrd_KeepsTheExtensionPointFreeForm()
     {
-        var yaml = rPDU2MQTT.Startup.ConfigSources.CrdGenerator.ToYaml();
+        var yaml = rPDU2MQTT.Startup.ConfigSources.CRDGenerator.ToYaml();
         var at = yaml.IndexOf("Ext:", yaml.IndexOf("EmonCmsVirtualTag:", StringComparison.Ordinal), StringComparison.Ordinal);
         var block = yaml[at..yaml.IndexOf("description:", yaml.IndexOf("additionalProperties:", at, StringComparison.Ordinal), StringComparison.Ordinal)];
 

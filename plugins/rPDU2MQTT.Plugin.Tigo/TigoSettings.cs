@@ -21,10 +21,10 @@ public sealed class TigoSettings
 
 public sealed class TigoConnection
 {
-    [Description("A short id, such as 'roof'. Learned panel serials and last readings are saved under it, so changing it starts those over.")]
+    [Description("A short ID, such as 'roof'. Learned panel serials and last readings are saved under it, so changing it starts those over.")]
     public string Id { get; set; } = "";
 
-    [Description("Shown on the status and Solar Array pages. Blank shows the id.")]
+    [Description("Shown on the status and Solar Array pages. Blank shows the ID.")]
     public string? Name { get; set; }
 
     [DefaultValue(true)]
@@ -45,18 +45,11 @@ public sealed class TigoConnection
     [Description("The gateway's raw TCP port. Waveshare defaults to 4196, USR-TCP232 to 8899.")]
     public int Port { get; set; } = 4196;
 
-    // String, not enum: the plugin binder has no enum converter.
-    [DefaultValue("Listen")]
-    [Required]
-    [AllowedValues("Listen", "Poll")]
-    [Description("Listen: a Tigo CCA is on the bus, and its traffic is read without sending anything. Poll: there is no CCA, and the TAP is asked directly. Do not use Poll with a CCA connected.")]
-    public string Mode { get; set; } = "Listen";
+    [DefaultValue(TigoMode.Listen)]
+    [Description("Whether a Tigo CCA is on the bus.")]
+    public TigoMode Mode { get; set; } = TigoMode.Listen;
 
-    /// <summary>Anything but "Poll" listens.</summary>
-    [JsonIgnore]
-    public TigoMode Kind => string.Equals(Mode?.Trim(), "Poll", StringComparison.OrdinalIgnoreCase) ? TigoMode.Poll : TigoMode.Listen;
-
-    [Description("Poll mode only. The TAP's id in hex, such as 1202. Blank tries 1209 and 120A, so set it if your TAP uses another id.")]
+    [Description("Poll mode only. The TAP's ID in hex, such as 1202. Blank tries 1209 and 120A, so set it if your TAP uses another ID.")]
     public string? GatewayId { get; set; }
 
     [DefaultValue(1000)]
@@ -65,7 +58,7 @@ public sealed class TigoConnection
 
     [DefaultValue(0.0056)]
     [Description("Converts the optimizer's raw current to amps. Power is worked out from it too. Change it only if current reads off by the same percentage on every panel.")]
-    public double AmpsScale { get; set; } = TapPackets.DefaultAmpsScale;
+    public double AmpsScale { get; set; } = TAPPackets.DefaultAmpsScale;
 
     [JsonIgnore]
     public ushort? Gateway => ushort.TryParse((GatewayId ?? "").Trim().Replace("0x", "", StringComparison.OrdinalIgnoreCase),

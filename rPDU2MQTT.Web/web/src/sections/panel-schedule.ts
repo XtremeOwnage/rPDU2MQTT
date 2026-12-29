@@ -2,6 +2,7 @@ import { activate, api, btn, closeSheet, el, ensure, navLink, openSheet, saveFil
 import { pdfDocument, pdfPage, pdfTextWidth, pdfWrap, type PdfPage } from '../pdf.js';
 import { openHistorySheet } from '../history-sheet.js';
 import { state } from '../state.js';
+import { choiceTips } from '../choices.js';
 import { refreshDirty } from '../dirty.js';
 import { collides, column, rowOf } from '../panel-layout.js';
 import { extensionsFor, renderExtensions } from '../entity-extensions.js';
@@ -179,7 +180,7 @@ export function addPanelScheduleSection(nav: any, sections: any) {
   panelSel.onchange = () => render();
 
   addPanel.onclick = () => {
-    const id = (prompt('An id for the panel, e.g. main_panel') || '').trim();
+    const id = (prompt('An ID for the panel, e.g. main_panel') || '').trim();
     if (!id) return;
     panelsIn().push({ Id: id, Name: id, Slots: 42, Breakers: [] });
     refreshDirty();
@@ -399,6 +400,7 @@ export function addPanelScheduleSection(nav: any, sections: any) {
     const conductor = el('select', {}) as HTMLSelectElement;
     [['', 'not stated'], ['copper', 'copper'], ['aluminium', 'aluminium']].forEach(([v, t]) => conductor.appendChild(el('option', { value: v, text: t })));
     conductor.value = b?.conductor || '';
+    choiceTips(conductor, 'EnergyFlow', 'Panels', 'Breakers', 'Conductor');
     const amps = el('input', { type: 'number', min: '1', placeholder: 'e.g. 20' }) as HTMLInputElement;
     amps.value = b?.amps == null ? '' : String(b.amps);
     const poles = el('select', {}) as HTMLSelectElement;
@@ -412,12 +414,13 @@ export function addPanelScheduleSection(nav: any, sections: any) {
     [['identified', 'Identified'], ['unknown', 'Not identified yet'], ['unused', 'Unused slot']]
       .forEach(([v, t]) => stateSel.appendChild(el('option', { value: v, text: t })));
     stateSel.value = b?.state || 'unknown';
+    choiceTips(stateSel, 'EnergyFlow', 'Panels', 'Breakers', 'State');
 
     const wholeBox = el('input', { type: 'checkbox', class: 'ps-whole' }) as HTMLInputElement;
     wholeBox.checked = !!clampFor(panel.id, wasNumber, 1)?.Whole;
     const pickers: HTMLSelectElement[] = [];
     const pickerRows = el('div', { class: 'ps-legs' });
-    const hunt = el('input', { type: 'search', class: 'ps-hunt', placeholder: 'filter channels by name or id…' }) as HTMLInputElement;
+    const hunt = el('input', { type: 'search', class: 'ps-hunt', placeholder: 'filter channels by name or ID…' }) as HTMLInputElement;
     const huntCount = el('span', { class: 'desc', style: { margin: '0 0 0 8px' } });
     const above = new Set<string>();
     panelsIn().forEach((p: any) => { if (p.Id) above.add(p.Id); if (p.Node) above.add(p.Node); });
@@ -680,8 +683,8 @@ export function addPanelScheduleSection(nav: any, sections: any) {
         else {
           row.appendChild(el('span', { class: 'ps-row-line', text: x.line }));
           const bits = [x.number, x.poles === 2 ? 'double-pole' : x.half ? `tandem half ${x.half}` : '', x.wire, x.amps ? `${x.amps} A` : '',
-            x.channel ? (x.channelKnown ? x.channel : `${x.channel} — no node with that id`) : '',
-            x.channel2 ? (x.channel2Known ? x.channel2 : `${x.channel2} — no node with that id`) : '',
+            x.channel ? (x.channelKnown ? x.channel : `${x.channel} — no node with that ID`) : '',
+            x.channel2 ? (x.channel2Known ? x.channel2 : `${x.channel2} — no node with that ID`) : '',
             x.description || (x.state === 'unused' ? 'unused' : 'not identified')];
           row.appendChild(el('span', { class: 'ps-row-read' + ((x.channel && !x.channelKnown) || (x.channel2 && !x.channel2Known) ? ' is-warn' : ''), text: bits.filter(Boolean).join(' · ') }));
           row.appendChild(el('span', { class: 'ps-row-effect', text: x.effect === 'add' ? 'new' : x.effect === 'update' ? 'updates it' : 'slot taken' }));

@@ -17,7 +17,7 @@ Where floor plan images are saved: a folder or an S3-compatible bucket.
 | `PlanStorage.ObjectStore.Endpoint` | string |  | The store's endpoint, for example 'https://s3.us-east-1.amazonaws.com' or 'http://minio:9000'. |
 | `PlanStorage.ObjectStore.Bucket` | string |  | The bucket images are kept in. Setting it switches plan storage from the directory to this store. |
 | `PlanStorage.ObjectStore.Region` | string | `us-east-1` | The region requests are signed for. Most self-hosted stores accept 'us-east-1'. |
-| `PlanStorage.ObjectStore.AccessKeyId` | string |  | Access key id. |
+| `PlanStorage.ObjectStore.AccessKeyId` | string |  | Access key ID. |
 | `PlanStorage.ObjectStore.SecretAccessKey` | string (secret) |  | Secret access key. |
 | `PlanStorage.ObjectStore.Prefix` | string | `floorplans/` | Put before every file name, so the bucket can be shared with other apps. |
 | `PlanStorage.ObjectStore.PathStyle` | bool | `true` | Use 'endpoint/bucket' addresses instead of 'bucket.endpoint'. Most self-hosted stores need this on. |

@@ -24,7 +24,7 @@ public class StringHelperTests
         => Assert.Null(StringHelper.Coalesce(null, "", "  "));
 }
 
-public class MqttHelperTests
+public class MQTTHelperTests
 {
     [Theory]
     [InlineData(new[] { "a", "b" }, "a/b")]

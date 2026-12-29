@@ -12,8 +12,8 @@ public class HistoryConfig
     public bool Enabled { get; set; }
 
     [DefaultValue("local")]
-    [Description("The database that dashboards, charts and searches read past values from. local is this bridge's own recording, and the only one with min, max, average and p90. Switching does not move existing history.")]
-    [AllowedValues("local", "prometheus", "emoncms", "homeassistant")]
+    [Description("The database that dashboards, charts and searches read past values from. Switching does not move existing history.")]
+    [Choices(typeof(HistoryProvider))]
     [SettingGroup("Reading")]
     public string Provider { get; set; } = "local";
 

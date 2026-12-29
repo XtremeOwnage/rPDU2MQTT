@@ -10,7 +10,7 @@ using rPDU2MQTT.Startup.ConfigSources;
 // Emit the generated RpduConfig CRD manifest and exit (used to regenerate the committed manifests).
 if (args.Contains("--emit-crd"))
 {
-    Console.Write(CrdGenerator.ToYaml());
+    Console.Write(CRDGenerator.ToYaml());
     return 0;
 }
 
@@ -51,7 +51,7 @@ StartupSummary.Log(
 var client = host.Services.GetRequiredService<IHiveMQClient>();
 
 // Instantiate the event handler now so its connect/disconnect handlers are wired before we connect.
-host.Services.GetRequiredService<MqttEventHandler>();
+host.Services.GetRequiredService<MQTTEventHandler>();
 
 Log.Information($"Connecting to MQTT Broker at {client.Options.Host}:{client.Options.Port}");
 

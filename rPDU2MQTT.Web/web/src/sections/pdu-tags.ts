@@ -52,7 +52,7 @@ export function renderPduTags(): { el: HTMLElement; load: () => Promise<void> } 
       return;
     }
     const items = el('table', { class: 'ld', style: { marginTop: '10px' } });
-    items.appendChild(el('thead', {}, el('tr', {}, el('th', { text: 'PDU or outlet' }), el('th', { text: 'Id' }), el('th', { text: 'Its own tags' }))));
+    items.appendChild(el('thead', {}, el('tr', {}, el('th', { text: 'PDU or outlet' }), el('th', { text: 'ID' }), el('th', { text: 'Its own tags' }))));
     const ibody = el('tbody');
     devices.forEach((d: any) => {
       ibody.appendChild(row(d.label || d.id, d.id));

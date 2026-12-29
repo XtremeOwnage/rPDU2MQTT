@@ -6,11 +6,13 @@ title: History
 
 Generated from `rPDU2MQTT --emit-schema`. Keys are case-insensitive. `[]` marks a list item and `<name>` a map key of your choosing. A blank default means none is declared.
 
+Recording readings, and where charts read past values from.
+
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
-| `History` | object |  |  |
+| `History` | object |  | Recording readings, and where charts read past values from. |
 | `History.Enabled` | bool | `false` | Turns on history: past moments on Flow and Energy, and the Trends, Node Trends and Node Data charts. |
-| `History.Provider` | one of `local`, `prometheus`, `emoncms`, `homeassistant` | `local` | The database that dashboards, charts and searches read past values from. local is this bridge's own recording, and the only one with min, max, average and p90. Switching does not move existing history. |
+| `History.Provider` | one of `local`, `prometheus`, `emoncms`, `homeassistant` | `local` | The database that dashboards, charts and searches read past values from. Switching does not move existing history. <br>`local`: This app's own recording. The only one with min, max, average and p90.<br>`prometheus`: Readings this app exported to Prometheus.<br>`emoncms`: Readings this app sent to EmonCMS feeds.<br>`homeassistant`: Home Assistant's recorder. Goes back only as far as the recorder keeps history. |
 | `History.PrometheusUrl` | string |  | Address of the Prometheus server that scrapes this bridge, e.g. http://prometheus:9090. Not this bridge's own /metrics address. |
 | `History.ValueFallback` | bool | `false` | For nodes this bridge has no live reading for, show the Provider's current value, checked once a minute. Leave off if this bridge also sends those readings there, or the last value repeats after a source stops. |
 | `History.LocalEnabled` | bool | `true` | Save every reading to this bridge's own disk, so history works without another database. It keeps recording while Provider is set to something else. Turning it off keeps what is already saved but adds nothing new. |

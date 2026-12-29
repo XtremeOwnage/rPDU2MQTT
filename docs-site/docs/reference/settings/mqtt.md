@@ -24,7 +24,7 @@ The broker readings are published to, and that MQTT sources are read from.
 | `MQTT.ImportProfiles[].Tags` | list |  | Tags added to every node imported with this profile. Exclude one of them on a destination to avoid sending readings back where they came from. |
 | `MQTT.ParentTopic` | string | `rPDU2MQTT` | First part of the topics readings are published to. |
 | `MQTT.Connection` | object |  | Connection details for MQTT Broker |
-| `MQTT.Connection.Scheme` | one of `mqtt`, `mqtts`, `ws`, `wss` |  | How to reach the broker: mqtt (plain TCP), mqtts (TLS), ws (WebSocket) or wss (WebSocket over TLS). Leave unset to infer from the port. |
+| `MQTT.Connection.Scheme` | one of `mqtt`, `mqtts`, `ws`, `wss` |  | How to reach the broker. Leave unset to infer from the port. <br>`mqtt`: Unencrypted. Default port 1883.<br>`mqtts`: Encrypted with TLS. Default port 8883.<br>`ws`: Unencrypted, over WebSocket. Use it when only the broker's WebSocket port is reachable.<br>`wss`: Encrypted, over WebSocket. |
 | `MQTT.Connection.Host` | string |  | Hostname or IP to connect to. |
 | `MQTT.Connection.Port` | int |  | The port to connect to. Range 0–65535. |
 | `MQTT.Connection.Timeout` | int |  | Seconds to wait for a connection. Range 1–3600. |
@@ -32,4 +32,4 @@ The broker readings are published to, and that MQTT sources are read from.
 | `MQTT.PublishTimeoutSeconds` | int | `15` | Seconds to wait for the broker to confirm a message. After that the publish fails with an error in the log. Range 1–600. |
 | `MQTT.KeepAlive` | int |  | The keepalive interval for the MQTT connection in seconds. Range 1–2147483647. |
 | `MQTT.LastWill` | bool | `true` | Publish a Last-Will message and set an availability topic on entities, so Home Assistant marks them unavailable immediately when the bridge disconnects. When off, entities instead rely on HomeAssistant.SensorExpireAfterSeconds (expire_after) to go unavailable. |
-| `MQTT.MessageTimestamp` | one of `None`, `UserProperty`, `Payload` | `None` | Send the time each reading was taken. None sends the value only. UserProperty adds an MQTT v5 'timestamp' property; some brokers and clients disconnect when they see one, so test it first. Payload sends {"value": …, "timestamp": …} instead of the bare value; Home Assistant discovery is adjusted to match. |
+| `MQTT.MessageTimestamp` | one of `None`, `UserProperty`, `Payload` | `None` | Send the time each reading was taken. <br>`None`: Sends the value only.<br>`UserProperty`: Adds an MQTT v5 timestamp property. Some brokers and clients disconnect when they see one, so test it first.<br>`Payload`: Sends {"value": …, "timestamp": …} instead of the bare value. Home Assistant discovery is adjusted; anything else reading the topics must be changed. |

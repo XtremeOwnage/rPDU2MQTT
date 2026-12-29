@@ -15,14 +15,14 @@ public sealed class LocationSettings
     [Description("Cable runs drawn on the floor plans: branch circuits, feeders, the utility service and network cables, each between placed items.")]
     public List<RunConfig> Runs { get; set; } = new();
 
-    [Description("Locations for derived nodes (PDUs and outlets), which have no entry of their own. Matched by node id with '*' as a wildcard; the first match wins, and an exact id beats a pattern.")]
+    [Description("Locations for derived nodes (PDUs and outlets), which have no entry of their own. Matched by node ID with '*' as a wildcard; the first match wins, and an exact ID beats a pattern.")]
     public List<AutoLocationRule> AutoLocations { get; set; } = new();
 
     [Description("Temperature and humidity sensors that rooms and areas read from. Not energy nodes.")]
     public List<SensorConfig> Sensors { get; set; } = new();
 
     [Description("What publishing to Home Assistant changes.")]
-    public HaSyncConfig HomeAssistant { get; set; } = new();
+    public HASyncConfig HomeAssistant { get; set; } = new();
 
     public const string PluginId = "locations";
 
@@ -53,7 +53,7 @@ public sealed class LocationSettings
     };
 }
 
-public static class HaSyncMode
+public static class HASyncMode
 {
     public const string Create = "create";
     public const string Update = "update";
@@ -67,39 +67,39 @@ public static class HaSyncMode
 }
 
 /// <summary>Home Assistant sync modes.</summary>
-public sealed class HaSyncConfig
+public sealed class HASyncConfig
 {
-    [AllowedValues(HaSyncMode.Create, HaSyncMode.Update, HaSyncMode.Off)]
-    [DefaultValue(HaSyncMode.Create)]
-    [Description("What happens to Home Assistant areas. create: add an area for each room without one. update: only change areas already linked or with the same name. off: leave areas alone.")]
-    public string Areas { get; set; } = HaSyncMode.Create;
+    [Choices(typeof(HAPlaceSync))]
+    [DefaultValue(HASyncMode.Create)]
+    [Description("What happens to Home Assistant areas.")]
+    public string Areas { get; set; } = HASyncMode.Create;
 
-    [AllowedValues(HaSyncMode.Create, HaSyncMode.Update, HaSyncMode.Off)]
-    [DefaultValue(HaSyncMode.Off)]
-    [Description("The same choices for Home Assistant floors. Also sets which floor each area is on.")]
-    public string Floors { get; set; } = HaSyncMode.Off;
+    [Choices(typeof(HAPlaceSync))]
+    [DefaultValue(HASyncMode.Off)]
+    [Description("What happens to Home Assistant floors. Also sets which floor each area is on.")]
+    public string Floors { get; set; } = HASyncMode.Off;
 
-    [AllowedValues(HaSyncMode.UnsetOnly, HaSyncMode.Off)]
-    [DefaultValue(HaSyncMode.UnsetOnly)]
-    [Description("unset-only: put this app's devices in their room's area, unless they already have one. off: leave devices where they are.")]
-    public string DeviceAreas { get; set; } = HaSyncMode.UnsetOnly;
+    [Choices(typeof(HADeviceAreaSync))]
+    [DefaultValue(HASyncMode.UnsetOnly)]
+    [Description("Whether this app's devices are put in their room's area.")]
+    public string DeviceAreas { get; set; } = HASyncMode.UnsetOnly;
 
-    [AllowedValues(HaSyncMode.Fill, HaSyncMode.Always, HaSyncMode.Off)]
-    [DefaultValue(HaSyncMode.Off)]
-    [Description("Give each area its room's temperature and humidity sensors. fill: only where Home Assistant has none. always: replace what is there. off: leave them alone.")]
-    public string AreaSensors { get; set; } = HaSyncMode.Off;
+    [Choices(typeof(HAAreaSensorSync))]
+    [DefaultValue(HASyncMode.Off)]
+    [Description("Give each area its room's temperature and humidity sensors.")]
+    public string AreaSensors { get; set; } = HASyncMode.Off;
 
-    [AllowedValues(HaSyncMode.Manual, HaSyncMode.OnChange, HaSyncMode.Interval)]
-    [DefaultValue(HaSyncMode.Manual)]
-    [Description("manual: only when you press Publish. on-change: after each saved change. interval: repeatedly, every Interval Minutes.")]
-    public string Schedule { get; set; } = HaSyncMode.Manual;
+    [Choices(typeof(HAPublishSchedule))]
+    [DefaultValue(HASyncMode.Manual)]
+    [Description("When to publish.")]
+    public string Schedule { get; set; } = HASyncMode.Manual;
 
     [Range(5, 10080, ErrorMessage = "IntervalMinutes must be between 5 and 10080.")]
     [DefaultValue(60)]
     [Description("Used only when Schedule is interval. From 5 minutes to 7 days.")]
     public int IntervalMinutes { get; set; } = 60;
 
-    internal static readonly HaSyncConfig Today = new();
+    internal static readonly HASyncConfig Today = new();
 }
 
 public sealed class NodeLocation

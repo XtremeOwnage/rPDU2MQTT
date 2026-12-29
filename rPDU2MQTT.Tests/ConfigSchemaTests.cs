@@ -41,12 +41,12 @@ public class ConfigSchemaTests
     [Fact]
     public void EmonCmsFeedTypes_Yaml_DeserializesLegacyStringForm_AndObjectForm()
     {
-        var legacy = rPDU2MQTT.Startup.YamlConfigLoader.DeserializeString(
+        var legacy = rPDU2MQTT.Startup.YAMLConfigLoader.DeserializeString(
             "EmonCMS:\n  Feeds:\n    Types:\n      - realpower\n      - energy\n");
         Assert.Contains(legacy.EmonCMS.Feeds.Types, t => t.Type == "realpower");
         Assert.Contains(legacy.EmonCMS.Feeds.Types, t => t.Type == "energy");
 
-        var obj = rPDU2MQTT.Startup.YamlConfigLoader.DeserializeString(
+        var obj = rPDU2MQTT.Startup.YAMLConfigLoader.DeserializeString(
             "EmonCMS:\n  Feeds:\n    Types:\n      - Type: energy\n        Daily: true\n        IntervalSeconds: 30\n");
         var only = Assert.Single(obj.EmonCMS.Feeds.Types, t => t.Type == "energy");
         Assert.Equal(30, only.IntervalSeconds);
@@ -132,7 +132,7 @@ public class ConfigSchemaTests
     [Fact]
     public void MqttScheme_RoundTripsThroughYaml()
     {
-        var cfg = YamlConfigLoader.DeserializeString(
+        var cfg = YAMLConfigLoader.DeserializeString(
             "MQTT:\n  Connection:\n    Host: broker.example.com\n    Scheme: wss\n");
 
         Assert.Equal("wss", cfg.MQTT.Connection.Scheme);
@@ -148,7 +148,7 @@ public class ConfigSchemaTests
         try
         {
             Environment.SetEnvironmentVariable("RPDU2MQTT_API_KEY", "from-env");
-            Assert.Equal("from-env", YamlConfigLoader.Initialize(new Config()).Api.ApiKey);
+            Assert.Equal("from-env", YAMLConfigLoader.Initialize(new Config()).Api.ApiKey);
         }
         finally
         {
@@ -165,7 +165,7 @@ public class ConfigSchemaTests
             File.WriteAllText(path, "from-file\n");   // trailing newline must be trimmed
             Environment.SetEnvironmentVariable("RPDU2MQTT_API_KEY", "from-env");
             Environment.SetEnvironmentVariable("RPDU2MQTT_API_KEY_FILE", path);
-            Assert.Equal("from-file", YamlConfigLoader.Initialize(new Config()).Api.ApiKey);
+            Assert.Equal("from-file", YAMLConfigLoader.Initialize(new Config()).Api.ApiKey);
         }
         finally
         {
@@ -228,7 +228,7 @@ public class ConfigSchemaTests
 
         var parsed = ConfigSchema.FromJson(ConfigSchema.ToJson(posted));   // browser -> endpoint
         var yaml = ConfigSchema.ToYaml(parsed);                            // endpoint -> disk (SaveAsync)
-        var reloaded = YamlConfigLoader.DeserializeString(yaml);           // disk -> memory (Load)
+        var reloaded = YAMLConfigLoader.DeserializeString(yaml);           // disk -> memory (Load)
 
         var node = Assert.Single(reloaded.EnergyFlow.Nodes);
         Assert.Equal("gridboss", node.Id);
@@ -258,7 +258,7 @@ public class ConfigSchemaTests
 
         var parsed = ConfigSchema.FromJson(ConfigSchema.ToJson(posted));
         var yaml = ConfigSchema.ToYaml(parsed);
-        var reloaded = YamlConfigLoader.DeserializeString(yaml);
+        var reloaded = YAMLConfigLoader.DeserializeString(yaml);
 
         var node = Assert.Single(reloaded.EnergyFlow.Nodes);
         Assert.Equal(2, node.Sources.Count);
@@ -290,7 +290,7 @@ public class ConfigSchemaTests
               Metric: realpower
         """;
 
-        var reloaded = YamlConfigLoader.DeserializeString(yaml);
+        var reloaded = YAMLConfigLoader.DeserializeString(yaml);
         var node = Assert.Single(reloaded.EnergyFlow.Nodes);
 
         var src = Assert.Single(node.AllSources());

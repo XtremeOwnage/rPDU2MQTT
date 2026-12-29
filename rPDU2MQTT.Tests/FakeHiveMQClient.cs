@@ -6,7 +6,7 @@ using HiveMQtt.MQTT5.Types;
 namespace rPDU2MQTT.Tests;
 
 /// <summary>
-/// A stand-in IHiveMQClient that records the re-point sequence, so MqttReconfigurator can be tested
+/// A stand-in IHiveMQClient that records the re-point sequence, so MQTTReconfigurator can be tested
 /// without a live broker (#192). Only the members the reconfigurator touches do anything.
 /// </summary>
 internal sealed class FakeHiveMQClient : IHiveMQClient

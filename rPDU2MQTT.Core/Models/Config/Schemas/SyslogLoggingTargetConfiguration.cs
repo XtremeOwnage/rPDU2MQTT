@@ -1,25 +1,27 @@
+using System.ComponentModel;
+
 namespace rPDU2MQTT.Models.Config.Schemas;
 
 public enum SyslogProtocol
 {
+    [Description("What most syslog servers expect. Lost messages are not noticed.")]
     UDP,
+
+    [Description("Keeps a connection to the server, which must accept syslog over TCP.")]
     TCP,
 }
 
-/// <summary>
-/// Configuration for sending logs to a remote syslog server.
-/// </summary>
 public class SyslogLoggingTargetConfiguration : LoggingTargetConfiguration
 {
-    /// <summary>Hostname or IP of the syslog server.</summary>
+    [Description("IP address or host name of the syslog server. Needed for syslog to start.")]
     public string? Host { get; set; }
 
-    /// <summary>Syslog server port (default 514).</summary>
+    [Description("The syslog server's port. 514 is the usual one.")]
     public int Port { get; set; } = 514;
 
-    /// <summary>Transport protocol (UDP or TCP).</summary>
+    [Description("What the syslog server listens on.")]
     public SyslogProtocol Protocol { get; set; } = SyslogProtocol.UDP;
 
-    /// <summary>Application name reported in the syslog messages.</summary>
+    [Description("The app name on each message, for filtering on the server.")]
     public string AppName { get; set; } = "rPDU2MQTT";
 }

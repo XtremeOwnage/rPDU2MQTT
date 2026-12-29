@@ -10,7 +10,7 @@ public class HomeAssistantConnectionTests
     [Fact]
     public void TheEnergyDashboardsUrlAndToken_MoveToHomeAssistant()
     {
-        var cfg = YamlConfigLoader.DeserializeString("""
+        var cfg = YAMLConfigLoader.DeserializeString("""
             HomeAssistant:
               EnergyDashboard:
                 Enabled: true
@@ -28,7 +28,7 @@ public class HomeAssistantConnectionTests
     [Fact]
     public void OnceMoved_TheOldKeysAreNotWrittenBack()
     {
-        var cfg = YamlConfigLoader.DeserializeString("""
+        var cfg = YAMLConfigLoader.DeserializeString("""
             HomeAssistant:
               EnergyDashboard:
                 Url: http://ha:8123
@@ -37,7 +37,7 @@ public class HomeAssistantConnectionTests
         var yaml = ConfigSchema.ToYaml(cfg);
         var json = ConfigSchema.ToJson(cfg);
 
-        Assert.Equal("http://ha:8123", YamlConfigLoader.DeserializeString(yaml).HASS.Url);
+        Assert.Equal("http://ha:8123", YAMLConfigLoader.DeserializeString(yaml).HASS.Url);
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(yaml, "Url: http://ha:8123"));
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(json, "http://ha:8123"));
     }
@@ -45,7 +45,7 @@ public class HomeAssistantConnectionTests
     [Fact]
     public void ANewUrl_WinsOverTheOldOne()
     {
-        var cfg = YamlConfigLoader.DeserializeString("""
+        var cfg = YAMLConfigLoader.DeserializeString("""
             HomeAssistant:
               Url: http://new:8123
               EnergyDashboard:
@@ -58,7 +58,7 @@ public class HomeAssistantConnectionTests
     [Fact]
     public void AKubernetesSpecWithTheOldKeys_IsMovedToo()
     {
-        var cfg = YamlConfigLoader.Initialize(ConfigSchema.FromJson(
+        var cfg = YAMLConfigLoader.Initialize(ConfigSchema.FromJson(
             """{ "HomeAssistant": { "EnergyDashboard": { "Url": "http://ha:8123", "Token": "abc" } } }"""));
 
         Assert.Equal("http://ha:8123", cfg.HASS.Url);

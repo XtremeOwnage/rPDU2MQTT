@@ -40,11 +40,11 @@ public class RollupEnergyTests
     private sealed class Rig(Config cfg, Live live, Peaks peaks, ExportContributions? contributions = null)
     {
         private readonly Captured pub = new();
-        private MqttIntegration? mqtt;
+        private MQTTIntegration? mqtt;
 
         public async Task<double?> Energy(string id)
         {
-            mqtt ??= new MqttIntegration(cfg, pub, live, peaks, contributions);
+            mqtt ??= new MQTTIntegration(cfg, pub, live, peaks, contributions);
             await mqtt.SendAsync(ExportPass.Build([new PduSnapshot("pdu", DateTime.UtcNow, new PduData())], cfg, live), CancellationToken.None);
             var state = pub.Sent.Where(kv => !kv.Key.Contains("/config") && !string.IsNullOrWhiteSpace(kv.Value))
                 .Select(kv => JsonDocument.Parse(kv.Value).RootElement.Clone())

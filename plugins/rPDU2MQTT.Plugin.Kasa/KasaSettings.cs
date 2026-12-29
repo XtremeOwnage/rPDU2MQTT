@@ -30,9 +30,21 @@ public sealed class KasaSettings
     public int TimeoutSeconds { get; set; } = 5;
 }
 
+public enum KasaProtocol
+{
+    [Description("Tries Legacy, then KLAP.")]
+    Auto,
+
+    [Description("Older firmware, on port 9999. Needs no account.")]
+    Legacy,
+
+    [Description("Newer firmware, on port 80. Usually needs your TP-Link account.")]
+    KLAP,
+}
+
 public sealed class KasaDevice
 {
-    [Description("A short id, such as 'rack-strip', used to name its outlets. Blank makes one from the address, so set it if the address can change. Changing it later makes the outlets new devices.")]
+    [Description("A short ID, such as 'rack-strip', used to name its outlets. Blank makes one from the address, so set it if the address can change. Changing it later makes the outlets new devices.")]
     public string Id { get; set; } = "";
 
     [DefaultValue(true)]
@@ -49,17 +61,15 @@ public sealed class KasaDevice
 
     internal bool IPv6First { get; set; }
 
-    [DefaultValue("Auto")]
-    [Required]
-    [AllowedValues("Auto", "Legacy", "Klap")]
-    [Description("Auto tries the older protocol (port 9999), then KLAP (port 80). Pick one to skip the other. KLAP is on newer firmware and usually needs your TP-Link account.")]
-    public string Protocol { get; set; } = "Auto";
+    [DefaultValue(KasaProtocol.Auto)]
+    [Description("The protocol the firmware speaks. Leave on Auto unless connecting is slow or fails.")]
+    public KasaProtocol Protocol { get; set; } = KasaProtocol.Auto;
 
-    [VisibleWhen(nameof(Protocol), "Auto", "Klap")]
+    [VisibleWhen(nameof(Protocol), nameof(KasaProtocol.Auto), nameof(KasaProtocol.KLAP))]
     [Description("The email of the TP-Link account the device is registered to. Only KLAP uses it.")]
     public string? Username { get; set; }
 
-    [VisibleWhen(nameof(Protocol), "Auto", "Klap")]
+    [VisibleWhen(nameof(Protocol), nameof(KasaProtocol.Auto), nameof(KasaProtocol.KLAP))]
     [Description("That account's password. Only KLAP uses it.")]
     public string? Password { get; set; }
 
@@ -68,19 +78,23 @@ public sealed class KasaDevice
     public bool ActionsEnabled { get; set; }
 
     [Browsable(false)]
+    [Description("ID of the node this device is plugged into.")]
     public string? Upstream { get; set; }
 
     [Browsable(false)]
+    [Description("ID of the room or area this device is in.")]
     public string? Location { get; set; }
 
     [Browsable(false)]
+    [Description("Settings kept for single outlets.")]
     public List<KasaOutletSettings> Outlets { get; set; } = [];
 }
 
 public sealed class KasaOutletSettings
 {
-    /// <summary>Outlet number, from 1.</summary>
+    [Description("Outlet number, from 1.")]
     public int Outlet { get; set; } = 1;
 
+    [Description("ID of the room or area this outlet's load is in. Blank uses the device's.")]
     public string? Location { get; set; }
 }

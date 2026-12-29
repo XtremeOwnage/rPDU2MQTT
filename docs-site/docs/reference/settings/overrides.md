@@ -6,11 +6,11 @@ title: Overrides
 
 Generated from `rPDU2MQTT --emit-schema`. Keys are case-insensitive. `[]` marks a list item and `<name>` a map key of your choosing. A blank default means none is declared.
 
-Overrides
+Rename, retype or hide what the PDUs report.
 
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
-| `Overrides` | object |  | Overrides |
+| `Overrides` | object |  | Rename, retype or hide what the PDUs report. |
 | `Overrides.PDU` | object |  | Change how the PDU itself is named and shown. |
 | `Overrides.PDU.ID` | string |  | ID to use in topics and entity IDs instead of the PDU's own. |
 | `Overrides.PDU.Name` | string |  | Name to show instead of the PDU's own. |

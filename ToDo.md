@@ -30,7 +30,7 @@ finishes.
         determined returns "not owner" rather than assuming: two readers on one serial gateway is the
         failure this exists to prevent. (Item 15 replaced the grain-backed implementation with
         `SoleOwnerLease`; the seam and the rule are unchanged.)
-    [x] `MqttNodeProvider` — the broker's topics offered as nodes through `INodeProvider`, reading the
+    [x] `MQTTNodeProvider` — the broker's topics offered as nodes through `INodeProvider`, reading the
         same index and the same payload analyzer the node editor uses, so a discovered node and a
         hand-bound one agree about what a topic is. Served at `/api/discover/nodes`, which asks every
         provider. Verified against the existing picker: same 5 results, with metric hints and suggested ids.
@@ -74,7 +74,7 @@ finishes.
         the clearest case for that contract existing. `HaEnergyDashboardService` deleted.
     [x] `ConfigurationPublisherHost` — publishers run on their own slow cadence, always leader-gated.
     [x] `MQTTPublishingService` converted. Its helpers moved off `basePublishingService` onto
-        `MqttPduPublisher` (the publish seam), and `MqttPduIntegration` is a destination like any other.
+        `MQTTPDUPublisher` (the publish seam), and `MQTTPDUIntegration` is a destination like any other.
         It publishes from `ExportPass.Snapshots`, not the merged view, so each device carries its OWN poll
         time — `expire_after` is judged against exactly that.
     [x] Home Assistant discovery is reachable through `HomeAssistantIntegration`: publish republishes the
@@ -101,7 +101,7 @@ finishes.
     [x] Generic action buttons: `integrationActionBar()` renders whatever an integration says it can do,
         naming none of them. Destructive actions confirm, and say what they will remove, first. The
         hand-wired per-destination functions stay until every built-in is converted onto the contracts.
-    [x] `DestinationRequirements.EmonCms` retired — the rule lives on `EmonCmsIntegration.Misconfigured`,
+    [x] `DestinationRequirements.EmonCms` retired — the rule lives on `EmonCMSIntegration.Misconfigured`,
         which is the only place a plugin can put one. Its test moved onto the live rule; it had been
         passing against a static helper the production path no longer called.
     [x] `IntegrationFaultReporter` records every enabled-but-unusable integration into the SAME
@@ -195,7 +195,7 @@ finishes.
     [x] `Examples/Plugins/HelloWorld` — a working out-of-tree destination in ~60 lines, referencing only
         Core. Verified end to end: loaded from a DLL, bound its own YAML config, received the ExportPass
         and wrote every reading and tier to a file.
-    [x] Plugin config pages render. The live `/api/schema` (GuiService, not the CLI emitter) now serves
+    [x] Plugin config pages render. The live `/api/schema` (GUIService, not the CLI emitter) now serves
         `ConfigSchema.Build(pluginSections)`, so a plugin's settings class becomes a page with typed
         inputs, defaults and descriptions — verified end to end with HelloWorld.
     [x] `GET /api/integrations` lists every integration with its capabilities and actions.
@@ -294,7 +294,7 @@ finishes.
     Why it is tractable: Orleans persists NOTHING here — zero IPersistentState, zero reminders, zero
     streams — so this is a coordination swap, not a state migration. And Core/Abstractions/Engine/Api
     reference it zero times already; it reaches only the host (17 files), Grains (2,818 lines) and
-    GuiService.
+    GUIService.
 
     What it costs, stated plainly: split-role multi-process deployment and multi-replica single-owner
     guarantees. In ONE process every grain is an in-process singleton. The chart already defaults to
@@ -306,7 +306,7 @@ finishes.
         coupling sneaks in). `IBrokerConnection` replaces a concrete `IHiveMQClient` inside the MQTT
         integration: an integration should no more be able to tell which MQTT library this build uses than
         it can tell that coordination happens to be Orleans. `VertivIntegration` asks its `IDeviceReader`
-        to read rather than reaching into `PduInstanceRegistry` for the HTTP clients.
+        to read rather than reaching into `PDUInstanceRegistry` for the HTTP clients.
         Remaining Engine references are each an integration's OWN machinery (EmonCMS's feed sync, HA's
         discovery coordinator, the MQTT publisher, Vertiv's client) — the thing that speaks that protocol,
         which is the one dependency an integration is supposed to have.
@@ -356,7 +356,7 @@ finishes.
             `Core.Modbus.ModbusDevices`, which is what the diagnostics page reads.
         [x] EmonCMS feeds. Deleted outright rather than ported: `IConfigurationPublisher` + the lease
             already do this, on the publisher's own cadence, gated by `PublishingEnabled`. The grain and its
-            poker were a second path to the same `EmonCmsFeedSync`. Its gating tests were retargeted at the
+            poker were a second path to the same `EmonCMSFeedSync`. Its gating tests were retargeted at the
             integration (3), so "disabled/unconfigured/auto-configure-off provisions nothing" still holds.
         [x] Operator. `KubernetesOperator` behind `Core.Operator.IOperatorControl`; the GUI depends on the
             seam, so outside Kubernetes there is simply no implementation and every endpoint says so once,
@@ -505,7 +505,7 @@ Notes
 18. Found by running the discovery capability
     [x] `/api/discover/nodes` offered the bridge's OWN published topics — all 100 of the first hundred were
         ours, so the third-party topics someone is actually looking for were crowded out entirely, and
-        adopting one would have fed the bridge its own readings as a source. `MqttNodeProvider` now skips
+        adopting one would have fed the bridge its own readings as a source. `MQTTNodeProvider` now skips
         everything under the configured parent topic and the Home Assistant discovery prefix, matched by
         segment (so `rPDU2MQTT_backup/…` is somebody else's tree) and read from config (so a second bridge
         under a different parent topic can still be adopted). The Home Assistant importer already refused
@@ -660,8 +660,8 @@ Notes
     Prometheus's label rules. Every production consumer was an Engine integration. Core was carrying four
     vendors' worth of protocol for nobody.
     [x] Split by vendor, next to the integration that speaks it: `Integrations/Prometheus/PrometheusWire.cs`
-        + `PrometheusFlowHistory` + `PrometheusLabels`, `Integrations/EmonCms/EmonCmsWire.cs` +
-        `EmonCmsFlowHistory` + `EmonCmsPayload` + `EmonCmsFeedPlanner`. The parsers are `internal` now: what
+        + `PrometheusFlowHistory` + `PrometheusLabels`, `Integrations/EmonCms/EmonCMSWire.cs` +
+        `EmonCMSFlowHistory` + `EmonCMSPayload` + `EmonCMSFeedPlanner`. The parsers are `internal` now: what
         anything outside the folder sees is `IMeasurementHistory`, which was always the seam.
     [x] `FlowHistoryProviders.cs` held all three history classes in one file. The two vendor providers moved
         into their integrations; `FlowHistoryRouter` stays in Services because choosing a backend from

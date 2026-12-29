@@ -15,7 +15,7 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
     IIntegrationApi, IGuiPageProvider
 {
     private KasaSettings settings = new();
-    private readonly Func<KasaDevice, string, IKasaTransport> connect;
+    private readonly Func<KasaDevice, KasaProtocol, IKasaTransport> connect;
     private readonly ConcurrentDictionary<string, StripState> strips = new(StringComparer.OrdinalIgnoreCase);
 
     private sealed class StripState
@@ -31,9 +31,9 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
     public KasaPlugin() : this(null) { }
 
     /// <param name="connect">Makes a transport for a strip and protocol; tests supply fakes.</param>
-    public KasaPlugin(Func<KasaDevice, string, IKasaTransport>? connect)
-        => this.connect = connect ?? ((d, protocol) => protocol == "Klap"
-            ? new KasaKlapTransport(d.Host.Trim(), d.Username, d.Password, ipv6First: d.IPv6First)
+    public KasaPlugin(Func<KasaDevice, KasaProtocol, IKasaTransport>? connect)
+        => this.connect = connect ?? ((d, protocol) => protocol == KasaProtocol.KLAP
+            ? new KasaKLAPTransport(d.Host.Trim(), d.Username, d.Password, ipv6First: d.IPv6First)
             : new KasaXorTransport(d.Host.Trim(), ipv6First: d.IPv6First));
 
     public string Id => "kasa";
@@ -55,7 +55,7 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
         if (s.Devices.Any(d => d.Enabled && string.IsNullOrWhiteSpace(d.Host))) return "A device has no host.";
         if (!Active(s).Any()) return "No device is configured: add one with its host.";
         var dup = Active(s).GroupBy(Key, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
-        return dup is not null ? $"Two devices share the id '{dup.Key}'." : null;
+        return dup is not null ? $"Two devices share the ID '{dup.Key}'." : null;
     }
 
     /// <summary>Settings from <paramref name="c"/>, parsed once per section.</summary>
@@ -221,13 +221,6 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
 
     private static string Signature(KasaDevice d) => $"{d.Host.Trim()}|{d.Protocol}|{d.Username}|{d.Password}|{d.IPv6First}";
 
-    private static string Protocol(KasaDevice d) => d.Protocol?.Trim().ToLowerInvariant() switch
-    {
-        "legacy" => "Legacy",
-        "klap" => "Klap",
-        _ => "Auto",
-    };
-
     /// <summary>Runs <paramref name="work"/> on the strip's transport. Auto tries legacy, then KLAP.</summary>
     private async Task<T> WithTransportAsync<T>(KasaDevice d, StripState state, Func<IKasaTransport, Task<T>> work, CancellationToken ct)
     {
@@ -241,7 +234,7 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
         if (state.Transport is { } known)
         {
             try { return await work(known); }
-            catch (Exception) when (Protocol(d) == "Auto" && !ct.IsCancellationRequested)
+            catch (Exception) when (d.Protocol == KasaProtocol.Auto && !ct.IsCancellationRequested)
             {
                 known.Dispose();
                 state.Transport = null;
@@ -249,14 +242,14 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
             }
         }
 
-        var protocol = Protocol(d);
-        if (protocol != "Auto")
+        var protocol = d.Protocol;
+        if (protocol != KasaProtocol.Auto)
         {
             state.Transport = connect(d, protocol);
             return await work(state.Transport);
         }
 
-        var legacy = connect(d, "Legacy");
+        var legacy = connect(d, KasaProtocol.Legacy);
         try
         {
             var result = await work(legacy);
@@ -267,7 +260,7 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
         {
             legacy.Dispose();
         }
-        var klap = connect(d, "Klap");
+        var klap = connect(d, KasaProtocol.KLAP);
         var answer = await work(klap);
         state.Transport = klap;
         return answer;
@@ -387,7 +380,7 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
     private static KasaDevice Find(KasaSettings s, string deviceId)
         => Active(s).FirstOrDefault(x => string.Equals(Key(x), deviceId, StringComparison.OrdinalIgnoreCase)
                                        || string.Equals(EntityName(Key(x)), deviceId, StringComparison.OrdinalIgnoreCase))
-           ?? throw new KasaException($"No enabled Kasa device has the id '{deviceId}'.");
+           ?? throw new KasaException($"No enabled Kasa device has the ID '{deviceId}'.");
 
     // --- Status ---------------------------------------------------------------------------------------
 

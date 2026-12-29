@@ -30,7 +30,7 @@ public class LocationsPluginTests
     [Fact]
     public void StatusCountsFloors()
     {
-        var cfg = YamlConfigLoader.DeserializeString("""
+        var cfg = YAMLConfigLoader.DeserializeString("""
             Plugins:
               locations:
                 Sites:
@@ -91,7 +91,7 @@ public class LocationsPluginTests
     [Fact]
     public void LocationsSavedTheOldWay_MoveToThePlugin_OnLoad()
     {
-        var cfg = YamlConfigLoader.DeserializeString(OldConfig);
+        var cfg = YAMLConfigLoader.DeserializeString(OldConfig);
 
         var places = LocationSettings.Of(cfg);
         Assert.Equal(["kitchen", "2"], places.Sites.Single().Floors.Single().Rooms.Select(r => r.Id));
@@ -106,8 +106,8 @@ public class LocationsPluginTests
     [Fact]
     public void OnceMoved_TheOldKeysAreNotWrittenAgain()
     {
-        var yaml = ConfigSchema.ToYaml(YamlConfigLoader.DeserializeString(OldConfig));
-        var reloaded = YamlConfigLoader.DeserializeString(yaml);
+        var yaml = ConfigSchema.ToYaml(YAMLConfigLoader.DeserializeString(OldConfig));
+        var reloaded = YAMLConfigLoader.DeserializeString(yaml);
 
         Assert.DoesNotContain("\n  Sites:", yaml);
         Assert.DoesNotContain("Rooms: [", yaml);
@@ -118,7 +118,7 @@ public class LocationsPluginTests
     [Fact]
     public void WhatThePluginAlreadyHas_IsNotOverwritten()
     {
-        var cfg = YamlConfigLoader.DeserializeString("""
+        var cfg = YAMLConfigLoader.DeserializeString("""
             Plugins:
               locations:
                 Sites:
@@ -141,7 +141,7 @@ public class LocationsPluginTests
     [Fact]
     public void NetworkJacks_PatchPanelsAndCables_AreRead()
     {
-        var cfg = YamlConfigLoader.DeserializeString("""
+        var cfg = YAMLConfigLoader.DeserializeString("""
             Plugins:
               locations:
                 Placements:
@@ -178,7 +178,7 @@ public class LocationsPluginTests
     [Fact]
     public void SwitchGangs_AreRead()
     {
-        var cfg = YamlConfigLoader.DeserializeString("""
+        var cfg = YAMLConfigLoader.DeserializeString("""
             Plugins:
               locations:
                 Placements:
@@ -240,7 +240,7 @@ public class LocationsPluginTests
         public Task<(bool Ok, string Detail)> ProbeAsync(CancellationToken ct) => Task.FromResult((true, ""));
     }
 
-    private static Config KitchenCircuit() => YamlConfigLoader.DeserializeString("""
+    private static Config KitchenCircuit() => YAMLConfigLoader.DeserializeString("""
         EnergyFlow:
           Panels:
             - Id: main
@@ -310,7 +310,7 @@ public class LocationsPluginTests
     [InlineData("week", "kWh", 35)]
     public async Task Totals_ItemsAndNodes_UseThePeriodsValue(string? period, string units, double expected)
     {
-        var cfg = YamlConfigLoader.DeserializeString("""
+        var cfg = YAMLConfigLoader.DeserializeString("""
             Plugins:
               locations:
                 Sites:
@@ -348,7 +348,7 @@ public class LocationsPluginTests
     public async Task ThePickers_OfferEveryPlace_OrJustRoomsAndAreas()
     {
         var plugin = new LocationsPlugin();
-        var cfg = YamlConfigLoader.DeserializeString(OldConfig);
+        var cfg = YAMLConfigLoader.DeserializeString(OldConfig);
         async Task<string[]> Ids(string action)
         {
             var found = IntegrationActions.Find(plugin, action)!;

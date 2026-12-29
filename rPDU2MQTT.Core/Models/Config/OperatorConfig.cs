@@ -25,7 +25,7 @@ public class OperatorConfig
     public int CheckIntervalHours { get; set; } = 6;
 
     [DefaultValue(UpdatePolicy.Minor)]
-    [Description("How far an update may move the deployed version: Patch (same major.minor), Minor (same major, no breaking changes), or Major (any newer release).")]
+    [Description("How far an update may move the deployed version.")]
     public UpdatePolicy Policy { get; set; } = UpdatePolicy.Minor;
 
     [DefaultValue(false)]

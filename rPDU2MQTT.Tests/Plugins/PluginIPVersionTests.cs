@@ -22,7 +22,7 @@ public abstract class PluginIPVersionTests(string id, string list, Type settings
         { "", PluginIPVersion.Inherit }, { "nonsense", PluginIPVersion.Inherit },
     };
 
-    protected Config Cfg(string own, string app = "Auto", string key = "IPVersion") => YamlConfigLoader.DeserializeString($$"""
+    protected Config Cfg(string own, string app = "Auto", string key = "IPVersion") => YAMLConfigLoader.DeserializeString($$"""
         Network: {IPVersion: {{app}}}
         Plugins:
           {{id}}:

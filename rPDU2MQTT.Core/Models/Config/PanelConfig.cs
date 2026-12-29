@@ -24,7 +24,7 @@ public static class BreakerState
 
 public class PanelConfig : IExtensible
 {
-    [Description("Stable unique id for this panel, used to refer to it from elsewhere. For example 'main_panel'.")]
+    [Description("Stable unique ID for this panel, used to refer to it from elsewhere. For example 'main_panel'.")]
     public string Id { get; set; } = "";
 
     [Description("Human-readable name shown on the panel schedule. For example 'Main Panel'.")]
@@ -50,7 +50,7 @@ public class PanelConfig : IExtensible
     public List<BreakerConfig> Breakers { get; set; } = new();
 
     [ExtensionPoint(EntityKind.Panel)]
-    [Description("Settings plugins keep on this panel, keyed by plugin id. Kept as they are while the plugin is not loaded.")]
+    [Description("Settings plugins keep on this panel, keyed by plugin ID. Kept as they are while the plugin is not loaded.")]
     public Dictionary<string, object?>? Ext { get; set; }
 
     /// <summary>Rows of slots down the panel: two slots to a row, left and right. Derived, never stored.</summary>
@@ -103,8 +103,8 @@ public class BreakerConfig : IExtensible
     [Description("Wire size as printed on the cable, e.g. '12 AWG THWN'. Limits the circuit's load on the Flow map.")]
     public string Gauge { get; set; } = "";
 
-    [AllowedValues("copper", "aluminium")]
-    [Description("Copper or aluminium. Aluminium carries less current at the same size.")]
+    [Choices(typeof(WireConductor))]
+    [Description("What the wire is made of. For your records only.")]
     public string Conductor { get; set; } = "";
 
     /// <summary>Legacy; migrated by LegacyLocations.</summary>
@@ -120,13 +120,13 @@ public class BreakerConfig : IExtensible
     public string Node { get; set; } = "";
 
     /// <summary>Identified, not yet identified, or an empty slot. New breakers start unknown: a blank row claims nothing.</summary>
-    [AllowedValues(BreakerState.Identified, BreakerState.Unknown, BreakerState.Unused)]
+    [Choices(typeof(BreakerStateChoice))]
     [DefaultValue(BreakerState.Unknown)]
-    [Description("Whether you know what this breaker feeds, do not know yet, or the slot is unused.")]
+    [Description("Whether you know what this breaker feeds.")]
     public string State { get; set; } = BreakerState.Unknown;
 
     [ExtensionPoint(EntityKind.Breaker)]
-    [Description("Settings plugins keep on this breaker, keyed by plugin id. Kept as they are while the plugin is not loaded.")]
+    [Description("Settings plugins keep on this breaker, keyed by plugin ID. Kept as they are while the plugin is not loaded.")]
     public Dictionary<string, object?>? Ext { get; set; }
 
     /// <summary>Every slot this breaker occupies: a double-pole also holds the next slot in its own column.</summary>

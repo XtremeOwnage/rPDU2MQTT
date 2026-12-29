@@ -13,11 +13,11 @@ This web interface.
 | `Gui` | object |  | This web interface. |
 | `Gui.Enabled` | bool | `false` | Enable the embedded configuration web GUI. |
 | `Gui.ShowProjectLink` | bool | `true` | Show links to the documentation and the GitHub page in the GUI. Turn off for a cleaner look on a shared screen. |
-| `Gui.DistanceUnits` | one of `auto`, `imperial`, `metric` | `auto` | How distances and sizes are shown on the floor plans: imperial (feet and inches), metric (metres and centimetres), or auto to follow the browser's language. |
-| `Gui.TemperatureUnits` | one of `auto`, `celsius`, `fahrenheit` | `auto` | How temperatures are shown: celsius, fahrenheit, or auto to follow the browser's language. |
+| `Gui.DistanceUnits` | one of `auto`, `imperial`, `metric` | `auto` | How distances and sizes are shown on the floor plans. <br>`auto`: Follows the browser's language.<br>`imperial`: Feet and inches.<br>`metric`: Metres and centimetres. |
+| `Gui.TemperatureUnits` | one of `auto`, `celsius`, `fahrenheit` | `auto` | How temperatures are shown. <br>`auto`: Follows the browser's language.<br>`celsius`: Shows °C.<br>`fahrenheit`: Shows °F. |
 | `Gui.EnergyPrice` | double |  | What one kWh costs you. Set it to chart energy as cost on the Trends pages. |
 | `Gui.Currency` | string | `$` | The currency symbol cost is shown with, e.g. $, €, £. |
-| `Gui.AuthType` | one of `Basic`, `Oidc`, `None` | `Basic` | How users authenticate to the GUI: Basic (username/password), OIDC (SSO), or None (no login). |
+| `Gui.AuthType` | one of `Basic`, `Oidc`, `None` | `Basic` | How users sign in to the GUI. <br>`Basic`: Sign in with the username and password below. The GUI does not start without a password.<br>`Oidc`: Sign in through an OpenID Connect provider. Needs the authority and client ID under OIDC.<br>`None`: No sign-in. Anyone who can reach the port can change everything. |
 | `Gui.TrustedNetworks` | list |  | Addresses or CIDR ranges given read-only access without signing in, e.g. 10.100.64.247/32 for a wall display. Changes still need sign-in. Leave empty to require sign-in for everyone. |
 | `Gui.KioskAuth` | bool | `true` | Require sign-in for the built-in kiosk Overview. Replaced by each view's own setting once the Kiosk page is saved. |
 | `Gui.TrustedProxies` | list |  | Addresses or CIDR ranges of reverse proxies whose X-Forwarded-For header is used to find the client address for Trusted networks. Leave empty to use the connecting address. |

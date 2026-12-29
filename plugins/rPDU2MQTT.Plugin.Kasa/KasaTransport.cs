@@ -88,7 +88,7 @@ public sealed class KasaXorTransport(string host, int port = 9999, bool ipv6Firs
 }
 
 /// <summary>KLAP: AES over HTTP port 80, after a two-step handshake keyed on the TP-Link account.</summary>
-public sealed class KasaKlapTransport : IKasaTransport
+public sealed class KasaKLAPTransport : IKasaTransport
 {
     private static readonly (string User, string Pass)[] Defaults = [("kasa@tp-link.net", "kasaSetup"), ("", "")];
 
@@ -96,7 +96,7 @@ public sealed class KasaKlapTransport : IKasaTransport
     private readonly Uri app;
     private readonly IReadOnlyList<(string User, string Pass)> credentials;
     private readonly SemaphoreSlim gate = new(1, 1);
-    private KlapSession? session;
+    private KLAPSession? session;
     private string? cookie;
     private DateTime expiresUtc;
 
@@ -104,7 +104,7 @@ public sealed class KasaKlapTransport : IKasaTransport
 
     public string? Address { get; private set; }
 
-    public KasaKlapTransport(string host, string? username, string? password, HttpMessageHandler? handler = null, int port = 80, bool ipv6First = false)
+    public KasaKLAPTransport(string host, string? username, string? password, HttpMessageHandler? handler = null, int port = 80, bool ipv6First = false)
     {
         http = handler is null
             ? new HttpClient(new SocketsHttpHandler
@@ -171,14 +171,14 @@ public sealed class KasaKlapTransport : IKasaTransport
             using var second = Post(new Uri(app, "handshake2"), match.Version.Handshake2(local, remote, match.Auth));
             using var answer = await http.SendAsync(second, ct);
             if (!answer.IsSuccessStatusCode) throw new KasaException($"KLAP handshake2: HTTP {(int)answer.StatusCode}");
-            session = new KlapSession(local, remote, match.Auth);
+            session = new KLAPSession(local, remote, match.Auth);
         }
     }
 
-    private IEnumerable<(KlapVersion Version, byte[] Auth)> Candidates()
+    private IEnumerable<(KLAPVersion Version, byte[] Auth)> Candidates()
     {
         foreach (var (user, pass) in credentials)
-            foreach (var v in KlapVersion.All)
+            foreach (var v in KLAPVersion.All)
                 yield return (v, v.AuthHash(user, pass));
     }
 
@@ -210,25 +210,25 @@ public sealed class KasaKlapTransport : IKasaTransport
 }
 
 /// <summary>The two KLAP hash schemes (login version 1 and 2).</summary>
-public sealed class KlapVersion
+public sealed class KLAPVersion
 {
-    public static readonly KlapVersion V1 = new(
+    public static readonly KLAPVersion V1 = new(
         (u, p) => MD5.HashData([.. MD5.HashData(Encoding.UTF8.GetBytes(u)), .. MD5.HashData(Encoding.UTF8.GetBytes(p))]),
         (l, r, a) => SHA256.HashData([.. l, .. a]),
         (l, r, a) => SHA256.HashData([.. r, .. a]));
 
-    public static readonly KlapVersion V2 = new(
+    public static readonly KLAPVersion V2 = new(
         (u, p) => SHA256.HashData([.. SHA1.HashData(Encoding.UTF8.GetBytes(u)), .. SHA1.HashData(Encoding.UTF8.GetBytes(p))]),
         (l, r, a) => SHA256.HashData([.. l, .. r, .. a]),
         (l, r, a) => SHA256.HashData([.. r, .. l, .. a]));
 
-    public static readonly KlapVersion[] All = [V1, V2];
+    public static readonly KLAPVersion[] All = [V1, V2];
 
     private readonly Func<string, string, byte[]> auth;
     private readonly Func<byte[], byte[], byte[], byte[]> h1;
     private readonly Func<byte[], byte[], byte[], byte[]> h2;
 
-    private KlapVersion(Func<string, string, byte[]> auth, Func<byte[], byte[], byte[], byte[]> h1, Func<byte[], byte[], byte[], byte[]> h2)
+    private KLAPVersion(Func<string, string, byte[]> auth, Func<byte[], byte[], byte[], byte[]> h1, Func<byte[], byte[], byte[], byte[]> h2)
         => (this.auth, this.h1, this.h2) = (auth, h1, h2);
 
     public byte[] AuthHash(string user, string pass) => auth(user, pass);
@@ -236,14 +236,14 @@ public sealed class KlapVersion
     public byte[] Handshake2(byte[] local, byte[] remote, byte[] authHash) => h2(local, remote, authHash);
 }
 
-public sealed class KlapSession
+public sealed class KLAPSession
 {
     private readonly byte[] key;
     private readonly byte[] iv;
     private readonly byte[] sig;
     private int seq;
 
-    public KlapSession(byte[] local, byte[] remote, byte[] authHash)
+    public KLAPSession(byte[] local, byte[] remote, byte[] authHash)
     {
         key = SHA256.HashData([.. "lsk"u8, .. local, .. remote, .. authHash])[..16];
         var fullIv = SHA256.HashData([.. "iv"u8, .. local, .. remote, .. authHash]);

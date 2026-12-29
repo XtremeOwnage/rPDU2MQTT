@@ -283,10 +283,10 @@ internal sealed class LocationEndpoints(IPluginHost host, IPluginStore? store = 
         try
         {
             using var session = await HomeAssistantSocket.OpenAsync(host.Config.HASS.Url, host.Config.HASS.Token, cts.Token);
-            var sync = new HaAreaSync(session) { Remembered = store?.Read(Links) ?? new Dictionary<string, string>() };
+            var sync = new HAAreaSync(session) { Remembered = store?.Read(Links) ?? new Dictionary<string, string>() };
             var index = LocationIndex.For(cfg);
             var modes = LocationSettings.Of(cfg).HomeAssistant ?? new();
-            var deviceRooms = HaAreaSync.DeviceRooms(index, Merged(), cfg.EnergyFlow);
+            var deviceRooms = HAAreaSync.DeviceRooms(index, Merged(), cfg.EnergyFlow);
             if (!apply) return (true, "", new { ok = true, plan = await sync.PlanAsync(index, deviceRooms, modes) });
 
             var (plan, linked, linkedFloors, failed) = await sync.ApplyAsync(index, deviceRooms, modes);
