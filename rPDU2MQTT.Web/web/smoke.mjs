@@ -1,23 +1,18 @@
-// Behavioral smoke test for the bundled GUI: stub a minimal DOM + fetch, run app.js, and let
-// load() -> build() construct every section, catching cross-module wiring errors a syntax check would miss.
-// The schema is the real one (schema.fixture.json) — regenerate it when config sections change.
+// GUI smoke test: runs app.js on a stub DOM and builds every page. Regenerate schema.fixture.json when config sections change.
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { makeDom, query } from './domstub.mjs';
 
 const code = await readFile(new URL('../wwwroot/app.js', import.meta.url), 'utf8');
-// The leading _README node carries the fixture's regeneration note (JSON has no comments); it isn't
-// part of the schema, so drop it before handing it to the app.
+// _README is the fixture's note, not part of the schema.
 const schema = JSON.parse(await readFile(new URL('./schema.fixture.json', import.meta.url), 'utf8'))
   .filter(n => n.key !== '_README');
 
-// A config with a custom flow node already bound to an MQTT source (#205), so opening the Flow tab
-// exercises the hierarchy editor and the live-sources table rather than just their empty states.
+// A custom flow node bound to an MQTT source (#205).
 const config = {
   EnergyFlow: {
     Nodes: [
-      // A legacy MQTT binding (migrates to Sources) plus a Modbus binding, so the editor exercises both
-      // source-type branches of the binding row.
+      // A legacy MQTT binding (migrates to Sources) and Modbus bindings.
       { Id: 'solar', Label: 'Solar',
         Mqtt: [{ Topic: 'solar_assistant/inverter_1/pv_power/state', Metric: 'realpower' }],
         Sources: [{ Type: 'modbus', Connection: 'inv1', Register: 100, Metric: 'energy', DataType: 'float32' },
@@ -29,8 +24,7 @@ const config = {
   },
   Modbus: { Connections: [{ Id: 'inv1', Name: 'Inverter', Host: '10.0.0.5', Port: 502, UnitId: 1 }] },
 };
-// Three deep on purpose: mppt -> solar -> panel. A two-node graph cannot tell "walk the whole supply
-// chain" apart from "light the direct feeder", which is exactly the bug the focus test needs to catch.
+// Three deep, so a whole supply chain differs from a direct feeder.
 const flowGraph = {
   ok: true,
   nodes: [
@@ -45,15 +39,14 @@ const flowGraph = {
   metric: 'realpower', units: 'W',
 };
 
-// One fresh reading, one that expired, and one from a source that cannot date its readings — the Node Data
-// page has to tell all three apart.
+// Fresh, expired and undated readings.
 const liveValues = { ok: true, values: [
   { node: 'solar', metric: 'realpower', value: 4237, reported: 4237, atUtc: new Date().toISOString(), ageSeconds: 3, fresh: true, staleAfterSeconds: 120 },
   { node: 'solar', metric: 'energy', value: null, reported: 91.5, atUtc: new Date(Date.now() - 7200e3).toISOString(), ageSeconds: 7200, fresh: false, staleAfterSeconds: 120 },
   { node: 'solar', metric: 'undated', value: 1234, reported: null, atUtc: null, ageSeconds: null, fresh: null, staleAfterSeconds: null },
 ] };
 
-// A save that could not reach the running process: two settings are on disk but not in memory.
+// Two settings saved but not running.
 const status = {
   ok: true, version: 'test', configWritable: true,
   restart: { required: true, settings: ['MQTT.Connection.Host', 'Gui.Port'] },
@@ -70,22 +63,21 @@ const bodies = (url) =>
   url.includes('/api/flow') ? flowGraph :
   { ok: true };
 
-// The DOM + browser globals live in domstub.mjs, shared with layout.check.mjs.
+// DOM and browser globals are in domstub.mjs.
 const { sandbox, getEl, storage } = makeDom({ bodies });
 
 
 vm.createContext(sandbox);
 vm.runInContext(code, sandbox, { filename: 'app.js' });
-// load() is async; give its awaited fetches a tick to resolve so build() runs.
+// Let load()'s fetches resolve.
 await new Promise(r => setTimeout(r, 50));
 
-// --- Assertions -------------------------------------------------------------------------------------
+// --- Assertions ---
 const fail = (m) => { console.error('smoke FAILED: ' + m); process.exit(1); };
 const navLinksNow = () => query(getEl('nav'), 'a', true);
 
 const nav = getEl('nav');
-// A nav entry's text now includes its leading glyph, so its identity lives in dataset.label — the same
-// value the hash slugs and the command palette read.
+// dataset.label is the page name without its icon.
 const navLinks = query(nav, 'a', true);
 const linkText = navLinks.map(a => a.dataset.label || a.textContent);
 const groups = query(nav, '.nav-group', true).map(g => g.textContent);
@@ -95,33 +87,38 @@ for (const g of ['Dashboards', 'Tools', 'Energy Setup', 'Sources', 'Integrations
   if (!groups.includes(g)) fail(`nav group "${g}" missing (got: ${groups.join(', ')})`);
 if (groups.indexOf('Dashboards') !== 0) fail(`the data pages are not the first group (got: ${groups.join(', ')})`);
 
-// Pages for reading data sit above setup; Flow's setup pages are listed with the energy setup.
+// Pages and their groups.
 const groupOf = (label) => query(nav, '.nav-group-wrap', true).find(w => query(w, 'a', true).some(a => a.dataset.label === label));
 const groupTitle = (label) => query(groupOf(label) || nav, '.nav-group', false)?.textContent;
 for (const [label, want] of [['Energy', 'Dashboards'], ['Flow', 'Dashboards'], ['Roll-up', 'Dashboards'], ['Trends', 'Dashboards'], ['Node Trends', 'Dashboards'],
-  ['Nodes', 'Energy Setup'], ['Tags', 'Energy Setup'], ['Hierarchy', 'Energy Setup'], ['Settings', 'Energy Setup']])
+  ['Nodes', 'Energy Setup'], ['Tags', 'Energy Setup'], ['Hierarchy', 'Energy Setup'], ['Energy Settings', 'System']])
   if (groupTitle(label) !== want) fail(`${label} is listed under ${groupTitle(label)}, not ${want}`);
 
-// Every non-hidden schema section must reach the nav (tokens match the display label, e.g. Pdus renders as
-// "Vertiv rPDU"). "Logging" is deliberately in no NAV_GROUPS list, so this also pins the catch-all: without
-// it, ungrouped sections vanish from the UI entirely. (It was "Api", until that became config-file only.)
+// Energy Settings: above Status, and still opened by #settings.
+const systemPages = query(groupOf('Energy Settings'), 'a', true);
+const energySettings = systemPages.find(a => a.dataset.label === 'Energy Settings');
+if (systemPages[systemPages.indexOf(energySettings) + 1]?.dataset.label !== 'Status')
+  fail(`Energy Settings is not listed just above Status (got: ${systemPages.map(a => a.dataset.label).join(', ')})`);
+if (energySettings.classList.contains('nav-child')) fail('Energy Settings is indented under another page');
+if (energySettings.dataset.was !== 'settings') fail('the old #settings address no longer opens Energy Settings');
+if (linkText.includes('Settings')) fail('the old Settings page is still listed');
+
+// Every visible schema section has a nav link. Logging is in no NAV_GROUPS list and goes to System.
 for (const key of ['MQTT', 'Vertiv', 'EmonCMS', 'HomeAssistant', 'Prometheus', 'Logging'])
   if (!linkText.some(t => t.replace(/\s/g, '').toLowerCase().includes(key.toLowerCase())))
     fail(`schema section "${key}" has no nav link (got: ${linkText.join(', ')})`);
 
-// EnergyFlow is hidden from the schema-driven nav in favour of the bespoke Flow tab.
+// EnergyFlow has its own pages.
 if (linkText.includes('EnergyFlow')) fail('EnergyFlow should be hidden from the config nav');
 
 if (!query(getEl('sections'), '.section', true).length) fail('no sections were rendered');
 
-// The Overview opens with a large button for each page most visits are for.
+// The Overview's page buttons.
 const jumps = query(getEl('sections'), '.ov-jump', true).map(b => b.textContent);
 for (const want of ['Energy', 'Flow', 'Trends'])
   if (!jumps.some(t => t.includes(want))) fail(`the Overview has no button for ${want} (got: ${jumps.join(', ')})`);
 
-// Settings saved but not running are announced in the header until a restart applies them — most of the
-// configuration is read once at startup, so a save changes the file and nothing else, and a single toast
-// as the only warning leaves the GUI showing values the bridge is not using.
+// The header shows settings waiting for a restart.
 const restartPill = getEl('st-restart');
 if (restartPill.classList.contains('is-hidden'))
   fail('the header says nothing about settings that were saved but are not running');
@@ -130,21 +127,19 @@ if (!restartPill.textContent.includes('Restart required'))
 if (!(restartPill.title || '').includes('MQTT.Connection.Host'))
   fail('the restart badge does not name the settings waiting on it');
 
-// --- The shell: unsaved-change tracking, theme, palette ---------------------------------------------
-// These are the parts with no section of their own, so nothing else would notice them breaking.
+// --- Change tracking, theme, palette ---
 
-// Nothing has been edited yet, so the save bar must not be on screen at all.
+// No edits yet: no save bar.
 if (!getEl('savebar').classList.contains('is-hidden'))
   fail('the save bar is showing before anything was edited');
 
-// Edit one field and the whole chain should light up: the field marks itself, the bar appears with a
-// count, and the owning page's nav entry gets a badge. (The MQTT page is a plain scalar form.)
+// An edit marks the field, opens the bar and adds a nav badge.
 const mqttLink = navLinks.find(a => a.dataset.label === 'MQTT');
 if (!mqttLink) fail('no MQTT tab');
 mqttLink.click();
 const mqttSec = query(getEl('sections'), '.section', true).find(s => s.classList.contains('active'));
 if (!mqttSec) fail('clicking the MQTT tab activated no section');
-// (The stub sets `type` as a property, the way the renderer does, so select on that rather than [type=].)
+// The stub sets `type` as a property.
 const textInput = (f) => query(f, 'input', true).find(i => i.type === 'text');
 const hostField = query(mqttSec, '.field', true).find(textInput);
 if (!hostField) fail('the MQTT page rendered no text field to edit');
@@ -158,26 +153,25 @@ if (getEl('save-count').textContent !== '1 unsaved change')
   fail(`the save bar miscounted: "${getEl('save-count').textContent}"`);
 if (!query(mqttLink, '.nav-badge', false)) fail('the edited page got no nav badge');
 
-// Editing it back to the loaded value is not a change — the diff must ignore the round trip.
+// Editing back to the loaded value is not a change.
 hostInput.value = '';
 hostInput.onchange();
 if (!getEl('savebar').classList.contains('is-hidden'))
   fail('reverting an edit left the save bar showing');
 if (hostField.classList.contains('dirty')) fail('reverting an edit left the field marked as changed');
 
-// Ctrl+K opens the palette, listing every page (it reads the nav, so a new page needs no registration).
+// Ctrl+K lists every page.
 getEl('cmd-open').click();
 const cmdItems = query(getEl('overlay'), '.cmd-item', true);
 if (cmdItems.length !== navLinks.length)
   fail(`the palette listed ${cmdItems.length} pages but the nav has ${navLinks.length}`);
 
-// The theme button cycles system -> dark -> light and persists the choice.
+// The theme button cycles system, dark, light and is remembered.
 getEl('st-theme').click();
 if (storage.get('rpdu-theme') !== 'dark') fail(`the theme button did not switch to dark (got ${storage.get('rpdu-theme')})`);
 if (sandbox.document.documentElement.getAttribute('data-theme') !== 'dark') fail('the dark theme was not applied to <html>');
 
-// Tabs build their body lazily on first click, so build() alone never touches the bespoke editors. Open
-// the Flow tab to exercise the Sankey + hierarchy drag-graph (#129).
+// Pages build on first click (#129).
 const flowLink = navLinks.find(a => a.dataset.label === 'Flow');
 if (!flowLink) fail('no Flow tab');
 flowLink.click();
@@ -186,9 +180,8 @@ const activeSec = () => query(getEl('sections'), '.section', true).find(s => s.c
 if (!query(activeSec(), 'rect', true).some(r => r.attrs['data-node']))
   fail('the Flow tab did not render the diagram');
 
-// The roll-up table, the wiring editor and the roll-up settings are three pages of their own; Roll-up stays under Flow, the other two under Energy Setup.
-// Each is reachable without going through the diagram first.
-for (const [label, marker, paths] of [['Roll-up', 'Rolled-up values', undefined], ['Hierarchy', 'make that one its only feeder', 'EnergyFlow.Links,EnergyFlow.Parents'], ['Settings', 'Track daily totals', 'EnergyFlow.*']]) {
+// Roll-up, Hierarchy and Energy Settings open without going through the diagram first.
+for (const [label, marker, paths] of [['Roll-up', 'Rolled-up values', undefined], ['Hierarchy', 'make that one its only feeder', 'EnergyFlow.Links,EnergyFlow.Parents'], ['Energy Settings', 'Track daily totals', 'EnergyFlow.*']]) {
   const l = navLinksNow().find(a => a.dataset.label === label);
   if (!l) fail(`no ${label} page`);
   if (l.dataset.section !== paths) fail(`the ${label} page counts ${l.dataset.section}, not ${paths}`);
@@ -197,8 +190,7 @@ for (const [label, marker, paths] of [['Roll-up', 'Rolled-up values', undefined]
   if (!activeSec().textContent.includes(marker)) fail(`the ${label} page rendered nothing ("${marker}" missing)`);
 }
 
-// No History section in this config, so there is nothing to pick a moment from — and a date control whose
-// every answer would be "history is turned off" is worse than no control.
+// No date control while History is off.
 const energyLink = navLinksNow().find(a => a.dataset.label === 'Energy');
 if (!energyLink) fail('no Energy tab');
 energyLink.click();
@@ -208,29 +200,27 @@ if (!histBars.length) fail('no history control was built at all');
 if (!histBars.every(b => (b.className || '').includes('is-hidden')))
   fail('a date picker is offered while the History feature is off');
 
-// The roll-up is a table: nothing on it is drawn and nothing animates, so the switches that change how a
-// diagram is drawn described a diagram that was not on the page.
+// Roll-up has no diagram switches.
 const rollupLink = navLinksNow().find(a => a.dataset.label === 'Roll-up');
 rollupLink.click();
 await new Promise(r => setTimeout(r, 50));
 for (const sw of ['Animate flow', 'Unmeasured load'])
   if (activeSec().textContent.includes(sw)) fail(`the roll-up table offers "${sw}", which does nothing there`);
 
-// Each of those settings has exactly one control. Left behind as well as moved, two controls would be
-// bound to one value and would disagree the moment either was used. Counted as controls, not as text —
-// another page is free to mention a setting and say where it lives.
+// One control per setting.
 const everyLabel = () => query(getEl('sections'), 'label', true).map(l => l.textContent);
-for (const setting of ['Export tiers to MQTT', 'Track daily totals', 'Show what an unmeasured node must be supplying',
-                       'Work out kWh for nodes that report only watts']) {
+for (const setting of ['Export tiers to MQTT', 'Track daily totals', 'Infer from a single supply path', 'Derive kWh from power']) {
   const on = everyLabel().filter(t => t.includes(setting)).length;
   if (on !== 1) fail(`"${setting}" has ${on} controls; it belongs in exactly one place`);
 }
+for (const setting of ['Infer from a single supply path', 'Derive kWh from power'])
+  if (!query(getEl('sections'), 'label', true).find(l => l.textContent.includes(setting)).attrs.title)
+    fail(`"${setting}" has no help text`);
 
 flowLink.click();
 await new Promise(r => setTimeout(r, 50));
 
-// Node configuration now lives on its own Nodes tab. Open it, open the 'solar' node's editor, and confirm
-// it surfaces the migrated MQTT topic, the Modbus connection picker, and the feeders/children wiring.
+// The node editor: migrated MQTT topic, Modbus connection picker, feeders and children.
 const nodesLink = navLinks.find(a => a.dataset.label === 'Nodes');
 if (!nodesLink) fail('no Nodes tab');
 nodesLink.click();
@@ -244,8 +234,7 @@ if (!editBtn) fail('the virtual-node manager rendered no Edit button');
 editBtn.click();
 await new Promise(r => setTimeout(r, 20));
 
-// The editor opens as a modal on <body>, not inline under the table (#292) — inline put the form at the
-// bottom of a long page, away from the row, and kept the table too wide for a small screen.
+// The editor is a modal on <body> (#292).
 const editor = query(sandbox.document.body, '.node-editor', false);
 if (!editor) fail('opening a node did not open the editor modal');
 if (query(getEl('sections'), '.node-editor', false)) fail('the node editor rendered inline under the table again');
@@ -254,17 +243,15 @@ if (!editorText.includes('Live value bindings')) fail('opening a node did not re
 if (!editorText.includes('Feeders & children')) fail('the node editor did not render the feeders/children wiring');
 if (!query(editor, 'input', true).some(i => i.value === 'solar_assistant/inverter_1/pv_power/state'))
   fail('the node editor did not surface the migrated MQTT binding as an editable topic');
-// The Modbus binding row must render its connection picker, listing the configured connection.
+// The Modbus row lists the configured connection.
 if (!editorText.includes('Inverter')) fail('the Modbus binding row did not list the configured connection');
 
-// Escape dismisses it, and dismissing it leaves nothing behind on <body>.
+// Escape closes it and leaves nothing on <body>.
 sandbox.document.dispatch('keydown', { key: 'Escape' });
 await new Promise(r => setTimeout(r, 20));
 if (query(sandbox.document.body, '.node-editor', false)) fail('Escape did not close the node editor modal');
 
-// --- Wiring without dragging, from the node editor ---
-// The Flow tab's canvas needs a node's port dragged onto its target, which means scrolling a tall column.
-// The table only shows what feeds a node; changing it is an edit, so it happens in the editor.
+// --- Wiring in the node editor ---
 nodesLink.click();
 await new Promise(r => setTimeout(r, 50));
 
@@ -277,7 +264,7 @@ const fedByCell = query(panelRow, 'td', true).find(td => td.dataset.label === 'F
 if (!/solar/i.test(fedByCell?.textContent || ''))
   fail(`the table shows the wrong direction: panel reads as fed by "${fedByCell?.textContent}"`);
 
-// Solar already feeds panel, so panel feeding solar would close a cycle.
+// Solar feeds panel, so panel feeding solar would loop.
 query(solarRow, 'button', true).find(b => b.textContent === 'Edit')?.click();
 await new Promise(r => setTimeout(r, 20));
 const solarEditor = query(sandbox.document.body, '.node-editor', false);
@@ -295,8 +282,7 @@ if (looped) fail('the Fed by picker accepted a wiring that closes a feeder loop'
 sandbox.document.dispatch('keydown', { key: 'Escape' });
 await new Promise(r => setTimeout(r, 20));
 
-// --- Flow node hover card ----------------------------------------------------------------------------
-// The card is only reachable by hovering a Sankey node, so nothing else would notice it breaking.
+// --- Flow hover card ---
 flowLink.click();
 await new Promise(r => setTimeout(r, 50));
 const nodeRect = query(getEl("sections"), "rect", true).find(r => r.attrs["data-node"] === "solar" && r._on.mouseenter);
@@ -312,8 +298,7 @@ if (!cardEl.classList.contains("show")) fail("the hover card was built but never
 nodeRect.dispatch("mouseleave", {});
 if (cardEl.classList.contains("show")) fail("the hover card stayed up after the pointer left");
 
-// --- Focus a supply path -------------------------------------------------------------------------
-// A click on a node opens its menu; tracing from it lights what feeds it and dims the rest, and again restores.
+// --- Focus a supply path ---
 const sankeyNodes = query(getEl('sections'), 'rect', true).filter(r => r.attrs['data-node']);
 if (!sankeyNodes.length) fail('no Sankey node carries a data-node tag for focusing');
 const panelRect = sankeyNodes.find(r => r.attrs['data-node'] === 'panel');
@@ -328,7 +313,7 @@ const trace = () => {
 trace();
 const focusSvg = query(getEl('sections'), 'svg', true).find(x => x.classList.contains('flow-focus'));
 if (!focusSvg) fail('clicking a node did not focus its supply path');
-// solar feeds panel, so both are on the path.
+// solar feeds panel: both are on the path.
 const lit = query(focusSvg, 'rect', true).filter(r => r.classList.contains('on-path')).map(r => r.attrs['data-node']);
 for (const want of ['panel', 'solar', 'mppt'])
   if (!lit.includes(want)) fail(`focusing "panel" left "${want}" off the path (lit: ${lit.join(', ')})`);
@@ -337,8 +322,7 @@ if (!query(focusSvg, 'path', true).some(p => p.classList.contains('on-path')))
 
 trace();
 if (focusSvg.classList.contains('flow-focus')) fail('tracing the focused node again did not restore the view');
-// --- Node Data page ------------------------------------------------------------------------------
-// Freshness is the reason this page exists: an expired reading must still be listed, and marked as such.
+// --- Node Data: expired readings are listed and marked ---
 const dataLink = navLinksNow().find(a => a.dataset.label === 'Node Data');
 if (!dataLink) fail('no Node Data tab');
 dataLink.click();
@@ -346,7 +330,7 @@ await new Promise(r => setTimeout(r, 50));
 const dataSec = query(getEl('sections'), '.section', true).find(x => x.classList.contains('active'));
 if (!dataSec) fail('clicking Node Data activated no section');
 const dataText = dataSec.textContent;
-// The source is no longer a column (#514); it is on the metric cell's hover.
+// The source is on the metric cell's hover (#514).
 if (!query(dataSec, 'td', true).some(td => String(td.title || td.attrs?.title || '').includes('solar_assistant/inverter_1/pv_power/state')))
   fail('the Node Data page did not name the bound MQTT source');
 if (query(dataSec, 'th', true).some(th => th.textContent === 'Source')) fail('the Node Data page still has a Source column');
@@ -354,22 +338,17 @@ const dots = query(dataSec, '.dot', true);
 if (!dots.some(d => d.classList.contains('bad'))) fail('a stale reading was not flagged on the Node Data page');
 if (!dots.some(d => d.classList.contains('good'))) fail('a fresh reading was not marked fresh on the Node Data page');
 
-// A value whose source cannot date it is still a value. Reading only the dated field showed "—/never" for
-// every row on a deployment whose ingest offers no timestamps, beside a diagram drawing those same numbers.
+// An undated value is still shown.
 if (!dataText.includes('1,234')) fail('a reading with no timestamp was not shown at all');
 if (!dataText.includes('no timestamp')) fail('a reading with no timestamp is reported as never having arrived');
 
-// --- The bundler: a multi-line import is still an import -------------------------------------------
-// Only the first line used to be dropped, so a module written with a dozen named imports across several
-// lines left its closing brace in the bundle and nothing parsed at all. The error pointed at the brace.
+// --- Bundler: multi-line imports are removed ---
 const bundle = await readFile(new URL('../wwwroot/app.js', import.meta.url), 'utf8');
 for (const stray of [/^\s*import\s/m, /^\s*\}\s*from\s/m, /^\s*from\s+['"]/m])
   if (stray.test(bundle))
     fail(`the bundle still contains an import statement (${stray}) — a multi-line import was only half removed`);
 
-// --- Stylesheet: the toggle switch's specificity ---------------------------------------------------
-// `input[type=checkbox]` is (0,1,1) and outranks `.switch` at (0,1,0), so a checkbox sizing rule must not
-// also match a switch. This pins that invariant; it does not evaluate the cascade, which needs a browser.
+// --- Stylesheet: a checkbox size rule must not match .switch ---
 const sheet = await readFile(new URL('../wwwroot/styles.css', import.meta.url), 'utf8');
 for (const m of sheet.matchAll(/(^|\})([^{}]*input\[type=checkbox\][^{}]*)\{([^}]*)\}/g)) {
   const selector = m[2].trim(), body = m[3];
@@ -380,9 +359,7 @@ for (const m of sheet.matchAll(/(^|\})([^{}]*input\[type=checkbox\][^{}]*)\{([^}
        + 'collapses every toggle. Add :not(.switch), or raise the switch selector above it.');
 }
 
-// The Energy Dashboard's token is set on the Home Assistant page. It used to be filtered out of this form
-// in favour of its own page, while the status board reported the sync as "Home Assistant — Failing" — so
-// the page the fault named was the one page without the field.
+// The Energy Dashboard's token is on the Home Assistant page.
 {
   const haLink = query(getEl('nav'), 'a', true).find(a => a.dataset.label === 'Home Assistant');
   if (!haLink) fail('no Home Assistant page');
@@ -394,7 +371,7 @@ for (const m of sheet.matchAll(/(^|\})([^{}]*input\[type=checkbox\][^{}]*)\{([^}
     if (!labels.includes(want)) fail(`the Energy Dashboard's ${want} is not on the Home Assistant page`);
   }
 
-  // …and it is a credential: masked in the browser, with a way to read back what was pasted.
+  // Masked, with a Show button.
   const tokenField = query(ha, 'div', true).find(d => (d.dataset?.path || '').endsWith('HomeAssistant.Token'));
   if (!tokenField) fail('the token field has no path to identify it');
   const box = query(tokenField, 'input', true)[0];
@@ -407,8 +384,7 @@ for (const m of sheet.matchAll(/(^|\})([^{}]*input\[type=checkbox\][^{}]*)\{([^}
   if (box.type !== 'password') fail('the reveal button does not hide again');
 }
 
-// A tool page belongs under the section it configures. Appended to the end of its group and marked as a
-// child, "HA Energy Mapping" indented under whichever schema section sorted last — EmonCMS.
+// HA Energy Mapping sits under Home Assistant.
 {
   const links = query(getEl('nav'), 'a', true).map(a => a.dataset.label);
   const mapping = links.indexOf('HA Energy Mapping');

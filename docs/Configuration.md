@@ -1334,7 +1334,7 @@ Energy page: reading as a proportion of that maximum.
 Every flow value is measured, summed from measured children, or **inferred**. Inferred values are labelled
 `· inferred` on the chart and explained in the hover card.
 
-**Flow** tab, *Energy roll-up*:
+**System › Energy Settings**, *Inferred and calculated values*:
 
 | Switch | What it does | Default |
 | --- | --- | --- |
@@ -1369,9 +1369,9 @@ EnergyFlow:
     PeriodStartHour: 0              # 0 = midnight. 6 for a utility day that runs 06:00–06:00.
 ```
 
-- Edited on the **Flow** tab, *Energy roll-up*. `EnergyFlow` is hidden from the generic config form.
+- Edited on **System › Energy Settings**, *Energy roll-up*. `EnergyFlow` is hidden from the generic config form.
 - `PeriodTimeZone` is a dropdown of the zones the server can resolve.
-- The server clock and next rollover are shown below it and on **Diagnostics**. The boundary uses the
+- The server time and end of day are shown below it and on **Diagnostics**. The boundary uses the
   server's clock.
 - Set `PeriodTimeZone` (or `TZ` on the container). Diagnostics shows amber while unset, red if the zone does
   not exist on the server.

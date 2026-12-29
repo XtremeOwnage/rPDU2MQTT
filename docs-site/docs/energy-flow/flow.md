@@ -112,7 +112,7 @@ In brackets: 75 °C wire types such as THHN, THWN and XHHW. Sizes are from NEC T
 
 ### Circuit alerts
 
-**Energy Setup › Settings › Circuit alerts**. Turn alerts on or off and set the percent that raises one. An alert is on **Overview**, **System › Status** and the kiosk header while the circuit is at or over that percent.
+**System › Energy Settings › Circuit alerts**. Turn alerts on or off and set the percent that raises one. An alert is on **Overview**, **System › Status** and the kiosk header while the circuit is at or over that percent.
 
 ![Alert for an overloaded circuit on Overview](../assets/screenshots/circuit-alert.webp)
 
@@ -165,11 +165,11 @@ Status is the bar at the left of each card.
 
 ![Roll-up page](../assets/screenshots/roll-up.webp)
 
-## Settings
+## Energy Settings
 
-**Energy Setup › Settings**.
+**System › Energy Settings**.
 
-![Flow settings page](../assets/screenshots/flow-settings.webp)
+![Energy Settings page](../assets/screenshots/flow-settings.webp)
 
 | Field | Setting | Default |
 | --- | --- | --- |

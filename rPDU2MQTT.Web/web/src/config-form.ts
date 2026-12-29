@@ -491,7 +491,7 @@ const PDU_BLOCK = ['Overrides', 'Pdus'];
 const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
   { title: 'Dashboards', items: [{ tool: addEnergyOverviewSection }, { tool: addFlowSection }, { tool: addLiveDataSection, pdu: true }, { tool: addTrendsSection }, { tool: addNodeTrendsSection }, { tool: addPanelScheduleSection }, { page: 'locations' }, { page: 'floor-plans' }, { page: 'solar-array' }] },
   { title: 'Tools', items: [{ tool: addCircuitFinderSection }, { tool: addNodeDataSection }] },
-  // Flow's Hierarchy and Settings pages join this group (see FLOW_SETUP_GROUP).
+  // Flow's Hierarchy page joins this group.
   { title: 'Energy Setup', items: [{ tool: addNodesSection }, { tool: addGroupsSection, child: true }, { tool: addBalanceSection, child: true }, { tool: addTagsSection }] },
   // Sources: the PDU tabs are children of the Vertiv rPDU page.
   { title: 'Sources', items: [{ tool: addControlSection, child: true, after: PDU_BLOCK, pdu: true }, { tool: addPathsSection, child: true, after: PDU_BLOCK, pdu: true }] },
@@ -1020,7 +1020,7 @@ export function build() {
   // A page can be listed in another group.
   ([...nav.querySelectorAll('a')] as any[]).forEach((a: any) => {
     const home = a.dataset?.navGroup && containers.get(a.dataset.navGroup);
-    if (home) { a.classList.remove('nav-child'); home.appendChild(a); }
+    if (home) { a.classList.remove('nav-child'); home.insertBefore(a, [...home.children].find((x: any) => x.dataset?.label === a.dataset.navBefore) ?? null); }
     else if (state.viewer && a.dataset?.navGroup) a.remove();
   });
 

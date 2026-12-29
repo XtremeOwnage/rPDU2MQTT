@@ -51,7 +51,7 @@ Energy is IoTaWatt's watt-hours over a range, converted to kWh. No integrator is
 | Counter | Reads | Use |
 | --- | --- | --- |
 | `lifetime` (default) | Wh since **Energy Since**. Blank pins the first poll's time and keeps it across restarts. | Normal choice. The bridge measures its rise. |
-| `period` | Wh since the day boundary set under **Energy Setup › Settings** (**Day ends at**, **Time zone**) | Today's total, including the hours before the binding was added |
+| `period` | Wh since the day boundary set under **System › Energy Settings** (**Day ends at**, **Time zone**) | Today's total, including the hours before the binding was added |
 
 Set **Energy Since** to an earlier date to count from there.
 

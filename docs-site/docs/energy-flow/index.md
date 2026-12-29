@@ -59,7 +59,7 @@ In order:
 
 1. A live source bound to the node, or its fixed **Value**.
 2. The sum of the nodes it feeds.
-3. Inferred: the one unmeasured path into a node with measured demand. Labelled **inferred**. Off with **Infer from a single supply path** on [Flow settings](flow.md#settings).
+3. Inferred: the one unmeasured path into a node with measured demand. Labelled **inferred**. Off with **Infer from a single supply path** on [Energy Settings](flow.md#energy-settings).
 
 Otherwise the node shows **no data**, publishes nothing, and the API returns `null`. Several unmeasured feeders into one node all show **no data**. Set one to **Mode** `residual` to give it the remainder.
 

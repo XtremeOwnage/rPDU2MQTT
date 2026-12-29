@@ -228,8 +228,10 @@ export function addFlowSection(nav: any, sections: any, fixed?: FixedFlow) {
   const edPage = subPage('Hierarchy', '⑃',
     'How the nodes are wired together. Energy flows left → right.', 'EnergyFlow.Links,EnergyFlow.Parents', 'Energy Setup');
   const ed: any = edPage.body;
-  const settingsPage = subPage('Settings', '⚙',
-    'Energy roll-up and export settings.', 'EnergyFlow.*', 'Energy Setup');
+  const settingsPage = subPage('Energy Settings', '⚙',
+    'MQTT export, daily totals, inferred values and circuit alerts.', 'EnergyFlow.*', 'System');
+  settingsPage.link.dataset.navBefore = 'Status';
+  settingsPage.link.dataset.was = 'settings';
   let lastGraph: any = null;
   let withheldSources: any[] = [];
 
@@ -1000,10 +1002,8 @@ export function addFlowSection(nav: any, sections: any, fixed?: FixedFlow) {
       else if (inferredNode) {
         lab.setAttribute('font-style', 'italic');
         lab.setAttribute('fill-opacity', '0.85');
-        explain('Nothing measures this node. The figure is what conservation requires: the load '
-          + 'downstream is really being drawn, and the hierarchy you drew leaves exactly one path it could '
-          + 'have arrived by. It is only as true as that hierarchy. Bind a source to measure it, or turn off '
-          + '"Infer from a single supply path" under Energy roll-up to show no data instead.');
+        explain('Not measured. Inferred from the load downstream, which has no other supply path. Bind a source to measure it, '
+          + 'or turn off "Infer from a single supply path" in System › Energy Settings.');
       }
       else if (n.imbalance != null) {
         lab.textContent += ' ⚠';
@@ -1180,6 +1180,11 @@ export function addFlowSection(nav: any, sections: any, fixed?: FixedFlow) {
     const flow = ensure(state.data, 'EnergyFlow', {});
     migrateEnergyFlow(flow);
     const agg = ensure(flow, 'Aggregation', {});
+    const help = (...path: string[]) => {
+      let n: any = { properties: state.schema };
+      for (const k of ['EnergyFlow', ...path]) n = n?.properties?.find((p: any) => p.key === k);
+      return n?.description || '';
+    };
     const body = settingsPage.body;
     body.innerHTML = '';
 
@@ -1203,10 +1208,7 @@ export function addFlowSection(nav: any, sections: any, fixed?: FixedFlow) {
 
     // How the energy roll-up is accumulated, and when the day ends.
     body.appendChild(el('h3', { text: 'Energy roll-up', style: { margin: '14px 0 4px' } }));
-    body.appendChild(el('div', { class: 'desc' },
-      'Daily totals re-base every node and outlet at the same moment, so the figures can be compared and summed. '
-      + 'Lifetime counters can’t: a PDU’s has run since it was commissioned, a node’s since you bound it. '
-      + 'Draw the diagram with Show → “Energy”.'));
+    body.appendChild(el('div', { class: 'desc', text: 'Daily totals reset every node and outlet at the same time.' }));
 
     const aggRow = el('div', { class: 'ld-toolbar' });
 
@@ -1244,35 +1246,35 @@ export function addFlowSection(nav: any, sections: any, fixed?: FixedFlow) {
     api('/api/time').then((r: any) => {
       const t = r.body; if (!t || !t.ok || !t.host || !t.period) return;
       const p = t.period;
-      clock.textContent = `Server clock: ${String(t.host.time).replace('T', ' ').slice(0, 19)} (${t.host.zone}). `
+      clock.textContent = `Server time: ${String(t.host.time).replace('T', ' ').slice(0, 19)} (${t.host.zone}). `
         + (p.tracked
-          ? `Current day ${p.key}, next rollover ${String(p.nextRolloverLocal).replace('T', ' ').slice(0, 16)} ${p.zone}.`
-          : 'Daily totals are off, so “Energy” has nothing to draw.');
+          ? `Day ends ${String(p.nextRolloverLocal).replace('T', ' ').slice(0, 16)} (${p.zone}).`
+          : 'Daily totals are off.');
       if (p.tracked && !p.resolved) {
-        clock.textContent += ` The saved zone "${p.configured}" does not exist on the server — it is using ${p.zone}.`;
+        clock.textContent += ` Zone "${p.configured}" not found, using ${p.zone}.`;
         clock.style.color = 'var(--bad, #d05a5a)';
       } else if (p.tracked && !p.configured) {
-        clock.textContent += ' No zone set, so the server’s own is used — usually UTC in a container.';
+        clock.textContent += ' No zone set, using the server’s.';
         clock.style.color = 'var(--warn, #d08700)';
       }
     }).catch(() => { });
 
-    body.appendChild(el('h3', { text: 'What the diagram may state', style: { margin: '14px 0 4px' } }));
+    body.appendChild(el('h3', { text: 'Inferred and calculated values', style: { margin: '14px 0 4px' } }));
 
     const inferRow = el('div', { class: 'desc' }) as HTMLElement;
     const inferChk = el('input', { type: 'checkbox' }) as HTMLInputElement;
     inferChk.checked = flow.InferFromConservation !== false;   // defaults on
     inferChk.onchange = () => { flow.InferFromConservation = inferChk.checked ? undefined : false; refreshDirty(); };
-    inferRow.append(el('label', {}, inferChk,
-      ' Show what an unmeasured node must be supplying when it is the only feeder, labelled “inferred”'));
+    inferRow.append(el('label', { title: help('InferFromConservation') }, inferChk,
+      ' Infer from a single supply path'));
     body.appendChild(inferRow);
 
     const aggIntegrate = el('div', { class: 'desc' }) as HTMLElement;
     const intChk = el('input', { type: 'checkbox' }) as HTMLInputElement;
     intChk.checked = !!agg.Enabled;
     intChk.onchange = () => { agg.Enabled = intChk.checked; refreshDirty(); };
-    aggIntegrate.append(el('label', {}, intChk,
-      ' Work out kWh for nodes that report only watts'));
+    aggIntegrate.append(el('label', { title: help('Aggregation', 'Enabled') }, intChk,
+      ' Derive kWh from power'));
     body.appendChild(aggIntegrate);
 
     body.appendChild(el('h3', { text: 'Circuit alerts', style: { margin: '14px 0 4px' } }));
@@ -1291,9 +1293,6 @@ export function addFlowSection(nav: any, sections: any, fixed?: FixedFlow) {
     body.appendChild(el('div', { class: 'ld-toolbar' },
       el('label', {}, alertChk, ' Alert when a circuit reaches'), alertAt,
       el('span', { class: 'desc', style: { margin: '0' }, text: '% of its breaker or wire rating' })));
-
-    body.appendChild(el('div', { class: 'desc', style: { marginTop: '14px' } },
-      '“Hide empty”, “Hide small”, “Unmeasured load” and “Animate flow” are on the Flow page and saved per browser.'));
   };
 
   // --- Hierarchy editor
