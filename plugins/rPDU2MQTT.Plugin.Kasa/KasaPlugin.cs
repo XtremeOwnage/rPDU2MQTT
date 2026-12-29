@@ -135,14 +135,14 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
         }
     }
 
-    /// <summary>The IP address behind <paramref name="host"/>, or null when it does not resolve.</summary>
+    /// <summary>The IPv4 address behind <paramref name="host"/>, or null when it does not resolve.</summary>
     private static async Task<string?> AddressAsync(string host, CancellationToken ct)
     {
         if (System.Net.IPAddress.TryParse(host, out var ip)) return ip.ToString();
         try
         {
-            var found = await System.Net.Dns.GetHostAddressesAsync(host, ct);
-            return (found.FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork) ?? found.FirstOrDefault())?.ToString();
+            var found = await System.Net.Dns.GetHostAddressesAsync(host, AddressFamily.InterNetwork, ct);
+            return found.FirstOrDefault()?.ToString();
         }
         catch (SocketException) { return null; }
     }

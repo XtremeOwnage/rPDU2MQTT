@@ -1,4 +1,5 @@
 using System.Net.Sockets;
+using rPDU2MQTT.Helpers;
 
 namespace rPDU2MQTT.Plugin.Eg4;
 
@@ -47,7 +48,7 @@ public sealed class Eg4ModbusTransport(string host, int port, int unit, bool rtu
             if (stream is null)
             {
                 var c = new TcpClient(AddressFamily.InterNetwork) { NoDelay = true };
-                try { await c.ConnectAsync(host, port, ct); }
+                try { await c.ConnectIPv4Async(host, port, ct); }
                 catch { c.Dispose(); throw; }
                 client = c;
                 stream = c.GetStream();
@@ -140,7 +141,7 @@ public sealed class Eg4DongleTransport(string host, int port, string dongleSeria
                 var c = new TcpClient(AddressFamily.InterNetwork) { NoDelay = true };
                 try
                 {
-                    await c.ConnectAsync(host, port, ct);
+                    await c.ConnectIPv4Async(host, port, ct);
                     client = c;
                     stream = encrypted ? await Eg4DongleTls.ConnectAsync(c.GetStream(), dongleSerial.Trim(), ct) : c.GetStream();
                 }

@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Sockets;
+using rPDU2MQTT.Helpers;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -48,7 +49,7 @@ public sealed class KasaXorTransport(string host, int port = 9999) : IKasaTransp
             {
                 Stage = "connecting";
                 var c = new TcpClient(AddressFamily.InterNetwork) { NoDelay = true };
-                try { await c.ConnectAsync(host, port, ct); }
+                try { await c.ConnectIPv4Async(host, port, ct); }
                 catch { c.Dispose(); throw; }
                 client = c;
             }
