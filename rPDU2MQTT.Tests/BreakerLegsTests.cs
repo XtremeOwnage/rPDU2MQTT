@@ -84,6 +84,49 @@ public class BreakerLegsTests
         Assert.Equal(15, g.Nodes.Single(n => n.Id == Dryer).Value);
     }
 
+    private static EnergyFlowConfig Metered()
+    {
+        var flow = Flow();
+        flow.Nodes[0].Mode = "none";
+        flow.Nodes[0].Sources = [new() { Metric = "current_l1", Topic = "a" }, new() { Metric = "current_l2", Topic = "b" }];
+        flow.Nodes.Add(new() { Id = "inverter", Kind = "inverter", Mode = "none" });
+        flow.Nodes.Add(new() { Id = "fridge", Kind = "breaker", Mode = "none" });
+        flow.Links.Add(new() { From = "inverter", To = "panel" });
+        flow.Links.Add(new() { From = "panel", To = "fridge" });
+        flow.Panels[0].Breakers.Add(new() { Slot = 1, Number = "1", Poles = 1, State = BreakerState.Identified });
+        flow.Clamps.Add(new() { Panel = "main", Breaker = "1", Leg = 1, Channel = "fridge" });
+        return flow;
+    }
+
+    [Fact]
+    public void APastMoment_WithLegReadings_AddsBothLegsOnTheLinks()
+    {
+        var values = new HistoricalFlowValues(new Dictionary<string, IReadOnlyDictionary<string, double>>
+        {
+            ["current"] = new Dictionary<string, double> { ["panel"] = 47, [Dryer] = 40, ["l1"] = 40, ["l2"] = 39, ["fridge"] = 2 },
+            ["current_l1"] = new Dictionary<string, double> { ["panel"] = 44 },
+            ["current_l2"] = new Dictionary<string, double> { ["panel"] = 47 },
+        });
+        var g = FlowGraphBuilder.Build(new PduData(), Metered(), "current", values);
+
+        Assert.Equal(47, g.Nodes.Single(n => n.Id == "panel").Value);
+        Assert.Equal(79, g.Links.Single(l => l.Source == "panel" && l.Target == Dryer).Value);
+        Assert.Equal(2, g.Links.Single(l => l.Source == "panel" && l.Target == "fridge").Value);
+    }
+
+    [Fact]
+    public void APastMoment_CarriesThePanelsCurrentOnItsLinks()
+    {
+        var flow = Metered();
+        var g = Build(flow, "current", new() { ["inverter|current"] = 47, ["panel|current"] = 47, [$"{Dryer}|current"] = 40, ["fridge|current"] = 2 }, past: true);
+
+        double Amps(string from, string to) => g.Links.Single(l => l.Source == from && l.Target == to).Value;
+        Assert.Equal(47, g.Nodes.Single(n => n.Id == "panel").Value);
+        Assert.Equal(40, Amps("panel", Dryer));
+        Assert.Equal(2, Amps("panel", "fridge"));
+        Assert.Equal(47, Amps("inverter", "panel"));
+    }
+
     [Fact]
     public void ABreakerWithNoStoredReading_IsFilledFromBothLegs()
     {

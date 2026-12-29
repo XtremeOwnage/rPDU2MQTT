@@ -100,7 +100,7 @@ public class BreakerConfig : IExtensible
     public string Description { get; set; } = "";
 
     /// <summary>The conductor size of the wire leaving this breaker, as it is written on the cable.</summary>
-    [Description("Wire size as printed on the cable, e.g. '12 AWG THWN'. For your records only.")]
+    [Description("Wire size as printed on the cable, e.g. '12 AWG THWN'. Limits the circuit's load on the Flow map.")]
     public string Gauge { get; set; } = "";
 
     [AllowedValues("copper", "aluminium")]

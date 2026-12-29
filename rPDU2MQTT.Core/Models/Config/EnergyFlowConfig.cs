@@ -82,6 +82,9 @@ public class EnergyFlowConfig
     [Description("Your electrical panels and their breakers.")]
     public List<PanelConfig> Panels { get; set; } = new();
 
+    [Description("Alert when a circuit carries too much of its rating: the lower of its breaker and its wire.")]
+    public CircuitAlertConfig CircuitAlerts { get; set; } = new();
+
     /// <summary>
     /// The CT clamps on the panels' wires and the monitor channel each is plugged into (#454), so a breaker's
     /// power comes from the channel measuring it.
@@ -155,6 +158,18 @@ public class EnergyFlowConfig
     public string MqttTopicTemplate { get; set; } = "{parent}/energyflow/{id}";
 
     internal EnergyFlowConfig Copy() => (EnergyFlowConfig)MemberwiseClone();
+}
+
+public class CircuitAlertConfig
+{
+    [DefaultValue(true)]
+    [Description("Show an alert on Overview, Status and kiosk headers while a circuit is at or over the percent below.")]
+    public bool Enabled { get; set; } = true;
+
+    [DefaultValue(100)]
+    [Range(1, 200)]
+    [Description("Percent of the circuit's rating that raises the alert.")]
+    public int Percent { get; set; } = 100;
 }
 
 /// <summary>

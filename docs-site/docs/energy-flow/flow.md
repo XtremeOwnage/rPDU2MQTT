@@ -31,7 +31,7 @@ title: Flow diagrams
 | Metric | Power (W), Energy (kWh), Cost ($), Apparent (VA), Current (A) |
 | Showing | The whole diagram, or one node and everything under it |
 | Historical (header) | Show a [past time](../system/history.md#showing-the-past) |
-| View menu | Hide small branches (**Adaptive** hides up to 5% of the total, only when the diagram does not fit), ribbon style (curved, wiring, wiring rounded), map direction (vertical, horizontal, or auto for whichever is larger), hide empty, hide no data, animate flow |
+| View menu | Hide small branches (**Adaptive** hides up to 5% of the total, only when the diagram does not fit), ribbon style (curved, wiring, wiring rounded), map direction (vertical, horizontal, or auto for whichever is larger), hide empty, hide no data, animate flow, circuit load (Map with Current) |
 | Export | Save the whole drawing as PNG or SVG, in the current theme |
 | Refresh | Redraw now |
 
@@ -79,6 +79,49 @@ Mouse:
     ![Two strings in parallel on MPPT 1](../assets/screenshots/flow-map-wiring.webp)
 
 - Colors follow the node type: solar yellow, grid import red, grid export green, battery blue.
+
+### Circuit load
+
+Metric **Current (A)**, then **View › Circuit load**. Each circuit shows its current as a percent of its rating, and the cables are colored by it.
+
+![Map with Circuit load on](../assets/screenshots/flow-map-load.webp)
+
+| Color | Load |
+| --- | --- |
+| Green | Under 60% |
+| Yellow | 60% to 80% |
+| Red | 80% and over |
+| Gray | No rating or no reading |
+
+The rating is the lower of **Rating (A)** and what **Wire gauge** carries, both set on the [breaker](panels.md#breakers). With only one set, that one is used.
+
+| Wire | Copper | Aluminium |
+| --- | --- | --- |
+| 14 AWG | 15 A | |
+| 12 AWG | 20 A | 15 A |
+| 10 AWG | 30 A | 25 A |
+| 8 AWG | 40 A (50 A) | 35 A (40 A) |
+| 6 AWG | 55 A (65 A) | 40 A (50 A) |
+| 4 AWG | 70 A (85 A) | 55 A (65 A) |
+| 2 AWG | 95 A (115 A) | 75 A (90 A) |
+| 1/0 AWG | 150 A | 120 A |
+| 2/0 AWG | 175 A | 135 A |
+| 4/0 AWG | 230 A | 180 A |
+
+In brackets: 75 °C wire types such as THHN, THWN and XHHW. Sizes are from NEC Table 310.16 and 240.4(D), up to 750 kcmil. Metric sizes are not read.
+
+### Circuit alerts
+
+**Energy Setup › Settings › Circuit alerts**. Turn alerts on or off and set the percent that raises one. An alert is on **Overview**, **System › Status** and the kiosk header while the circuit is at or over that percent.
+
+![Alert for an overloaded circuit on Overview](../assets/screenshots/circuit-alert.webp)
+
+| Alert | Load | Color |
+| --- | --- | --- |
+| High load | From the set percent to 100% | Amber |
+| Overloaded | 100% and over | Red |
+
+### Status
 
 Status is the bar at the left of each card.
 
@@ -137,6 +180,8 @@ Status is the bar at the left of each card.
 | Time zone | `EnergyFlow.Aggregation.PeriodTimeZone` | host zone |
 | Infer from a single supply path | `EnergyFlow.InferFromConservation` | on |
 | Derive kWh from power | `EnergyFlow.Aggregation.Enabled` | off |
+| Alert when a circuit reaches | `EnergyFlow.CircuitAlerts.Enabled` | on |
+| % of its breaker or wire rating | `EnergyFlow.CircuitAlerts.Percent` | `100` |
 
 Topic placeholders: `{parent}`, `{id}`, `{label}`, `{kind}`, `{metric}`, `{units}`.
 

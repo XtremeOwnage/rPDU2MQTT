@@ -5,7 +5,7 @@ import { polyline } from './ribbons.js';
 import { hideNodeCard, moveNodeCard } from './flow-focus.js';
 import { heldReading } from './flow-card.js';
 import { attachMapView, pmDots, pmPath, pmWhole, type PmView } from './map-view.js';
-import { pmCable, pmLayout, powerMap, type PmBox, type PmDirection, type PmEdge, type PmMap, type PmNode, type PmRegion, type PmStatus } from './power-map.js';
+import { PM_LOAD, pmCable, pmLayout, pmLoad, pmLoadTint, powerMap, type PmBox, type PmDirection, type PmEdge, type PmMap, type PmNode, type PmRating, type PmRegion, type PmStatus } from './power-map.js';
 
 const PM_STATUS: Record<PmStatus, string> = { on: 'On', warn: 'Degraded', bad: 'Alarm', off: 'Off', none: 'No data' };
 const PM_ICONS: Record<string, string> = {
@@ -35,6 +35,8 @@ export type FlowMapDraw = {
   direction?: PmDirection;
   /// The most the map is enlarged to fill the pane.
   most?: number;
+  /// Colour cables by their circuit's load.
+  load?: boolean;
   onMenu: (e: any, n: PmNode) => void;
   onOut: () => void;
   onHover: (e: any, n: PmNode, rows: (readings: any[]) => any[]) => void;
@@ -45,6 +47,7 @@ export function makeFlowMap(menu: any, active: () => boolean, onStill: () => voi
   let now: FlowMapDraw | null = null, key = '';
   let devices: any[] = [], wiring: any[] = [], devicesAt = 0, devicesFrom = '';
   let map: PmMap = { nodes: [], edges: [] };
+  let ratings = new Map<string, PmRating>(), foot: any = null;
   let drawn = '', find: any = null, root: any = null, stage: any = null, banners: any = null, zoom: any = null, dots: any = null;
   const inside = (r: PmRegion, b: PmBox) => b.x >= r.x && b.y >= r.y && b.x + b.w <= r.x + r.w && b.y + b.h <= r.y + r.h;
   let solar = new Set<string>();
@@ -65,8 +68,14 @@ export function makeFlowMap(menu: any, active: () => boolean, onStill: () => voi
   const fedBy = (id: string) => map.edges.filter(e => e.from === id);
   const nameOf = (id: string) => map.nodes.find(n => n.id === id)?.label || id;
 
+  const percent = (n: PmNode) => {
+    const r = now!.load && ratings.get(n.id);
+    return r && n.value != null && n.status !== 'none' ? `${Math.round(Math.abs(n.value) / r.amps * 100)}%` : '';
+  };
   /// Under the name: what the cable's pill does not already say.
   const subOf = (n: PmNode): string => {
+    const load = percent(n);
+    if (load) return `${reading(n.value)} · ${load}`;
     if (n.series) return `${reading(n.value)} · ${n.series.length} in series`;
     if (n.value == null || n.status === 'none') return n.status === 'none' && n.note ? n.note : PM_STATUS.none;
     const feeds = feedsOf(n.id);
@@ -90,6 +99,7 @@ export function makeFlowMap(menu: any, active: () => boolean, onStill: () => voi
     : solar.has(n.id) ? SOURCE_COLOR.solar : sourceColor(n.kind, !fedBy(n.id).length) || KIND_COLOR[n.kind] || KIND_COLOR.load;
   /// Cable colour: its source, or the grid or battery it feeds.
   const cableTint = (e: PmEdge) => {
+    if (now!.load) return pmLoadTint(pmLoad(map, e, ratings));
     const [from, to] = [e.from, e.to].map(id => map.nodes.find(n => n.id === id));
     return tintOf(to?.kind === 'grid' || to?.kind === 'battery' ? to : from);
   };
@@ -135,6 +145,9 @@ export function makeFlowMap(menu: any, active: () => boolean, onStill: () => voi
     rows.push(el('div', { class: 'nh-sub', text: [model || n.kind, n.ids.join(' · ')].join(' · ') }));
     if (n.description) rows.push(el('div', { class: 'nh-description', text: n.description }));
     rows.push(el('div', { class: 'nh-value' + (n.value == null ? ' nh-unknown' : ''), text: reading(n.value) }));
+    const load = percent(n), limit = ratings.get(n.id);
+    if (load) rows.push(row('Load', `${load} of ${limit!.amps} A`),
+      ...([['Breaker', limit!.breaker], ['Wire', limit!.wire]] as [string, number | null][]).filter(([, a]) => a != null).map(([name, a]) => row(name, `${a} A`)));
     if (n.note) rows.push(el('div', { class: 'nh-warn', text: n.note }));
     if (n.ids.length === 1) rows.push(...readings);
     if (n.series) {
@@ -157,7 +170,7 @@ export function makeFlowMap(menu: any, active: () => boolean, onStill: () => voi
       put(p.g, 'class', `pm-node is-${n.status}` + (p.g.classList.contains('on-path') ? ' on-path' : ''));
       put(p.g, 'style', `--pm-tint:${tintOf(n)}`);
       say(p.sub, subOf(n));
-      put(p.g, 'aria-label', `${n.label}, ${reading(n.value)}, ${n.note || PM_STATUS[n.status]}`);
+      put(p.g, 'aria-label', `${n.label}, ${[reading(n.value), percent(n)].filter(Boolean).join(', ')}, ${n.note || PM_STATUS[n.status]}`);
     });
     map.edges.forEach((e, i) => {
       const p = parts.edge[i];
@@ -182,7 +195,8 @@ export function makeFlowMap(menu: any, active: () => boolean, onStill: () => voi
 
   const legend = () => el('div', { class: 'pm-legend' },
     el('span', { class: 'pm-legend-item' }, el('span', { class: 'pm-key-cable' }), 'Width to scale'),
-    ...([['Solar', SOURCE_COLOR.solar], ['Grid import', SOURCE_COLOR.grid], ['Grid export', SOURCE_COLOR.gridExport], ['Battery', SOURCE_COLOR.battery]])
+    ...(now!.load ? [...PM_LOAD.map(([, colour, name]) => [name, colour]).reverse(), ['No rating', 'var(--muted)']]
+      : [['Solar', SOURCE_COLOR.solar], ['Grid import', SOURCE_COLOR.grid], ['Grid export', SOURCE_COLOR.gridExport], ['Battery', SOURCE_COLOR.battery]])
       .map(([name, colour]) => el('span', { class: 'pm-legend-item' }, el('span', { class: 'pm-key-tint', style: { background: colour } }), name)),
     ...(Object.keys(PM_STATUS) as PmStatus[]).map(s => el('span', { class: 'pm-legend-item' }, el('span', { class: `pm-key is-${s}` }), PM_STATUS[s])));
 
@@ -297,7 +311,8 @@ export function makeFlowMap(menu: any, active: () => boolean, onStill: () => voi
     stage = el('div', { class: 'flow-stage' }, pane, menu.el, el('div', { class: 'flow-zoom pm-zoom' },
       zb('+', 'Zoom in', () => zoom?.zoomBy(1.4)), zb('−', 'Zoom out', () => zoom?.zoomBy(1 / 1.4)), zb('⤢', 'Fit to the page', () => zoom?.fit())));
     banners = el('div');
-    root = el('div', { class: 'flow-map' }, banners, stage, el('div', { class: 'pm-foot' }, legend(), find));
+    foot = el('div');
+    root = el('div', { class: 'flow-map' }, banners, stage, el('div', { class: 'pm-foot' }, foot, find));
     host.appendChild(root);
   };
 
@@ -326,12 +341,13 @@ export function makeFlowMap(menu: any, active: () => boolean, onStill: () => voi
   const loadDevices = async () => {
     const path = now!.devicesPath;
     if (path === devicesFrom && Date.now() - devicesAt < 5000) return;
-    if (path !== devicesFrom) { devices = []; wiring = []; }
+    if (path !== devicesFrom) { devices = []; wiring = []; ratings = new Map(); }
     devicesAt = Date.now(); devicesFrom = path;
     const r = await api(path);
     if (!r.body?.ok || path !== devicesFrom) return;
     devices = r.body.devices || [];
     wiring = r.body.wiring || [];
+    ratings = new Map((r.body.ratings || []).map((x: PmRating) => [x.node, x]));
     if (zoom?.busy() || menu.isOpen()) return;
     render();
   };
@@ -347,6 +363,7 @@ export function makeFlowMap(menu: any, active: () => boolean, onStill: () => voi
         key = d.key;
         seenNodes.clear(); seenLinks.clear(); rooms.clear(); widest = 0;
       }
+      if (d.load !== now?.load || !foot.children.length) { now = d; foot.innerHTML = ''; foot.appendChild(legend()); }
       now = d;
       banners.innerHTML = '';
       if (d.banner) banners.appendChild(d.banner);
