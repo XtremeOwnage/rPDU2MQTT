@@ -91,10 +91,11 @@ function formatMeasure(value     , units         )         {
   return `${v.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })} ${ladder [i]}`;
 }
 
-/// A Flow chart value: whole from 5 up, cost excepted.
+/// A Flow chart value: whole from 5 up, one decimal from 1, two below. Cost excepted.
 function formatFlow(value     , units         )         {
-  const cost = energyPrice() && (units || '').trim() === currency();
-  return formatMeasure(typeof value === 'number' && Math.abs(value) >= 5 && !cost ? Math.round(value) : value, units);
+  if (typeof value !== 'number' || (energyPrice() && (units || '').trim() === currency())) return formatMeasure(value, units);
+  const size = Math.abs(value);
+  return formatMeasure(Number(value.toFixed(size >= 5 ? 0 : size >= 1 ? 1 : 2)), units);
 }
 
 // SVG element helper (separate namespace from el()).
@@ -7202,11 +7203,7 @@ function makeFlowMap(menu     , active               , onStill            ) {
   const seenNodes = new Map             (), seenLinks = new Map             ();
   const parts = { node: new Map             (), edge: []          };
 
-  const reading = (v               ) => {
-    if (v == null) return 'no data';
-    const places = /^(W|VA)$/.test(now .units) ? 10 : 100;
-    return formatFlow(Math.abs(v) >= 5 ? v : Math.round(v * places) / places, now .units);
-  };
+  const reading = (v               ) => v == null ? 'no data' : formatFlow(v, now .units);
   const feedsOf = (id        ) => map.edges.filter(e => e.to === id);
   const fedBy = (id        ) => map.edges.filter(e => e.from === id);
   const nameOf = (id        ) => map.nodes.find(n => n.id === id)?.label || id;
@@ -7225,7 +7222,7 @@ function makeFlowMap(menu     , active               , onStill            ) {
     if (n.kind !== 'outlet' || feeds.length !== 1 || feeds[0].outlet == null) return reading(n.value);
     const other = !now .live ? null : heldReading(n.ids[0], now .metric === 'energy_d' ? 'realpower' : 'energy_d');
     if (!other) return PM_STATUS[n.status];
-    return formatFlow(Math.abs(other.value) >= 5 ? other.value : Math.round(other.value * 100) / 100, other.units) + (now .metric === 'energy_d' ? ' now' : ' today');
+    return formatFlow(other.value, other.units) + (now .metric === 'energy_d' ? ' now' : ' today');
   };
   const pillOf = (e        ) => `Outlet ${e.outlet} · ${e.status === 'off' ? 'off' : reading(e.value)}`;
   const put = (g     , name        , value        ) => { if (g.getAttribute(name) !== value) g.setAttribute(name, value); };

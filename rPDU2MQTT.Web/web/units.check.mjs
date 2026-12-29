@@ -53,7 +53,7 @@ const mustNot = (haystack, needle, why) => {
   must(l, '6.74 kW', 'a six-kilowatt supply is still being written out in watts');
   must(l, '1.04 kW', 'a reading just past a thousand did not step up');
   must(l, '250 W', 'a 250 W load must stay in watts rather than become "0.25 kW"');
-  must(l, '1.77 W', 'a small reading keeps its precision');
+  must(l, '1.8 W', 'a small reading keeps one decimal');
   mustNot(l, '6,744 W', 'the unscaled figure is still being drawn');
 }
 
@@ -77,11 +77,11 @@ const mustNot = (haystack, needle, why) => {
   mustNot(l, '12.34', 'a reading from 5 up kept its decimals');
 }
 
-// --- Every Flow view: whole from 5 up, decimals below ---------------------------------------------------
+// --- Every Flow view: whole from 5 up, one decimal from 1, two below ---------------------------------------------------
 for (const mode of ['sankey', 'treemap', 'sunburst', 'map']) {
-  const l = await labelsFor('A', { grid: 44.467, big: 35.748, mid: 5.4, small: 3.25 }, { mode });
-  for (const want of mode === 'sunburst' ? ['44 A'] : ['36 A', '5 A', '3.25 A']) must(l, want, `${mode} amps`);
-  for (const not of ['44.4', '35.7', '5.4 A']) mustNot(l, not, `${mode} amps`);
+  const l = await labelsFor('A', { grid: 44.467, big: 35.748, mid: 5.4, small: 3.385, tiny: 0.678 }, { mode });
+  for (const want of mode === 'sunburst' ? ['44 A'] : ['36 A', '5 A', '3.4 A', '0.68 A']) must(l, want, `${mode} amps`);
+  for (const not of ['44.4', '35.7', '5.4 A', '3.38', '0.678']) mustNot(l, not, `${mode} amps`);
 }
 {
   const l = await labelsFor('A', { grid: 40.5, ev: 17.6 }, { legs: { grid: [21.719, 18.781], ev: [8.9, 8.7] } });

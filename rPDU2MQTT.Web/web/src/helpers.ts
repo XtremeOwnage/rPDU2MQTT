@@ -68,10 +68,11 @@ export function formatMeasure(value: any, units?: string): string {
   return `${v.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })} ${ladder![i]}`;
 }
 
-/// A Flow chart value: whole from 5 up, cost excepted.
+/// A Flow chart value: whole from 5 up, one decimal from 1, two below. Cost excepted.
 export function formatFlow(value: any, units?: string): string {
-  const cost = energyPrice() && (units || '').trim() === currency();
-  return formatMeasure(typeof value === 'number' && Math.abs(value) >= 5 && !cost ? Math.round(value) : value, units);
+  if (typeof value !== 'number' || (energyPrice() && (units || '').trim() === currency())) return formatMeasure(value, units);
+  const size = Math.abs(value);
+  return formatMeasure(Number(value.toFixed(size >= 5 ? 0 : size >= 1 ? 1 : 2)), units);
 }
 
 // SVG element helper (separate namespace from el()).
