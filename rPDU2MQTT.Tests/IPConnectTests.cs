@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using rPDU2MQTT.Helpers;
+using rPDU2MQTT.Models.Config;
 using Xunit;
 
 namespace rPDU2MQTT.Tests;
@@ -22,21 +23,21 @@ public class IPConnectTests
     private static IPConnect.Lookup Dns(List<AddressFamily> asked, Func<AddressFamily, CancellationToken, Task<IPAddress[]>> answer)
         => (_, family, ct) => { lock (asked) asked.Add(family); return answer(family, ct); };
 
-    [Theory]
-    [InlineData("Auto", false)]
-    [InlineData("", false)]
-    [InlineData(null, false)]
-    [InlineData("PreferIPv4", false)]
-    [InlineData("PreferIPv6", true)]
-    public void OnlyPreferIPv6PutsIPv6First(string? setting, bool expected) => Assert.Equal(expected, IPConnect.IPv6First(setting));
+    [Fact]
+    public void EveryIPVersionHasHelpText()
+    {
+        var node = Services.Gui.ConfigSchema.Build().Single(n => n.Key == "Network").Properties!.Single();
+        Assert.Equal("Prefer IPv4", node.EnumLabels!["PreferIPv4"]);
+        Assert.Equal(node.EnumValues!.Length, node.EnumDescriptions!.Count(d => d.Length > 0));
+    }
 
     [Theory]
-    [InlineData("Inherit", "PreferIPv6", true)]
-    [InlineData("Inherit", "Auto", false)]
-    [InlineData("Auto", "PreferIPv6", true)]
-    [InlineData("PreferIPv4", "PreferIPv6", false)]
-    [InlineData("PreferIPv6", "PreferIPv4", true)]
-    public void InheritUsesTheApplicationSetting(string own, string app, bool expected) => Assert.Equal(expected, IPConnect.IPv6First(own, app));
+    [InlineData(PluginIPVersion.Inherit, IPVersion.Auto, false)]
+    [InlineData(PluginIPVersion.Inherit, IPVersion.PreferIPv4, false)]
+    [InlineData(PluginIPVersion.Inherit, IPVersion.PreferIPv6, true)]
+    [InlineData(PluginIPVersion.PreferIPv4, IPVersion.PreferIPv6, false)]
+    [InlineData(PluginIPVersion.PreferIPv6, IPVersion.PreferIPv4, true)]
+    public void InheritUsesTheApplicationSetting(PluginIPVersion own, IPVersion app, bool expected) => Assert.Equal(expected, IPConnect.IPv6First(own, app));
 
     [Fact]
     public async Task ResolvesThePreferredVersionThenTheOther()

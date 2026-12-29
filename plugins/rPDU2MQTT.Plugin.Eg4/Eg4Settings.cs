@@ -48,12 +48,10 @@ public sealed class Eg4Inverter
     [Description("IP address or host name of the gateway or dongle.")]
     public string Host { get; set; } = "";
 
-    [DefaultValue("Inherit")]
-    [Required]
-    [AllowedValues("Inherit", "PreferIPv4", "PreferIPv6")]
+    [DefaultValue(PluginIPVersion.Inherit)]
     [Display(Name = "IP Version")]
-    [Description("Inherit uses System > Network.")]
-    public string IPVersion { get; set; } = "Inherit";
+    [Description("Which address to try first when the host name has both.")]
+    public PluginIPVersion IPVersion { get; set; } = PluginIPVersion.Inherit;
 
     internal bool IPv6First { get; set; }
 

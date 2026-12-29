@@ -1,6 +1,8 @@
 using System.Net;
 using System.Text.Json.Nodes;
 using rPDU2MQTT.Classes;
+using rPDU2MQTT.Core.Integrations;
+using rPDU2MQTT.Models.Config;
 using rPDU2MQTT.Plugin.Kasa;
 
 namespace rPDU2MQTT.Tests;
@@ -99,9 +101,21 @@ public class KasaPluginTests
         var plugin = new KasaPlugin((d, _) => { asked.Add(d.IPv6First); return new FakeStrip(); });
         var cfg = Cfg();
         await plugin.PollAsync(cfg, CancellationToken.None);
-        cfg.Network.IPVersion = "PreferIPv6";
+        cfg.Network.IPVersion = IPVersion.PreferIPv6;
         await plugin.PollAsync(cfg, CancellationToken.None);
         Assert.Equal([false, true], asked);
+    }
+
+    [Theory]
+    [InlineData("PreferIPv6", PluginIPVersion.PreferIPv6)]
+    [InlineData("preferipv4", PluginIPVersion.PreferIPv4)]
+    [InlineData("Auto", PluginIPVersion.Inherit)]
+    public void IPVersionIsReadByName(string saved, PluginIPVersion expected)
+    {
+        var sections = new Dictionary<string, object?> { ["kasa"] = JsonNode.Parse($$"""{"Devices":[{"Host":"a","IPVersion":"{{saved}}"}]}""") };
+        var bound = (KasaSettings)PluginConfigBinder.Bind(new KasaPlugin(), "kasa", sections);
+        Assert.Equal(expected, bound.Devices[0].IPVersion);
+        Assert.Contains($"\"{expected}\"", PluginConfigBinder.ToNode(bound)!.ToString());
     }
 
     [Fact]

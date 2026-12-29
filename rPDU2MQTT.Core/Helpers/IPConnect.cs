@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using rPDU2MQTT.Models.Config;
 
 namespace rPDU2MQTT.Helpers;
 
@@ -10,10 +11,10 @@ public static class IPConnect
 
     public delegate Task<IPAddress[]> Lookup(string host, AddressFamily family, CancellationToken ct);
 
-    public static bool IPv6First(string? app) => string.Equals(app?.Trim(), "PreferIPv6", StringComparison.OrdinalIgnoreCase);
+    public static bool IPv6First(IPVersion app) => app == IPVersion.PreferIPv6;
 
-    public static bool IPv6First(string? own, string? app)
-        => IPv6First(own) || (!string.Equals(own?.Trim(), "PreferIPv4", StringComparison.OrdinalIgnoreCase) && IPv6First(app));
+    public static bool IPv6First(PluginIPVersion own, IPVersion app)
+        => own == PluginIPVersion.Inherit ? IPv6First(app) : own == PluginIPVersion.PreferIPv6;
 
     public static async Task<IPAddress> ResolveAsync(string host, bool ipv6First, Lookup? lookup = null)
     {

@@ -319,10 +319,9 @@ public static class ConfigSchema
         if (prop.GetCustomAttribute<ResettableAttribute>() is not null) node.Resettable = true;
 
         if (prop.GetCustomAttribute<RadioChoicesAttribute>() is not null)
-        {
             node.Radio = true;
-            node.EnumDescriptions = EnumDescriptionsOf(Nullable.GetUnderlyingType(type) ?? type, node.EnumValues);
-        }
+        if (EnumDescriptionsOf(type, node.EnumValues) is { } help && help.Any(d => d.Length > 0))
+            node.EnumDescriptions = help;
 
         if (prop.GetCustomAttribute<MapColumnsAttribute>() is { } cols)
         {
@@ -376,6 +375,9 @@ public static class ConfigSchema
         if (type.IsEnum)
         {
             node.EnumValues = Enum.GetNames(type);
+            var labels = node.EnumValues.Select(v => (Value: v, type.GetField(v)?.GetCustomAttribute<DisplayAttribute>()?.Name))
+                .Where(x => x.Name is not null).ToDictionary(x => x.Value, x => x.Name!);
+            if (labels.Count > 0) node.EnumLabels = labels;
             return "enum";
         }
 

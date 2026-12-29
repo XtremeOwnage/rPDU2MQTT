@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
+using rPDU2MQTT.Models.Config;
 
 namespace rPDU2MQTT.Plugin.Tigo;
 
@@ -33,12 +34,10 @@ public sealed class TigoConnection
     [Description("IP address or host name of the RS485-to-Ethernet gateway.")]
     public string Host { get; set; } = "";
 
-    [DefaultValue("Inherit")]
-    [Required]
-    [AllowedValues("Inherit", "PreferIPv4", "PreferIPv6")]
+    [DefaultValue(PluginIPVersion.Inherit)]
     [Display(Name = "IP Version")]
-    [Description("Inherit uses System > Network.")]
-    public string IPVersion { get; set; } = "Inherit";
+    [Description("Which address to try first when the host name has both.")]
+    public PluginIPVersion IPVersion { get; set; } = PluginIPVersion.Inherit;
 
     internal bool IPv6First { get; set; }
 

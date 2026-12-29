@@ -1526,7 +1526,7 @@ spec:
                     - Auto
                     - PreferIPv4
                     - PreferIPv6
-                    description: 'Tried first; the other is the fallback. Auto: IPv4 first. Used by Modbus TCP, EG4, Kasa and Tigo.'
+                    description: Which address to try first when a host name has both. Used by Modbus TCP, EG4, Kasa and Tigo.
                 description: Network connections.
               PlanStorage:
                 type: object

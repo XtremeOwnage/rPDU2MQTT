@@ -5,10 +5,8 @@ namespace rPDU2MQTT.Models.Config;
 
 public class NetworkConfig
 {
-    [DefaultValue("Auto")]
-    [Required]
-    [AllowedValues("Auto", "PreferIPv4", "PreferIPv6")]
+    [DefaultValue(IPVersion.Auto)]
     [Display(Name = "IP Version")]
-    [Description("Tried first; the other is the fallback. Auto: IPv4 first. Used by Modbus TCP, EG4, Kasa and Tigo.")]
-    public string IPVersion { get; set; } = "Auto";
+    [Description("Which address to try first when a host name has both. Used by Modbus TCP, EG4, Kasa and Tigo.")]
+    public IPVersion IPVersion { get; set; } = IPVersion.Auto;
 }

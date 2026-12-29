@@ -61,6 +61,8 @@ function choicePicker(current: () => string, set: (v: string) => void): any {
   return wrap;
 }
 
+const choiceHelp = (node: any, v: string): string => node.enumDescriptions?.[(node.enumValues || []).indexOf(v)] || '';
+
 function scalarInput(node: any, obj: any): any {
   const touched = () => refreshDirty();
   let el: any;
@@ -81,7 +83,8 @@ function scalarInput(node: any, obj: any): any {
     choices.forEach((v: string) => {
       const o = document.createElement('option');
       o.value = v;
-      o.textContent = v === '' ? '(default)' : (CHOICE_LABELS[v] ?? v) + ((node.enumValues || []).includes(v) ? '' : ' — not recognised');
+      o.textContent = v === '' ? '(default)' : (node.enumLabels?.[v] ?? CHOICE_LABELS[v] ?? v) + ((node.enumValues || []).includes(v) ? '' : ' — not recognised');
+      o.title = choiceHelp(node, v);
       el.appendChild(o);
     });
     if (obj[node.key] != null) el.value = obj[node.key];
@@ -256,6 +259,13 @@ export function renderNode(node: any, obj: any, container: any, path: string[] =
     if (node.description) { const d = document.createElement('div'); d.className = 'desc'; d.textContent = node.description; f.appendChild(d); }
     const input = node.radio ? radioGroup(node, obj) : scalarInput(node, obj);
     f.appendChild(node.type === 'bool' ? switchWrap(input) : node.type === 'password' ? revealWrap(input) : input);
+    if (node.type === 'enum' && !node.radio && node.enumDescriptions?.some(Boolean)) {
+      const help = document.createElement('div'); help.className = 'desc choice-help';
+      const show = () => { help.textContent = choiceHelp(node, input.value); };
+      input.addEventListener('change', show);
+      show();
+      f.appendChild(help);
+    }
     if (node.notEditableReason) {
       const why = document.createElement('div');
       why.className = 'desc field-locked';
@@ -466,7 +476,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
 const NAV_GROUP_ALIASES: Record<string, string> = { 'Energy Flow': 'Energy Setup' };
 
 // Display text for choices whose saved value is not in all-caps form.
-const CHOICE_LABELS: Record<string, string> = { Http: 'HTTP', Mqtt: 'MQTT', Oidc: 'OIDC', Klap: 'KLAP', Tcp: 'TCP', RtuOverTcp: 'RTU over TCP', GridBoss: 'GridBOSS', PreferIPv4: 'Prefer IPv4', PreferIPv6: 'Prefer IPv6' };
+const CHOICE_LABELS: Record<string, string> = { Http: 'HTTP', Mqtt: 'MQTT', Oidc: 'OIDC', Klap: 'KLAP', Tcp: 'TCP', RtuOverTcp: 'RTU over TCP', GridBoss: 'GridBOSS', };
 
 // Display-label fixes, keyed by schema section key.
 const LABEL_OVERRIDES: Record<string, string> = { Pdus: 'Vertiv rPDU', Api: 'API', Gui: 'GUI', Modbus: 'Modbus TCP', HomeAssistant: 'Home Assistant' };
