@@ -40,17 +40,20 @@ public sealed record CircuitRating(string Node, double Amps, int? Breaker, int? 
     /// <param name="known">Every node id on the graph.</param>
     public static IReadOnlyList<CircuitRating> For(EnergyFlowConfig? flow, IEnumerable<string>? known = null)
     {
+        return [.. Rated(flow, known).Select(r => r.Rating)];
+    }
+
+    internal static IEnumerable<(BreakerNode Circuit, CircuitRating Rating)> Rated(EnergyFlowConfig? flow, IEnumerable<string>? known = null)
+    {
         var folded = BreakerLegs.Fold(flow ?? new EnergyFlowConfig(), out _);
         var ids = PanelNodes.NodeIds(folded);
         ids.UnionWith(known ?? []);
-        var found = new List<CircuitRating>();
         // A node standing for several breakers has no single rating.
         foreach (var at in PanelNodes.For(folded, ids).GroupBy(b => b.Id, Ids).Where(g => g.Count() == 1).Select(g => g.Single()))
         {
             var b = at.Chain.Breaker;
             int? breaker = b.Amps is > 0 ? b.Amps : null, wire = WireAmps(b.Gauge, b.Conductor);
-            if ((breaker ?? wire) is { } amps) found.Add(new(at.Id, Math.Min(amps, wire ?? amps), breaker, wire));
+            if ((breaker ?? wire) is { } amps) yield return (at, new(at.Id, Math.Min(amps, wire ?? amps), breaker, wire));
         }
-        return found;
     }
 }

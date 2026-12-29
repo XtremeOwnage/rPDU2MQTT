@@ -1,4 +1,5 @@
 using rPDU2MQTT.Core.Flow;
+using rPDU2MQTT.Core.Status;
 using rPDU2MQTT.Models.Config;
 using Xunit;
 
@@ -61,6 +62,52 @@ public class CircuitRatingTests
             new() { Label = "b", Panel = "main", Breaker = "5,7", Leg = 1, Channel = "l1" },
             new() { Label = "c", Panel = "main", Breaker = "5,7", Leg = 2, Channel = "l2" }]);
         Assert.Equal(["breaker:main:5,7", "kitchen", "plugin:meter"], CircuitRating.For(flow, ["plugin:meter"]).Select(r => r.Node).Order());
+    }
+
+    private sealed class Fixed(Dictionary<string, double> v) : IFlowValueSource
+    {
+        public bool TryGetValue(string node, string metric, out double value) => v.TryGetValue(node + "|" + metric, out value);
+    }
+
+    [Theory]
+    [InlineData(true, 100, 14.9, null, null)]
+    [InlineData(true, 100, 15.0, "Overloaded", StatusLevel.Bad)]
+    [InlineData(true, 80, 12.5, "High load", StatusLevel.Warn)]
+    [InlineData(true, 80, 11.9, null, null)]
+    [InlineData(true, 80, -16.5, "Overloaded", StatusLevel.Bad)]
+    [InlineData(false, 80, 16.5, null, null)]
+    public void Alerts_FollowTheSettings(bool enabled, int percent, double amps, string? state, StatusLevel? level)
+    {
+        var flow = With(new BreakerConfig { Slot = 1, Number = "1", Amps = 20, Gauge = "14 AWG", Node = "kitchen", Description = "Kitchen", State = BreakerState.Identified });
+        flow.CircuitAlerts = new() { Enabled = enabled, Percent = percent };
+        var card = CircuitAlerts.Check(flow, new Fixed(new() { ["kitchen|current"] = amps })).SingleOrDefault();
+        Assert.Equal(state, card?.State);
+        Assert.Equal(level, card?.Level);
+        if (card is not null) Assert.Equal(("circuit:kitchen", "Kitchen"), (card.Id, card.Title));
+    }
+
+    [Theory]
+    [InlineData("Fridge", "Kitchen", "Fridge")]
+    [InlineData("", "Kitchen", "Kitchen")]
+    [InlineData("", "", "main 1")]
+    public void Alerts_AreNamedAfterTheCircuit(string description, string label, string expected)
+    {
+        var flow = With(new BreakerConfig { Slot = 1, Number = "1", Amps = 20, Node = "kitchen", Description = description, State = BreakerState.Identified });
+        flow.Nodes.Add(new() { Id = "kitchen", Label = label });
+        Assert.Equal(expected, Assert.Single(CircuitAlerts.Check(flow, new Fixed(new() { ["kitchen|current"] = 21 }))).Title);
+    }
+
+    [Fact]
+    public void Alerts_ReadTheLargerLegOfADoublePole()
+    {
+        var flow = With(new BreakerConfig { Slot = 5, Number = "5,7", Poles = 2, Amps = 40, State = BreakerState.Identified });
+        flow.Nodes.AddRange([new() { Id = "l1" }, new() { Id = "l2" }]);
+        flow.Clamps.AddRange([
+            new() { Label = "b", Panel = "main", Breaker = "5,7", Leg = 1, Channel = "l1" },
+            new() { Label = "c", Panel = "main", Breaker = "5,7", Leg = 2, Channel = "l2" }]);
+        Assert.Equal("42 A of 40 A (105%), main 5,7", Assert.Single(CircuitAlerts.Check(flow, new Fixed(new() { ["l1|current"] = 42, ["l2|current"] = 20 }))).Detail);
+        Assert.Empty(CircuitAlerts.Check(flow, new Fixed(new() { ["l1|current"] = 30, ["l2|current"] = 30 })));
+        Assert.Empty(CircuitAlerts.Check(flow, new Fixed(new() { ["l1|current"] = 41 })));
     }
 
     [Fact]

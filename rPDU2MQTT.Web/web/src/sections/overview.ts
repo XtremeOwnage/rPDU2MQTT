@@ -128,7 +128,7 @@ export function addOverviewSection(nav: any, sections: any) {
   const opened = new Set<string>();
 
   const alertCard = (level: string, title: string, state: string, detail: string, id?: string, onDismiss?: () => void) => {
-    const mine = withheld.filter((w: any) => !id || !w.integration || w.integration === id);
+    const mine = id?.startsWith('circuit:') ? [] : withheld.filter((w: any) => !id || !w.integration || w.integration === id);
     const card = el('div', { class: 'ov-alert ' + level },
       el('span', { class: 'ov-alert-icon', text: level === 'bad' ? '⛔' : '⚠' }));
     if (onDismiss) {

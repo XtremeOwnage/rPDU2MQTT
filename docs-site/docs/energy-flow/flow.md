@@ -110,6 +110,17 @@ The rating is the lower of **Rating (A)** and what **Wire gauge** carries, both 
 
 In brackets: 75 °C wire types such as THHN, THWN and XHHW. Sizes are from NEC Table 310.16 and 240.4(D), up to 750 kcmil. Metric sizes are not read.
 
+### Circuit alerts
+
+**Energy Setup › Settings › Circuit alerts**. Turn alerts on or off and set the percent that raises one. An alert is on **Overview**, **System › Status** and the kiosk header while the circuit is at or over that percent.
+
+![Alert for an overloaded circuit on Overview](../assets/screenshots/circuit-alert.webp)
+
+| Alert | Load | Color |
+| --- | --- | --- |
+| High load | From the set percent to 100% | Amber |
+| Overloaded | 100% and over | Red |
+
 ### Status
 
 Status is the bar at the left of each card.
@@ -169,6 +180,8 @@ Status is the bar at the left of each card.
 | Time zone | `EnergyFlow.Aggregation.PeriodTimeZone` | host zone |
 | Infer from a single supply path | `EnergyFlow.InferFromConservation` | on |
 | Derive kWh from power | `EnergyFlow.Aggregation.Enabled` | off |
+| Alert when a circuit reaches | `EnergyFlow.CircuitAlerts.Enabled` | on |
+| % of its breaker or wire rating | `EnergyFlow.CircuitAlerts.Percent` | `100` |
 
 Topic placeholders: `{parent}`, `{id}`, `{label}`, `{kind}`, `{metric}`, `{units}`.
 

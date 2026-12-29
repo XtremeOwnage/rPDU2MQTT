@@ -21,6 +21,8 @@ Cards: MQTT, each PDU, EmonCMS, EmonCMS feeds, Home Assistant, Home Assistant en
 
 **MQTT sources** is amber when a bound topic is offline or silent, and names it.
 
+A circuit has a card while its load is over the percent set for [circuit alerts](../energy-flow/flow.md#circuit-alerts).
+
 **Storage** is red when a directory is missing, read-only or full, amber when under 10% free.
 
 ## Export

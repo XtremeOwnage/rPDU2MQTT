@@ -111,6 +111,9 @@ Panels, breakers, inverters and other nodes, and what feeds what.
 | `EnergyFlow.Panels[].Breakers[].State` | one of `identified`, `unknown`, `unused` | `unknown` | Whether you know what this breaker feeds, do not know yet, or the slot is unused. |
 | `EnergyFlow.Panels[].Breakers[].Ext` | map |  | Settings plugins keep on this breaker, keyed by plugin id. Kept as they are while the plugin is not loaded. |
 | `EnergyFlow.Panels[].Ext` | map |  | Settings plugins keep on this panel, keyed by plugin id. Kept as they are while the plugin is not loaded. |
+| `EnergyFlow.CircuitAlerts` | object |  | Alert when a circuit carries too much of its rating: the lower of its breaker and its wire. |
+| `EnergyFlow.CircuitAlerts.Enabled` | bool | `true` | Show an alert on Overview, Status and kiosk headers while a circuit is at or over the percent below. |
+| `EnergyFlow.CircuitAlerts.Percent` | int | `100` | Percent of the circuit's rating that raises the alert. Range 1–200. |
 | `EnergyFlow.Clamps` | list |  | CT clamps: which breaker's wire each one is on, the monitor channel it is plugged into, its rating, and whether it is on backwards. |
 | `EnergyFlow.Clamps[].Label` | string |  | The label written on the clamp, if it has one. Used to refer to this clamp from elsewhere. |
 | `EnergyFlow.Clamps[].Amps` | int |  | The clamp's rating in amps, as printed on it. For example 50 or 100. Range 1–1000. |

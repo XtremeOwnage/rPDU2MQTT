@@ -1447,6 +1447,19 @@ spec:
                             x-kubernetes-preserve-unknown-fields: true
                           description: Settings plugins keep on this panel, keyed by plugin id. Kept as they are while the plugin is not loaded.
                     description: Your electrical panels and their breakers.
+                  CircuitAlerts:
+                    type: object
+                    x-kubernetes-preserve-unknown-fields: true
+                    properties:
+                      Enabled:
+                        type: boolean
+                        description: Show an alert on Overview, Status and kiosk headers while a circuit is at or over the percent below.
+                      Percent:
+                        type: integer
+                        description: Percent of the circuit's rating that raises the alert.
+                        minimum: 1
+                        maximum: 200
+                    description: 'Alert when a circuit carries too much of its rating: the lower of its breaker and its wire.'
                   Clamps:
                     type: array
                     items:

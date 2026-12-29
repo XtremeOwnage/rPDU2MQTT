@@ -445,7 +445,7 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
         try
         {
             // Evaluated on read so "ago" text is never stale.
-            var board = statusBoard?.Board() ?? [];
+            var board = CircuitAlerts.Check(config.EnergyFlow, live).Concat(statusBoard?.Board() ?? []);
             var cards = board.Select(c => new
             {
                 id = c.Id,

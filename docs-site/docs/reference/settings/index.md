@@ -20,7 +20,7 @@ Every setting in `config.yaml`, one page per top-level section, generated from `
 | [GUI](gui.md) | 20 |
 | [Health](health.md) | 3 |
 | [API](api.md) | 5 |
-| [Energy Flow](energyflow.md) | 118 |
+| [Energy Flow](energyflow.md) | 121 |
 | [Network](network.md) | 2 |
 | [Plan Storage](planstorage.md) | 11 |
 | [Modbus](modbus.md) | 11 |
