@@ -120,6 +120,10 @@ public enum KioskReading
     [EnumMember(Value = "dev"), Display(Name = "Deviation")]
     [Description("How far each panel is above or below its string's average power.")]
     Deviation,
+
+    [EnumMember(Value = "rated"), Display(Name = "% of rated")]
+    [Description("Each panel's power as a percent of the Pmax set on its panel type.")]
+    Rated,
 }
 
 public enum KioskPeriod

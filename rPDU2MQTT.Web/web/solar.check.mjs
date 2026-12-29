@@ -180,6 +180,28 @@ if (stored?.pv_a?.Panels !== 2 || stored.pv_a.PanelType !== 'q') fail(`panels wi
 if (!/Voc 136 V/.test(rating()) || !/3\/4 typed/.test(rating())) fail(`panels without optimizers are not in the rating: ${rating()}`);
 if (query(aCard(), '.is-untracked', true).length !== 2) fail('panels without optimizers are not drawn');
 
+// % of rated: A3 (120 W) has no type yet; A4 is typed but quiet.
+button('Done').onclick();
+button('% of rated').onclick();
+const tileOf = (i) => query(aCard(), '.sa-panel', true).find(t => t.dataset.node === 'tigo_' + serial(i).toLowerCase()).textContent;
+const setTypes = (js) => vm.runInContext(`state.data.EnergyFlow.Nodes.forEach(n => (n.Sources || []).forEach(s => { if (s.Settings?.Optimizer) { ${js} } }))`, sandbox);
+const totalOf = () => query(aCard(), '.sa-string-total').textContent;
+if (/%/.test(tileOf(3)) || !/no rating/.test(tileOf(3))) fail(`a panel without a type shows a percent: ${tileOf(3)}`);
+if (/%/.test(tileOf(4))) fail(`a quiet panel shows a percent: ${tileOf(4)}`);
+if (/%/.test(totalOf())) fail(`a string with no rated readings shows a percent: ${totalOf()}`);
+setTypes("s.was = s.Settings.PanelType; s.Settings.PanelType = 'q';");
+button('% of rated').onclick();
+if (!/30 %/.test(tileOf(3)) || !/120 of 400W/.test(tileOf(3))) fail(`120 W of 400 W is not 30 %: ${tileOf(3)}`);
+if (!totalOf().startsWith('30 % · 0.12 kW')) fail(`the string total counts a quiet panel: ${totalOf()}`);
+if (!/^\d+ % · /.test(query(sec, '.sa-total').textContent)) fail('the page total has no percent of rated');
+vm.runInContext('state.data.Plugins.tigo.PanelTypes[0].Watts = 0', sandbox);
+button('% of rated').onclick();
+if (/%/.test(tileOf(3)) || /%/.test(totalOf())) fail(`a type without watts shows a percent: ${tileOf(3)}`);
+vm.runInContext('state.data.Plugins.tigo.PanelTypes[0].Watts = 400', sandbox);
+setTypes("if (s.was) s.Settings.PanelType = s.was; else delete s.Settings.PanelType; delete s.was;");
+button('Power').onclick();
+button('Edit').onclick();
+
 // MPPT limits: a string's Voc over the maximum is an error on the string and on its MPPT.
 const mpptCard = query(sec, '.sa-mppt-card', true).find(c => /MPPT 2/.test(c.textContent));
 if (!mpptCard) fail('there is no MPPT card for the MPPT string A feeds');

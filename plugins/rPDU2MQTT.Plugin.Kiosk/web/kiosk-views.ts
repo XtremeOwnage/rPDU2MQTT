@@ -10,7 +10,7 @@ const KV_SMALL: [string, string][] = [['0', 'Off'], ['adaptive', 'Adaptive'], ['
 const KV_ROUTING: [string, string][] = [['curved', 'Curved'], ['ortho', 'Wiring'], ['ortho-round', 'Wiring, rounded']];
 const KV_DIRECTIONS: [string, string][] = [['auto', 'Auto'], ['down', 'Vertical'], ['across', 'Horizontal']];
 const KV_ITEMS: [string, string][] = [['outlets', 'Outlets and switches'], ['lights', 'Lights and fans'], ['appliances', 'Appliances and devices'], ['power', 'Panels and power'], ['network', 'Network']];
-const KV_READINGS: [string, string][] = [['power', 'Power'], ['vin', 'Volts'], ['iin', 'Amps'], ['temp', 'Temperature'], ['dev', 'Deviation']];
+const KV_READINGS: [string, string][] = [['power', 'Power'], ['vin', 'Volts'], ['iin', 'Amps'], ['temp', 'Temperature'], ['dev', 'Deviation'], ['rated', '% of rated']];
 const KV_PERIODS: [string, string][] = [['now', 'Power now'], ['today', 'Today'], ['week', 'This week'], ['circuits', 'Circuits']];
 const KV_THEMES: [string, string][] = [['', 'System'], ['dark', 'Dark'], ['light', 'Light']];
 /// The plugin page a type of view draws.
