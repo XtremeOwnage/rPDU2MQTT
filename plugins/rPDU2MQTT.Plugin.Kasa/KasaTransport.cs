@@ -11,16 +11,22 @@ namespace rPDU2MQTT.Plugin.Kasa;
 public interface IKasaTransport : IDisposable
 {
     string Name { get; }
+
+    /// <summary>The IP address last connected to.</summary>
+    string? Address => null;
+
     Task<string> SendAsync(string json, CancellationToken ct);
 }
 
 /// <summary>Legacy protocol: XOR over TCP 9999, one connection kept open and reopened after a failure.</summary>
-public sealed class KasaXorTransport(string host, int port = 9999) : IKasaTransport
+public sealed class KasaXorTransport(string host, int port = 9999, bool ipv6First = false) : IKasaTransport
 {
     private readonly SemaphoreSlim gate = new(1, 1);
     private TcpClient? client;
 
     public string Name => "legacy";
+
+    public string? Address { get; private set; }
 
     /// <summary>What the last request was doing when it stopped.</summary>
     public string Stage { get; private set; } = "";
@@ -48,10 +54,8 @@ public sealed class KasaXorTransport(string host, int port = 9999) : IKasaTransp
             if (client is null)
             {
                 Stage = "connecting";
-                var c = new TcpClient(AddressFamily.InterNetwork) { NoDelay = true };
-                try { await c.ConnectIPv4Async(host, port, ct); }
-                catch { c.Dispose(); throw; }
-                client = c;
+                client = await IpConnect.ConnectAsync(host, port, ipv6First, ct);
+                Address = (client.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString();
             }
             var stream = client.GetStream();
             Stage = "sending";
@@ -99,13 +103,24 @@ public sealed class KasaKlapTransport : IKasaTransport
 
     public string Name => "KLAP";
 
-    public KasaKlapTransport(string host, string? username, string? password, HttpMessageHandler? handler = null, int port = 80)
+    public string? Address { get; private set; }
+
+    public KasaKlapTransport(string host, string? username, string? password, HttpMessageHandler? handler = null, int port = 80, bool ipv6First = false)
     {
         http = handler is null
-            ? new HttpClient(new SocketsHttpHandler { UseCookies = false })
+            ? new HttpClient(new SocketsHttpHandler
+            {
+                UseCookies = false,
+                ConnectCallback = async (_, ct) =>
+                {
+                    var client = await IpConnect.ConnectAsync(host, port, ipv6First, ct);
+                    Address = (client.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString();
+                    return client.GetStream();
+                },
+            })
             : new HttpClient(handler);
         http.Timeout = Timeout.InfiniteTimeSpan;
-        app = new Uri($"http://{host}:{port}/app/");
+        app = new Uri($"http://{(host.Contains(':') && !host.StartsWith('[') ? $"[{host}]" : host)}:{port}/app/");
         var list = new List<(string, string)>();
         if (!string.IsNullOrEmpty(username)) list.Add((username, password ?? ""));
         if (!string.IsNullOrEmpty(username)) list.Add((username, "kasaSetup"));

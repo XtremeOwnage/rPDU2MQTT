@@ -26,12 +26,14 @@ The plugin is off by default and does not load until enabled.
 | Model | `Inverters[].Model`: `Inverter`, `GridBoss` | `Inverter` |
 | Framing | `Inverters[].Framing`: `RtuOverTcp`, `Tcp`, `Dongle` | `RtuOverTcp` |
 | Host | `Inverters[].Host` | |
+| IP Version | `Inverters[].IpVersion`: `Auto`, `PreferIPv4`, `PreferIPv6` | `Auto` |
 | Port | `Inverters[].Port` | `0`: 4196 for a gateway, 8000 for a dongle |
 | Unit ID | `Inverters[].UnitId` (gateway) | `1` |
 | Dongle Serial | `Inverters[].DongleSerial` (dongle) | |
 | Device Serial | `Inverters[].DeviceSerial` (dongle) | from the first reply |
 | Encrypted | `Inverters[].Encrypted` (dongle) | on |
 
+- **IP Version**: the address tried first when the host is a name; the other is the fallback. `Auto` tries IPv4 first.
 - **Test** reads status, SOC and PV power from each inverter, and grid voltage and power from a GridBOSS.
 - `RtuOverTcp`: the gateway passes Modbus RTU through. `Tcp`: the gateway converts to Modbus TCP. `Dongle`: the WiFi dongle's local port 8000.
 - **Encrypted**: on for "E Wi-Fi ENC" dongles (TLS-PSK keyed from the dongle serial), off for older dongles.

@@ -44,6 +44,12 @@ public sealed class KasaDevice
 
     [DefaultValue("Auto")]
     [Required]
+    [AllowedValues("Auto", "PreferIPv4", "PreferIPv6")]
+    [Description("Which address to try first when the host is a name. The other is used if the first does not answer. Auto tries IPv4 first.")]
+    public string IpVersion { get; set; } = "Auto";
+
+    [DefaultValue("Auto")]
+    [Required]
     [AllowedValues("Auto", "Legacy", "Klap")]
     [Description("Auto tries the older protocol (port 9999), then KLAP (port 80). Pick one to skip the other. KLAP is on newer firmware and usually needs your TP-Link account.")]
     public string Protocol { get; set; } = "Auto";

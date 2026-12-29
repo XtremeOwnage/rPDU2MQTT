@@ -48,6 +48,12 @@ public sealed class Eg4Inverter
     [Description("IP address or host name of the gateway or dongle.")]
     public string Host { get; set; } = "";
 
+    [DefaultValue("Auto")]
+    [Required]
+    [AllowedValues("Auto", "PreferIPv4", "PreferIPv6")]
+    [Description("Which address to try first when the host is a name. The other is used if the first does not answer. Auto tries IPv4 first.")]
+    public string IpVersion { get; set; } = "Auto";
+
     [DefaultValue(0)]
     [Range(0, 65535)]
     [Description("0 uses 4196 for a gateway or 8000 for a dongle. Set it if your gateway listens elsewhere; Modbus TCP is usually 502.")]

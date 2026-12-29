@@ -1,4 +1,5 @@
 using System.Text.Json;
+using rPDU2MQTT.Helpers;
 using rPDU2MQTT.Classes;
 using rPDU2MQTT.Core.Flow;
 using rPDU2MQTT.Core.Integrations;
@@ -41,7 +42,7 @@ public sealed class Eg4Plugin
     public Eg4Plugin(Func<Eg4Inverter, IEg4Transport>? connect)
     {
         this.connect = connect ?? (i => i.IsDongle
-            ? new Eg4DongleTransport(i.Host.Trim(), i.EffectivePort, i.DongleSerial, i.DeviceSerial, i.Encrypted)
+            ? new Eg4DongleTransport(i.Host.Trim(), i.EffectivePort, i.DongleSerial, i.DeviceSerial, i.Encrypted, IpConnect.IPv6First(i.IpVersion))
             : new Eg4ModbusTransport(i.Host.Trim(), i.EffectivePort, i.UnitId,
                 !string.Equals(i.Framing, "Tcp", StringComparison.OrdinalIgnoreCase)));
     }
@@ -96,7 +97,7 @@ public sealed class Eg4Plugin
         => s.Inverters.Where(i => i.Enabled && !string.IsNullOrWhiteSpace(i.Id) && !string.IsNullOrWhiteSpace(i.Host));
 
     private static string Signature(Eg4Inverter i)
-        => $"{i.Host.Trim()}|{i.EffectivePort}|{i.UnitId}|{i.Framing}|{i.Model}|{i.DongleSerial.Trim()}|{i.DeviceSerial.Trim()}|{i.Encrypted}";
+        => $"{i.Host.Trim()}|{i.EffectivePort}|{i.UnitId}|{i.Framing}|{i.Model}|{i.DongleSerial.Trim()}|{i.DeviceSerial.Trim()}|{i.Encrypted}|{i.IpVersion}";
 
     private InverterState State(Eg4Inverter i)
     {
