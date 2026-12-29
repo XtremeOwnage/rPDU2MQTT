@@ -338,6 +338,7 @@ public class EnergyFlowNode : IExtensible
     /// <summary>For <see cref="Kind"/> <c>battery</c>: usable storage capacity in kWh. Metadata for the
     /// diagram/state-of-charge display; does not affect the power roll-up.</summary>
     [Description("For a battery node: usable storage capacity in kWh (display metadata; optional).")]
+    [Display(Name = "Storage kWh")]
     public double? StorageKwh { get; set; }
 
     /// <summary>

@@ -42,6 +42,13 @@ public sealed class KasaDevice
     [Description("IP address or host name. Reserve the address in your router so it does not change.")]
     public string Host { get; set; } = "";
 
+    [DefaultValue(PluginIPVersion.Inherit)]
+    [Display(Name = "IP Version")]
+    [Description("Which address to try first when the host name has both.")]
+    public PluginIPVersion IPVersion { get; set; } = PluginIPVersion.Inherit;
+
+    internal bool IPv6First { get; set; }
+
     [DefaultValue("Auto")]
     [Required]
     [AllowedValues("Auto", "Legacy", "Klap")]

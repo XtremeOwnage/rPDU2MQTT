@@ -9,7 +9,7 @@ Every setting in `config.yaml`, one page per top-level section, generated from `
 | Section | Settings |
 | --- | --- |
 | [MQTT](mqtt.md) | 23 |
-| [Pdus](pdus.md) | 16 |
+| [PDUs](pdus.md) | 16 |
 | [Home Assistant](homeassistant.md) | 17 |
 | [Overrides](overrides.md) | 38 |
 | [Debug](debug.md) | 3 |
@@ -21,6 +21,7 @@ Every setting in `config.yaml`, one page per top-level section, generated from `
 | [Health](health.md) | 3 |
 | [API](api.md) | 5 |
 | [Energy Flow](energyflow.md) | 118 |
+| [Network](network.md) | 2 |
 | [Plan Storage](planstorage.md) | 11 |
 | [Modbus](modbus.md) | 11 |
 | [Plugins](plugins.md) | 1 |

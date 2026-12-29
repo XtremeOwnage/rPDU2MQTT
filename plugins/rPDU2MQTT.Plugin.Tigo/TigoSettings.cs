@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
+using rPDU2MQTT.Models.Config;
 
 namespace rPDU2MQTT.Plugin.Tigo;
 
@@ -32,6 +33,13 @@ public sealed class TigoConnection
 
     [Description("IP address or host name of the RS485-to-Ethernet gateway.")]
     public string Host { get; set; } = "";
+
+    [DefaultValue(PluginIPVersion.Inherit)]
+    [Display(Name = "IP Version")]
+    [Description("Which address to try first when the host name has both.")]
+    public PluginIPVersion IPVersion { get; set; } = PluginIPVersion.Inherit;
+
+    internal bool IPv6First { get; set; }
 
     [DefaultValue(4196)]
     [Description("The gateway's raw TCP port. Waveshare defaults to 4196, USR-TCP232 to 8899.")]

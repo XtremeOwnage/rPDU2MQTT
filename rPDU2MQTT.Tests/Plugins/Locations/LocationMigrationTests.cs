@@ -3,7 +3,7 @@ using rPDU2MQTT.Core.Flow;
 using rPDU2MQTT.Models.Config;
 using Xunit;
 
-namespace rPDU2MQTT.Tests;
+namespace rPDU2MQTT.Tests.Plugins.Locations;
 
 /// <summary>Room and area tags turned into locations (#461), planned and shown before anything is written.</summary>
 public class LocationMigrationTests

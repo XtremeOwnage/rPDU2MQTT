@@ -16686,6 +16686,8 @@ function choicePicker(current              , set                     )      {
   return wrap;
 }
 
+const choiceHelp = (node     , v        )         => node.enumDescriptions?.[(node.enumValues || []).indexOf(v)] || '';
+
 function scalarInput(node     , obj     )      {
   const touched = () => refreshDirty();
   let el     ;
@@ -16706,7 +16708,8 @@ function scalarInput(node     , obj     )      {
     choices.forEach((v        ) => {
       const o = document.createElement('option');
       o.value = v;
-      o.textContent = v === '' ? '(default)' : v + ((node.enumValues || []).includes(v) ? '' : ' — not recognised');
+      o.textContent = v === '' ? '(default)' : (node.enumLabels?.[v] ?? CHOICE_LABELS[v] ?? v) + ((node.enumValues || []).includes(v) ? '' : ' — not recognised');
+      o.title = choiceHelp(node, v);
       el.appendChild(o);
     });
     if (obj[node.key] != null) el.value = obj[node.key];
@@ -16881,6 +16884,13 @@ function renderNode(node     , obj     , container     , path           = []) {
     if (node.description) { const d = document.createElement('div'); d.className = 'desc'; d.textContent = node.description; f.appendChild(d); }
     const input = node.radio ? radioGroup(node, obj) : scalarInput(node, obj);
     f.appendChild(node.type === 'bool' ? switchWrap(input) : node.type === 'password' ? revealWrap(input) : input);
+    if (node.type === 'enum' && !node.radio && node.enumDescriptions?.some(Boolean)) {
+      const help = document.createElement('div'); help.className = 'desc choice-help';
+      const show = () => { help.textContent = choiceHelp(node, input.value); };
+      input.addEventListener('change', show);
+      show();
+      f.appendChild(help);
+    }
     if (node.notEditableReason) {
       const why = document.createElement('div');
       why.className = 'desc field-locked';
@@ -17087,6 +17097,9 @@ const NAV_GROUPS                                        = [
 ];
 /** Old plugin group titles and where they moved. */
 const NAV_GROUP_ALIASES                         = { 'Energy Flow': 'Energy Setup' };
+
+// Display text for choices whose saved value is not in all-caps form.
+const CHOICE_LABELS                         = { Http: 'HTTP', Mqtt: 'MQTT', Oidc: 'OIDC', Klap: 'KLAP', Tcp: 'TCP', RtuOverTcp: 'RTU over TCP', GridBoss: 'GridBOSS', };
 
 // Display-label fixes, keyed by schema section key.
 const LABEL_OVERRIDES                         = { Pdus: 'Vertiv rPDU', Api: 'API', Gui: 'GUI', Modbus: 'Modbus TCP', HomeAssistant: 'Home Assistant' };

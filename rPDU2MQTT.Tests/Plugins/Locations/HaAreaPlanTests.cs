@@ -2,7 +2,7 @@ using rPDU2MQTT.Plugin.Locations;
 using rPDU2MQTT.Core.HomeAssistant;
 using Xunit;
 
-namespace rPDU2MQTT.Tests;
+namespace rPDU2MQTT.Tests.Plugins.Locations;
 
 /// <summary>Rooms published to Home Assistant as areas (#467): created, matched by name or renamed, previewed first.</summary>
 public class HaAreaPlanTests

@@ -12,20 +12,20 @@ Send readings to an EmonCMS server.
 | --- | --- | --- | --- |
 | `EmonCMS` | object |  | Send readings to an EmonCMS server. |
 | `EmonCMS.Enabled` | bool | `false` | Push measurements to an EmonCMS server. |
-| `EmonCMS.Transport` | one of `Http`, `Mqtt` | `Http` | How to deliver measurements: Http (input/post API) or Mqtt (publish to EmonCMS's MQTT input on the same broker). |
-| `EmonCMS.Url` | string |  | Base URL of the EmonCMS server, e.g. http://emoncms.example.com. (Http transport.) |
-| `EmonCMS.ApiKey` | string (secret) |  | EmonCMS write API key (or set RPDU2MQTT_EMONCMS_APIKEY). (Http transport.) |
+| `EmonCMS.Transport` | one of `Http`, `Mqtt` | `Http` | How to deliver measurements: HTTP (input/post API) or MQTT (publish to EmonCMS's MQTT input on the same broker). |
+| `EmonCMS.Url` | string |  | Base URL of the EmonCMS server, e.g. http://emoncms.example.com. (HTTP transport.) |
+| `EmonCMS.ApiKey` | string (secret) |  | EmonCMS write API key (or set RPDU2MQTT_EMONCMS_APIKEY). (HTTP transport.) |
 | `EmonCMS.Node` | string | `rpdu2mqtt` | EmonCMS input node name. |
-| `EmonCMS.Path` | string | `input/post` | API path (relative to Url) that measurements are posted to. (Http transport.) |
+| `EmonCMS.Path` | string | `input/post` | API path (relative to the URL) that measurements are posted to. (HTTP transport.) |
 | `EmonCMS.InputNameTemplate` | string | `{device}_{source}_{type}` | Template for EmonCMS input keys. Placeholders: {device}, {source} (object-id form), {name} (formatted display name), {number} (outlet number), {type}, {units}. e.g. '{device}_{source}_{type}' -> rack_pdu_1_dell_md1200_realpower. Leave blank to use the full raw identifier. |
 | `EmonCMS.ExportFlowNodes` | bool | `true` | Also send every energy-flow node (panels, inverters, batteries, grid), not just PDU readings. Needed for those nodes to have history when the history Provider is emoncms. |
 | `EmonCMS.NodeTags` | object |  | Choose which energy-flow nodes go to EmonCMS by their tags. Empty sends every node. |
 | `EmonCMS.NodeTags.Include` | list |  | Send only nodes with at least one of these tags. Empty sends every node. |
 | `EmonCMS.NodeTags.Exclude` | list |  | Never send nodes with any of these tags, even if Include matches. |
 | `EmonCMS.FlowInputNameTemplate` | string | `{node}_{metric}` | Template for an energy-flow node's EmonCMS input key. Placeholders: {node} (its id), {label}, {kind}, {metric}, {units}. e.g. '{node}_{metric}' -> solar_realpower. The history reader looks feeds up by this name. |
-| `EmonCMS.MqttBaseTopic` | string | `emon` | Base MQTT topic for EmonCMS's MQTT input (the {base} placeholder of MqttTopicTemplate). (Mqtt transport.) |
-| `EmonCMS.MqttTopicTemplate` | string | `{base}/{node}` | Template for the EmonCMS MQTT topic each JSON payload is published to. Placeholders: {base} (MqttBaseTopic), {node}, {device} (the PDU's name). Including {device} splits the export so each PDU publishes to its own topic instead of one combined payload, e.g. '{base}/{node}/{device}'. (Mqtt transport.) |
-| `EmonCMS.Feeds` | object |  | Automatically create and maintain EmonCMS feeds from the exported inputs. (Http transport; needs a read/write API key.) |
+| `EmonCMS.MqttBaseTopic` | string | `emon` | Base MQTT topic for EmonCMS's MQTT input (the {base} placeholder of MqttTopicTemplate). (MQTT transport.) |
+| `EmonCMS.MqttTopicTemplate` | string | `{base}/{node}` | Template for the EmonCMS MQTT topic each JSON payload is published to. Placeholders: {base} (MqttBaseTopic), {node}, {device} (the PDU's name). Including {device} splits the export so each PDU publishes to its own topic instead of one combined payload, e.g. '{base}/{node}/{device}'. (MQTT transport.) |
+| `EmonCMS.Feeds` | object |  | Automatically create and maintain EmonCMS feeds from the exported inputs. (HTTP transport; needs a read/write API key.) |
 | `EmonCMS.Feeds.AutoConfigure` | bool | `false` | Create and maintain EmonCMS feeds from the exported inputs (takes effect without a restart). |
 | `EmonCMS.Feeds.Types` | list |  | For each measurement type: whether it gets a feed, how the feed is named and stored, and whether EmonCMS calculates it. |
 | `EmonCMS.Feeds.Types[].Type` | one of `realpower`, `energy`, `energy_d`, `apparentpower`, `current`, `voltage`, `frequency`, `powerfactor` |  | The measurement type this applies to. |

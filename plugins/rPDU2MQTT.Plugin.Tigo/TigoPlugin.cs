@@ -1,3 +1,4 @@
+using rPDU2MQTT.Helpers;
 using System.Text.Json;
 using rPDU2MQTT.Classes;
 using rPDU2MQTT.Core.Integrations;
@@ -56,13 +57,14 @@ public sealed class TigoPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
     }
 
     /// <summary>Rebinds settings when the saved config changes.</summary>
-    private TigoSettings Current(Config cfg)
+    internal TigoSettings Current(Config cfg)
     {
         if (cfg.Plugins is null || !cfg.Plugins.TryGetValue(Id, out var raw) || raw is null) return settings;
-        var print = raw is string str ? str : JsonSerializer.Serialize(raw);
+        var print = $"{cfg.Network.IPVersion}|{(raw is string str ? str : JsonSerializer.Serialize(raw))}";
         if (print == settingsSeen) return settings;
         settingsSeen = print;
         PluginConfigBinder.Bind(this, Id, cfg.Plugins);
+        foreach (var c in settings.Connections) c.IPv6First = IPConnect.IPv6First(c.IPVersion, cfg.Network.IPVersion);
         return settings;
     }
 
@@ -242,10 +244,9 @@ public sealed class TigoPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
         {
             try
             {
-                using var client = new System.Net.Sockets.TcpClient();
                 using var t = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 t.CancelAfter(TimeSpan.FromSeconds(4));
-                await client.ConnectAsync(c.Host, c.Port, t.Token);
+                using var client = await IPConnect.ConnectAsync(c.Host.Trim(), c.Port, c.IPv6First, t.Token);
                 var r = Runners().FirstOrDefault(x => string.Equals(x.Settings.Id, c.Id, StringComparison.OrdinalIgnoreCase));
                 if (r is null) { ok = false; results.Add($"{c.Id}: {c.Host}:{c.Port} reachable, not read yet"); continue; }
                 var state = State(r, DateTime.UtcNow);

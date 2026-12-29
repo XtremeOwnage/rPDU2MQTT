@@ -17,6 +17,7 @@ public class Config
     /// The PDU instances to bridge, keyed by instance name. Each is polled independently and its data
     /// published to MQTT/exporters. (v2 replaced the single <c>PDU</c> section with this map.)
     /// </summary>
+    [System.ComponentModel.DataAnnotations.Display(Name = "PDUs")]
     [YamlMember(Alias = "Pdus", DefaultValuesHandling = DefaultValuesHandling.OmitDefaults, Description = "The PDUs to read, each under a name you choose.")]
     [NavGroup("Sources")]
     public Dictionary<string, PduConfig> Pdus { get; set; } = new();
@@ -88,6 +89,9 @@ public class Config
     [YamlMember(Alias = "EnergyFlow", DefaultValuesHandling = DefaultValuesHandling.OmitDefaults, Description = "Panels, breakers, inverters and other nodes, and what feeds what.")]
     public EnergyFlowConfig EnergyFlow { get; set; } = new EnergyFlowConfig();
 
+    [YamlMember(Alias = "Network", DefaultValuesHandling = DefaultValuesHandling.OmitDefaults, Description = "Network connections.")]
+    public NetworkConfig Network { get; set; } = new NetworkConfig();
+
     [YamlMember(Alias = "PlanStorage", DefaultValuesHandling = DefaultValuesHandling.OmitDefaults, Description = "Where floor plan images are saved: a folder or an S3-compatible bucket.")]
     public PlanStorageConfig PlanStorage { get; set; } = new PlanStorageConfig();
 
@@ -139,5 +143,6 @@ public class Config
         Modbus = other.Modbus;
         Operator = other.Operator;
         PlanStorage = other.PlanStorage;
+        Network = other.Network;
     }
 }

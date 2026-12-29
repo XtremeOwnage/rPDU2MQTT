@@ -33,8 +33,8 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
     /// <param name="connect">Makes a transport for a strip and protocol; tests supply fakes.</param>
     public KasaPlugin(Func<KasaDevice, string, IKasaTransport>? connect)
         => this.connect = connect ?? ((d, protocol) => protocol == "Klap"
-            ? new KasaKlapTransport(d.Host.Trim(), d.Username, d.Password)
-            : new KasaXorTransport(d.Host.Trim()));
+            ? new KasaKlapTransport(d.Host.Trim(), d.Username, d.Password, ipv6First: d.IPv6First)
+            : new KasaXorTransport(d.Host.Trim(), ipv6First: d.IPv6First));
 
     public string Id => "kasa";
     public string DisplayName => "TP-Link Kasa";
@@ -59,13 +59,14 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
     }
 
     /// <summary>Settings from <paramref name="c"/>, parsed once per section.</summary>
-    private KasaSettings Current(Config c)
+    internal KasaSettings Current(Config c)
     {
         if (c.Plugins is null || !c.Plugins.TryGetValue(Id, out var raw) || raw is null) return settings;
-        var print = raw is string str ? str : JsonSerializer.Serialize(raw);
+        var print = $"{c.Network.IPVersion}|{(raw is string str ? str : JsonSerializer.Serialize(raw))}";
         var seen = parsed;
         if (seen.Print == print) return seen.Settings;
         var next = (KasaSettings)PluginConfigBinder.Bind(new KasaPlugin(connect), Id, c.Plugins);
+        foreach (var d in next.Devices) d.IPv6First = IPConnect.IPv6First(d.IPVersion, c.Network.IPVersion);
         parsed = (print, next);
         return next;
     }
@@ -121,7 +122,7 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
             state.LastReadUtc = DateTime.UtcNow;
             state.Error = null;
             var device = ToDevice(d, strip, meters);
-            device.IpAddress = await AddressAsync(d.Host.Trim(), timeout.Token);
+            device.IpAddress = System.Net.IPAddress.TryParse(d.Host.Trim(), out var ip) ? ip.ToString() : state.Transport?.Address;
             device.Tags = Clean(s.DeviceTags);
             device.OutletTags = Clean(s.OutletTags);
             return device;
@@ -133,18 +134,6 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
             Log.Debug($"Kasa '{Key(d)}': {state.Error}");
             return null;
         }
-    }
-
-    /// <summary>The IP address behind <paramref name="host"/>, or null when it does not resolve.</summary>
-    private static async Task<string?> AddressAsync(string host, CancellationToken ct)
-    {
-        if (System.Net.IPAddress.TryParse(host, out var ip)) return ip.ToString();
-        try
-        {
-            var found = await System.Net.Dns.GetHostAddressesAsync(host, ct);
-            return (found.FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork) ?? found.FirstOrDefault())?.ToString();
-        }
-        catch (SocketException) { return null; }
     }
 
     internal static Device ToDevice(KasaDevice d, KasaStrip strip, IReadOnlyList<KasaMeter> meters)
@@ -230,7 +219,7 @@ public sealed class KasaPlugin : IIntegration, IConfigurablePlugin, ILivePluginS
 
     private StripState State(KasaDevice d) => strips.GetOrAdd(Key(d), _ => new StripState());
 
-    private static string Signature(KasaDevice d) => $"{d.Host.Trim()}|{d.Protocol}|{d.Username}|{d.Password}";
+    private static string Signature(KasaDevice d) => $"{d.Host.Trim()}|{d.Protocol}|{d.Username}|{d.Password}|{d.IPv6First}";
 
     private static string Protocol(KasaDevice d) => d.Protocol?.Trim().ToLowerInvariant() switch
     {

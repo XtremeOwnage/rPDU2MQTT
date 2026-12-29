@@ -4,7 +4,7 @@ using rPDU2MQTT.Core.Integrations;
 using rPDU2MQTT.Models.Config;
 using Xunit;
 
-namespace rPDU2MQTT.Tests;
+namespace rPDU2MQTT.Tests.Plugins.Locations;
 
 /// <summary>The location model (#461): sites, floors, rooms and areas, where a node is, and energy rolled up the tree.</summary>
 public class LocationModelTests

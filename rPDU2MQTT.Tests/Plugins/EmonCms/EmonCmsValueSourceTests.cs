@@ -5,7 +5,7 @@ using rPDU2MQTT.Plugin.EmonCms;
 using rPDU2MQTT.Models.Config;
 using Xunit;
 
-namespace rPDU2MQTT.Tests;
+namespace rPDU2MQTT.Tests.Plugins.EmonCms;
 
 /// <summary>
 /// EmonCMS read as a value source: how a binding names a feed, what happens when that name does not

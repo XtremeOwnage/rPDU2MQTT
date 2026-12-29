@@ -30,7 +30,7 @@ public static class PluginConfigBinder
         PropertyNameCaseInsensitive = true,
         WriteIndented = false,
         NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowReadingFromString,
-        Converters = { new LenientStringConverter() },
+        Converters = { new LenientStringConverter(), new LenientEnumConverter() },
     };
 
     /// <summary>Binds the plugin's section, falling back to defaults when missing or unreadable.</summary>
@@ -90,6 +90,7 @@ public static class PluginConfigBinder
             case JsonValue value when value.GetValueKind() == JsonValueKind.String:
             {
                 var text = value.GetValue<string>();
+                if (type.IsEnum && Enum.GetNames(type).FirstOrDefault(n => string.Equals(n, text, StringComparison.OrdinalIgnoreCase)) is { } name) return JsonValue.Create(name);
                 if (type != typeof(bool) && !IsNumber(type)) return node;
                 if (text.Length == 0) return null;
                 if (type == typeof(bool)) return bool.TryParse(text, out var b) ? JsonValue.Create(b) : node;

@@ -599,19 +599,19 @@ spec:
                     enum:
                     - Http
                     - Mqtt
-                    description: "How to deliver measurements: Http (input/post API) or Mqtt (publish to EmonCMS's MQTT input on the same broker)."
+                    description: "How to deliver measurements: HTTP (input/post API) or MQTT (publish to EmonCMS's MQTT input on the same broker)."
                   Url:
                     type: string
-                    description: Base URL of the EmonCMS server, e.g. http://emoncms.example.com. (Http transport.)
+                    description: Base URL of the EmonCMS server, e.g. http://emoncms.example.com. (HTTP transport.)
                   ApiKey:
                     type: string
-                    description: EmonCMS write API key (or set RPDU2MQTT_EMONCMS_APIKEY). (Http transport.)
+                    description: EmonCMS write API key (or set RPDU2MQTT_EMONCMS_APIKEY). (HTTP transport.)
                   Node:
                     type: string
                     description: EmonCMS input node name.
                   Path:
                     type: string
-                    description: API path (relative to Url) that measurements are posted to. (Http transport.)
+                    description: API path (relative to the URL) that measurements are posted to. (HTTP transport.)
                   InputNameTemplate:
                     type: string
                     description: "Template for EmonCMS input keys. Placeholders: {device}, {source} (object-id form), {name} (formatted display name), {number} (outlet number), {type}, {units}. e.g. '{device}_{source}_{type}' -> rack_pdu_1_dell_md1200_realpower. Leave blank to use the full raw identifier."
@@ -638,10 +638,10 @@ spec:
                     description: "Template for an energy-flow node's EmonCMS input key. Placeholders: {node} (its id), {label}, {kind}, {metric}, {units}. e.g. '{node}_{metric}' -> solar_realpower. The history reader looks feeds up by this name."
                   MqttBaseTopic:
                     type: string
-                    description: Base MQTT topic for EmonCMS's MQTT input (the {base} placeholder of MqttTopicTemplate). (Mqtt transport.)
+                    description: Base MQTT topic for EmonCMS's MQTT input (the {base} placeholder of MqttTopicTemplate). (MQTT transport.)
                   MqttTopicTemplate:
                     type: string
-                    description: "Template for the EmonCMS MQTT topic each JSON payload is published to. Placeholders: {base} (MqttBaseTopic), {node}, {device} (the PDU's name). Including {device} splits the export so each PDU publishes to its own topic instead of one combined payload, e.g. '{base}/{node}/{device}'. (Mqtt transport.)"
+                    description: "Template for the EmonCMS MQTT topic each JSON payload is published to. Placeholders: {base} (MqttBaseTopic), {node}, {device} (the PDU's name). Including {device} splits the export so each PDU publishes to its own topic instead of one combined payload, e.g. '{base}/{node}/{device}'. (MQTT transport.)"
                   Feeds:
                     type: object
                     x-kubernetes-preserve-unknown-fields: true
@@ -760,7 +760,7 @@ spec:
                             type: string
                             description: EmonCMS tag to file virtual feeds under, to keep them apart from the storage feeds. Blank uses the main Feeds tag.
                         description: Extra feeds with readable names for dashboards. Each one reads from a storage feed, whose own name never changes.
-                    description: Automatically create and maintain EmonCMS feeds from the exported inputs. (Http transport; needs a read/write API key.)
+                    description: Automatically create and maintain EmonCMS feeds from the exported inputs. (HTTP transport; needs a read/write API key.)
                   Source:
                     type: object
                     x-kubernetes-preserve-unknown-fields: true
@@ -891,7 +891,7 @@ spec:
                     - Basic
                     - Oidc
                     - None
-                    description: 'How users authenticate to the GUI: Basic (username/password), Oidc (SSO), or None (no login).'
+                    description: 'How users authenticate to the GUI: Basic (username/password), OIDC (SSO), or None (no login).'
                   TrustedNetworks:
                     type: array
                     items:
@@ -913,7 +913,7 @@ spec:
                     description: Username required to access the GUI (HTTP Basic auth).
                   Password:
                     type: string
-                    description: Password required to access the GUI (HTTP Basic auth). Required unless Oidc is enabled.
+                    description: Password required to access the GUI (HTTP Basic auth). Required unless OIDC is enabled.
                   Oidc:
                     type: object
                     x-kubernetes-preserve-unknown-fields: true
@@ -933,7 +933,7 @@ spec:
                       CallbackPath:
                         type: string
                         description: Redirect/callback path registered with the identity provider.
-                    description: OpenID Connect (SSO) settings (used when AuthType is Oidc).
+                    description: OpenID Connect (SSO) settings (used when AuthType is OIDC).
                 description: This web interface.
               Health:
                 type: object
@@ -1516,6 +1516,18 @@ spec:
                     type: string
                     description: "Template for each tier's MQTT topic. Placeholders: {parent} (MQTT parent topic), {id}, {label}, {kind}, {metric}, {units}. e.g. '{parent}/energyflow/{id}'."
                 description: Panels, breakers, inverters and other nodes, and what feeds what.
+              Network:
+                type: object
+                x-kubernetes-preserve-unknown-fields: true
+                properties:
+                  IPVersion:
+                    type: string
+                    enum:
+                    - Auto
+                    - PreferIPv4
+                    - PreferIPv6
+                    description: Which address to try first when a host name has both. Used by Modbus TCP, EG4, Kasa and Tigo.
+                description: Network connections.
               PlanStorage:
                 type: object
                 x-kubernetes-preserve-unknown-fields: true

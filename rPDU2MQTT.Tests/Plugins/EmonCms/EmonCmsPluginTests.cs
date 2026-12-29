@@ -6,7 +6,7 @@ using rPDU2MQTT.Plugin.EmonCms;
 using rPDU2MQTT.Services;
 using Xunit;
 
-namespace rPDU2MQTT.Tests;
+namespace rPDU2MQTT.Tests.Plugins.EmonCms;
 
 public class EmonCmsPluginTests
 {
@@ -28,7 +28,7 @@ public class EmonCmsPluginTests
             ? Directory.EnumerateFiles(bridge, "rPDU2MQTT.Plugin.EmonCms.dll", SearchOption.AllDirectories).FirstOrDefault(f => f.Contains(Path.Combine("bundled-plugins", "emoncms")))
             : null;
         Assert.True(built is not null, "the bridge's build did not copy the EmonCMS plugin into bundled-plugins/emoncms/");
-        var ids = Plugins.PluginLoader.Load(Path.GetDirectoryName(built)).SelectMany(p => p.Integrations).Select(i => i.Id).ToList();
+        var ids = rPDU2MQTT.Plugins.PluginLoader.Load(Path.GetDirectoryName(built)).SelectMany(p => p.Integrations).Select(i => i.Id).ToList();
         Assert.Contains("emoncms", ids);
         Assert.Contains("emoncms-source", ids);
     }
@@ -38,9 +38,9 @@ public class EmonCmsPluginTests
     {
         var bridge = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "rPDU2MQTT", "bin"));
         var built = Directory.EnumerateFiles(bridge, "rPDU2MQTT.Plugin.EmonCms.dll", SearchOption.AllDirectories).First(f => f.Contains(Path.Combine("bundled-plugins", "emoncms")));
-        var found = Plugins.PluginLoader.Load(Path.GetDirectoryName(built)).Select(p => p with { Key = "emoncms", Bundled = true }).ToList();
+        var found = rPDU2MQTT.Plugins.PluginLoader.Load(Path.GetDirectoryName(built)).Select(p => p with { Key = "emoncms", Bundled = true }).ToList();
 
-        var listed = Assert.Single(new Plugins.PluginCatalog(found).Plugins);
+        var listed = Assert.Single(new rPDU2MQTT.Plugins.PluginCatalog(found).Plugins);
 
         Assert.Equal("EmonCMS", listed.Name);
         Assert.False(string.IsNullOrWhiteSpace(listed.Description));

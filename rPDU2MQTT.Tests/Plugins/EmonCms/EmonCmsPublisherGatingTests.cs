@@ -3,7 +3,7 @@ using rPDU2MQTT.Core.Integrations;
 using rPDU2MQTT.Plugin.EmonCms;
 using Xunit;
 
-namespace rPDU2MQTT.Tests;
+namespace rPDU2MQTT.Tests.Plugins.EmonCms;
 
 /// <summary>
 /// EmonCMS feed provisioning writes to someone else's database, so what may trigger it is the whole

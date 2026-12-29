@@ -1,4 +1,5 @@
 using System.Net.Sockets;
+using rPDU2MQTT.Helpers;
 
 namespace rPDU2MQTT.Plugin.Eg4;
 
@@ -11,7 +12,7 @@ public interface IEg4Transport : IDisposable
 }
 
 /// <summary>Modbus over one TCP connection, kept open and reopened after a failure, one request at a time.</summary>
-public sealed class Eg4ModbusTransport(string host, int port, int unit, bool rtu) : IEg4Transport
+public sealed class Eg4ModbusTransport(string host, int port, int unit, bool rtu, bool ipv6First = false) : IEg4Transport
 {
     private readonly SemaphoreSlim gate = new(1, 1);
     private TcpClient? client;
@@ -46,11 +47,8 @@ public sealed class Eg4ModbusTransport(string host, int port, int unit, bool rtu
         {
             if (stream is null)
             {
-                var c = new TcpClient(AddressFamily.InterNetwork) { NoDelay = true };
-                try { await c.ConnectAsync(host, port, ct); }
-                catch { c.Dispose(); throw; }
-                client = c;
-                stream = c.GetStream();
+                client = await IPConnect.ConnectAsync(host, port, ipv6First, ct);
+                stream = client.GetStream();
             }
             pending.Clear();
             var stray = new byte[256];
@@ -99,7 +97,7 @@ public sealed class Eg4ModbusTransport(string host, int port, int unit, bool rtu
 }
 
 /// <summary>The EG4/LuxPower WiFi dongle on TCP 8000, TLS-PSK on "E Wi-Fi ENC" firmware. One connection, one request at a time.</summary>
-public sealed class Eg4DongleTransport(string host, int port, string dongleSerial, string deviceSerial, bool encrypted) : IEg4Transport
+public sealed class Eg4DongleTransport(string host, int port, string dongleSerial, string deviceSerial, bool encrypted, bool ipv6First = false) : IEg4Transport
 {
     private readonly SemaphoreSlim gate = new(1, 1);
     private TcpClient? client;
@@ -137,10 +135,9 @@ public sealed class Eg4DongleTransport(string host, int port, string dongleSeria
         {
             if (stream is null)
             {
-                var c = new TcpClient(AddressFamily.InterNetwork) { NoDelay = true };
+                var c = await IPConnect.ConnectAsync(host, port, ipv6First, ct);
                 try
                 {
-                    await c.ConnectAsync(host, port, ct);
                     client = c;
                     stream = encrypted ? await Eg4DongleTls.ConnectAsync(c.GetStream(), dongleSerial.Trim(), ct) : c.GetStream();
                 }

@@ -1,9 +1,11 @@
 using System.Net;
 using System.Text.Json.Nodes;
 using rPDU2MQTT.Classes;
+using rPDU2MQTT.Core.Integrations;
+using rPDU2MQTT.Models.Config;
 using rPDU2MQTT.Plugin.Kasa;
 
-namespace rPDU2MQTT.Tests;
+namespace rPDU2MQTT.Tests.Plugins.Kasa;
 
 public class KasaPluginTests
 {
@@ -19,7 +21,7 @@ public class KasaPluginTests
         ? """{"emeter":{"get_realtime":{"current_ma":0,"err_code":0,"power_mw":0,"slot_id":1,"total_wh":62,"voltage_mv":120110}}}"""
         : """{"emeter":{"get_realtime":{"current_ma":544,"err_code":0,"power_mw":62430,"slot_id":0,"total_wh":26889,"voltage_mv":118389}}}""";
 
-    private sealed class FakeStrip(bool refuse = false) : IKasaTransport
+    internal sealed class FakeStrip(bool refuse = false) : IKasaTransport
     {
         public readonly bool[] Relays = [true, false, true];
         public readonly string[] Aliases = ["NAS", "Switch", ""];

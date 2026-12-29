@@ -6,7 +6,7 @@ using rPDU2MQTT.Models.Config;
 using rPDU2MQTT.Plugin.Tigo;
 using Xunit;
 
-namespace rPDU2MQTT.Tests;
+namespace rPDU2MQTT.Tests.Plugins.Tigo;
 
 /// <summary>Tigo TAP protocol, bus state and plugin end to end.</summary>
 public class TigoPluginTests
@@ -544,7 +544,7 @@ public class TigoPluginTests
             ? Directory.EnumerateFiles(bridge, "rPDU2MQTT.Plugin.Tigo.dll", SearchOption.AllDirectories).FirstOrDefault(f => f.Contains(Path.Combine("bundled-plugins", "tigo")))
             : null;
         Assert.True(built is not null, "the bridge's build did not copy the Tigo plugin into bundled-plugins/tigo/");
-        var loaded = Plugins.PluginLoader.Load(Path.GetDirectoryName(built));
+        var loaded = rPDU2MQTT.Plugins.PluginLoader.Load(Path.GetDirectoryName(built));
         Assert.Contains(loaded.SelectMany(p => p.Integrations), i => i.Id == "tigo");
     }
 }

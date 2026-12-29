@@ -42,11 +42,18 @@ public sealed class Eg4Inverter
     [DefaultValue("RtuOverTcp")]
     [Required]
     [AllowedValues("RtuOverTcp", "Tcp", "Dongle")]
-    [Description("RtuOverTcp: an RS485 gateway in raw or transparent mode. Tcp: an RS485 gateway set to convert to Modbus TCP. Dongle: the EG4 or LuxPower Wi-Fi dongle.")]
+    [Description("RTU over TCP: an RS485 gateway in raw or transparent mode. TCP: an RS485 gateway set to convert to Modbus TCP. Dongle: the EG4 or LuxPower Wi-Fi dongle.")]
     public string Framing { get; set; } = "RtuOverTcp";
 
     [Description("IP address or host name of the gateway or dongle.")]
     public string Host { get; set; } = "";
+
+    [DefaultValue(PluginIPVersion.Inherit)]
+    [Display(Name = "IP Version")]
+    [Description("Which address to try first when the host name has both.")]
+    public PluginIPVersion IPVersion { get; set; } = PluginIPVersion.Inherit;
+
+    internal bool IPv6First { get; set; }
 
     [DefaultValue(0)]
     [Range(0, 65535)]

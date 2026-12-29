@@ -1,8 +1,8 @@
 ---
-title: Pdus
+title: PDUs
 ---
 
-# Pdus
+# PDUs
 
 Generated from `rPDU2MQTT --emit-schema`. Keys are case-insensitive. `[]` marks a list item and `<name>` a map key of your choosing. A blank default means none is declared.
 
