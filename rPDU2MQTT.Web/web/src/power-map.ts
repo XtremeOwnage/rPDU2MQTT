@@ -33,6 +33,19 @@ export type PmDirection = 'down' | 'across' | 'auto';
 export type PmRegion = { id: string; title: string; kind: string; x: number; y: number; w: number; h: number };
 export type PmLayout = { width: number; height: number; box: Map<string, PmBox>; routes: PmRoute[]; regions: PmRegion[] };
 
+/// The most a circuit may carry, in amps.
+export type PmRating = { node: string; amps: number; breaker?: number | null; wire?: number | null };
+/// Share of its circuit's rating a cable carries; null when there is none.
+export function pmLoad(map: PmMap, e: PmEdge, ratings: Map<string, PmRating>): number | null {
+  if (e.series) return null;
+  const share = (v: number | null, r: PmRating) => v == null ? null : Math.abs(v) / r.amps;
+  const into = ratings.get(e.to), from = ratings.get(e.from);
+  if (into) return share(map.nodes.find(n => n.id === e.to)?.value ?? null, into);
+  return from && map.nodes.find(n => n.id === e.from)?.kind === 'breaker' ? share(e.value, from) : null;
+}
+export const PM_LOAD: [number, string, string][] = [[0.8, 'var(--bad)', '80% and over'], [0.6, 'var(--warn)', '60% to 80%'], [0, 'var(--good)', 'Under 60%']];
+export function pmLoadTint(share: number | null): string { return share == null ? 'var(--muted)' : PM_LOAD.find(([from]) => share >= from)![1]; }
+
 const pmPlainOutlet = (label: string) => /^outlet[\s_#-]*\d*$/i.test(label.trim());
 const pmWorst = (all: PmStatus[]): PmStatus => {
   if (!all.length) return 'none';

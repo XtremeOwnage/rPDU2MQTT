@@ -848,7 +848,8 @@ public sealed partial class GuiService : IHostedService, IAsyncDisposable
             var graph = FlowGraphBuilder.Build(await ResolveData(id, pdu, cts.Token), config.EnergyFlow, FlowGraphBuilder.DefaultMetric, live);
             var wiring = graph.Edges.Where(e => !e.Source.Contains('#') && !e.Target.Contains('#'))
                 .Select(e => new { e.Source, e.Target }).Distinct().ToList();
-            return new { ok = true, devices, wiring };
+            var ratings = CircuitRating.For(config.EnergyFlow, graph.Nodes.Select(n => n.Id));
+            return new { ok = true, devices, wiring, ratings };
         }
         catch (Exception ex) { return new { ok = false, message = $"Could not read the devices: {ex.Message}" }; }
     }

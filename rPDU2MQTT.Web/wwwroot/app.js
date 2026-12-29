@@ -3797,6 +3797,26 @@ function animateToggle(onToggle            )              {
   return lbl;
 }
 
+/// "Circuit load" switch: map cables coloured by share of the circuit's rating.
+let showCircuitLoad = (() => { try { return localStorage.getItem('rpdu-flow-circuit-load') === '1'; } catch { return false; } })();
+
+function circuitLoadToggle(onToggle            )              {
+  const lbl = el('label', {
+    class: 'desc',
+    style: { margin: '0', display: 'inline-flex', alignItems: 'center', gap: '4px', cursor: 'pointer' },
+    title: 'Percent of the breaker or wire rating, whichever is lower.',
+  });
+  const cb      = el('input', { type: 'checkbox' });
+  cb.checked = showCircuitLoad;
+  cb.onchange = () => {
+    showCircuitLoad = cb.checked;
+    try { localStorage.setItem('rpdu-flow-circuit-load', cb.checked ? '1' : '0'); } catch { /* private mode: this session only */ }
+    onToggle();
+  };
+  lbl.append(cb, document.createTextNode('Circuit load'));
+  return lbl;
+}
+
 /// Which way the map runs.
 const MAP_DIRECTIONS                     = [['down', 'Vertical'], ['across', 'Horizontal'], ['auto', 'Auto']];
 let mapDirection = (() => {
@@ -6062,6 +6082,19 @@ function drawTreemap(nodes       , links       , opts                           
 
 /// Map direction; auto picks the larger.
 
+/// The most a circuit may carry, in amps.
+
+/// Share of its circuit's rating a cable carries; null when there is none.
+function pmLoad(map       , e        , ratings                       )                {
+  if (e.series) return null;
+  const share = (v               , r          ) => v == null ? null : Math.abs(v) / r.amps;
+  const into = ratings.get(e.to), from = ratings.get(e.from);
+  if (into) return share(map.nodes.find(n => n.id === e.to)?.value ?? null, into);
+  return from && map.nodes.find(n => n.id === e.from)?.kind === 'breaker' ? share(e.value, from) : null;
+}
+const PM_LOAD                             = [[0.8, 'var(--bad)', '80% and over'], [0.6, 'var(--warn)', '60% to 80%'], [0, 'var(--good)', 'Under 60%']];
+function pmLoadTint(share               )         { return share == null ? 'var(--muted)' : PM_LOAD.find(([from]) => share >= from) [1]; }
+
 const pmPlainOutlet = (label        ) => /^outlet[\s_#-]*\d*$/i.test(label.trim());
 const pmWorst = (all            )           => {
   if (!all.length) return 'none';
@@ -7094,6 +7127,7 @@ function makeFlowMap(menu     , active               , onStill            ) {
   let now                     = null, key = '';
   let devices        = [], wiring        = [], devicesAt = 0, devicesFrom = '';
   let map        = { nodes: [], edges: [] };
+  let ratings = new Map                  (), foot      = null;
   let drawn = '', find      = null, root      = null, stage      = null, banners      = null, zoom      = null, dots      = null;
   const inside = (r          , b       ) => b.x >= r.x && b.y >= r.y && b.x + b.w <= r.x + r.w && b.y + b.h <= r.y + r.h;
   let solar = new Set        ();
@@ -7114,8 +7148,14 @@ function makeFlowMap(menu     , active               , onStill            ) {
   const fedBy = (id        ) => map.edges.filter(e => e.from === id);
   const nameOf = (id        ) => map.nodes.find(n => n.id === id)?.label || id;
 
+  const percent = (n        ) => {
+    const r = now .load && ratings.get(n.id);
+    return r && n.value != null && n.status !== 'none' ? `${Math.round(Math.abs(n.value) / r.amps * 100)}%` : '';
+  };
   /// Under the name: what the cable's pill does not already say.
   const subOf = (n        )         => {
+    const load = percent(n);
+    if (load) return `${reading(n.value)} · ${load}`;
     if (n.series) return `${reading(n.value)} · ${n.series.length} in series`;
     if (n.value == null || n.status === 'none') return n.status === 'none' && n.note ? n.note : PM_STATUS.none;
     const feeds = feedsOf(n.id);
@@ -7139,6 +7179,7 @@ function makeFlowMap(menu     , active               , onStill            ) {
     : solar.has(n.id) ? SOURCE_COLOR.solar : sourceColor(n.kind, !fedBy(n.id).length) || KIND_COLOR[n.kind] || KIND_COLOR.load;
   /// Cable colour: its source, or the grid or battery it feeds.
   const cableTint = (e        ) => {
+    if (now .load) return pmLoadTint(pmLoad(map, e, ratings));
     const [from, to] = [e.from, e.to].map(id => map.nodes.find(n => n.id === id));
     return tintOf(to?.kind === 'grid' || to?.kind === 'battery' ? to : from);
   };
@@ -7184,6 +7225,9 @@ function makeFlowMap(menu     , active               , onStill            ) {
     rows.push(el('div', { class: 'nh-sub', text: [model || n.kind, n.ids.join(' · ')].join(' · ') }));
     if (n.description) rows.push(el('div', { class: 'nh-description', text: n.description }));
     rows.push(el('div', { class: 'nh-value' + (n.value == null ? ' nh-unknown' : ''), text: reading(n.value) }));
+    const load = percent(n), limit = ratings.get(n.id);
+    if (load) rows.push(row('Load', `${load} of ${limit .amps} A`),
+      ...([['Breaker', limit .breaker], ['Wire', limit .wire]]                             ).filter(([, a]) => a != null).map(([name, a]) => row(name, `${a} A`)));
     if (n.note) rows.push(el('div', { class: 'nh-warn', text: n.note }));
     if (n.ids.length === 1) rows.push(...readings);
     if (n.series) {
@@ -7206,7 +7250,7 @@ function makeFlowMap(menu     , active               , onStill            ) {
       put(p.g, 'class', `pm-node is-${n.status}` + (p.g.classList.contains('on-path') ? ' on-path' : ''));
       put(p.g, 'style', `--pm-tint:${tintOf(n)}`);
       say(p.sub, subOf(n));
-      put(p.g, 'aria-label', `${n.label}, ${reading(n.value)}, ${n.note || PM_STATUS[n.status]}`);
+      put(p.g, 'aria-label', `${n.label}, ${[reading(n.value), percent(n)].filter(Boolean).join(', ')}, ${n.note || PM_STATUS[n.status]}`);
     });
     map.edges.forEach((e, i) => {
       const p = parts.edge[i];
@@ -7231,7 +7275,8 @@ function makeFlowMap(menu     , active               , onStill            ) {
 
   const legend = () => el('div', { class: 'pm-legend' },
     el('span', { class: 'pm-legend-item' }, el('span', { class: 'pm-key-cable' }), 'Width to scale'),
-    ...([['Solar', SOURCE_COLOR.solar], ['Grid import', SOURCE_COLOR.grid], ['Grid export', SOURCE_COLOR.gridExport], ['Battery', SOURCE_COLOR.battery]])
+    ...(now .load ? [...PM_LOAD.map(([, colour, name]) => [name, colour]).reverse(), ['No rating', 'var(--muted)']]
+      : [['Solar', SOURCE_COLOR.solar], ['Grid import', SOURCE_COLOR.grid], ['Grid export', SOURCE_COLOR.gridExport], ['Battery', SOURCE_COLOR.battery]])
       .map(([name, colour]) => el('span', { class: 'pm-legend-item' }, el('span', { class: 'pm-key-tint', style: { background: colour } }), name)),
     ...(Object.keys(PM_STATUS)              ).map(s => el('span', { class: 'pm-legend-item' }, el('span', { class: `pm-key is-${s}` }), PM_STATUS[s])));
 
@@ -7346,7 +7391,8 @@ function makeFlowMap(menu     , active               , onStill            ) {
     stage = el('div', { class: 'flow-stage' }, pane, menu.el, el('div', { class: 'flow-zoom pm-zoom' },
       zb('+', 'Zoom in', () => zoom?.zoomBy(1.4)), zb('−', 'Zoom out', () => zoom?.zoomBy(1 / 1.4)), zb('⤢', 'Fit to the page', () => zoom?.fit())));
     banners = el('div');
-    root = el('div', { class: 'flow-map' }, banners, stage, el('div', { class: 'pm-foot' }, legend(), find));
+    foot = el('div');
+    root = el('div', { class: 'flow-map' }, banners, stage, el('div', { class: 'pm-foot' }, foot, find));
     host.appendChild(root);
   };
 
@@ -7375,12 +7421,13 @@ function makeFlowMap(menu     , active               , onStill            ) {
   const loadDevices = async () => {
     const path = now .devicesPath;
     if (path === devicesFrom && Date.now() - devicesAt < 5000) return;
-    if (path !== devicesFrom) { devices = []; wiring = []; }
+    if (path !== devicesFrom) { devices = []; wiring = []; ratings = new Map(); }
     devicesAt = Date.now(); devicesFrom = path;
     const r = await api(path);
     if (!r.body?.ok || path !== devicesFrom) return;
     devices = r.body.devices || [];
     wiring = r.body.wiring || [];
+    ratings = new Map((r.body.ratings || []).map((x          ) => [x.node, x]));
     if (zoom?.busy() || menu.isOpen()) return;
     render();
   };
@@ -7396,6 +7443,7 @@ function makeFlowMap(menu     , active               , onStill            ) {
         key = d.key;
         seenNodes.clear(); seenLinks.clear(); rooms.clear(); widest = 0;
       }
+      if (d.load !== now?.load || !foot.children.length) { now = d; foot.innerHTML = ''; foot.appendChild(legend()); }
       now = d;
       banners.innerHTML = '';
       if (d.banner) banners.appendChild(d.banner);
@@ -7989,7 +8037,9 @@ function addFlowSection(nav     , sections     , fixed            ) {
     viewBody.innerHTML = '';
     const viewSection = (title        , body             ) =>
       viewBody.appendChild(el('div', { class: 'flow-view-section' }, el('div', { class: 'flow-view-title', text: title }), body));
-    viewSection('Display', viewSwitches(redrawBoth, mapped ? () => { refit = true; redrawBoth(); } : undefined));
+    const switches = viewSwitches(redrawBoth, mapped ? () => { refit = true; redrawBoth(); } : undefined);
+    if (mapped && measured() === 'current') switches.append(circuitLoadToggle(redrawBoth));
+    viewSection('Display', switches);
     const chips = groupChips(redrawBoth);
     if (chips) viewSection('Groups', chips);
     const controls = el('div');
@@ -8144,7 +8194,7 @@ function addFlowSection(nav     , sections     , fixed            ) {
       const toggle = (g     ) => { toggleGroup(g); redrawBoth(); };
       const map = flowMap.draw(wrap, {
         nodes, links, pool: expanded, units, metric: measured(), live: !historyQuery(hist), animate: animateFlow(), tag: activeTag,
-        direction, most: fixed ? 2.5 : undefined,
+        direction, most: fixed ? 2.5 : undefined, load: !fixed && measured() === 'current' && showCircuitLoad,
         key: [drillTo || '', metricSel.value, historyQuery(hist), instSel.get()].join('\n'),
         banner: withheldSources.length ? withheldBanner(withheldSources) : null,
         devicesPath: withInstance('/api/flow/devices', instSel),

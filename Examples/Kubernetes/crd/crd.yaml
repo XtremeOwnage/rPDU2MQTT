@@ -1409,7 +1409,7 @@ spec:
                                 description: What this breaker feeds, e.g. 'Lights, Garage, Kitchen'.
                               Gauge:
                                 type: string
-                                description: Wire size as printed on the cable, e.g. '12 AWG THWN'. For your records only.
+                                description: Wire size as printed on the cable, e.g. '12 AWG THWN'. Limits the circuit's load on the Flow map.
                               Conductor:
                                 type: string
                                 enum:

@@ -33,7 +33,7 @@ const { sandbox, getEl, storage } = makeDom({
   bodies: (url) => { asked.push(url); return url.includes('/api/schema') ? schema
     : url.includes('/api/instances') ? { ok: true, instances: [] }
     : url.includes('/api/config') ? { EnergyFlow: { Nodes: [{ Id: 'panel' }], Links: [] } }
-    : url.includes('/api/flow/devices') ? { ok: true, devices, wiring: [{ source: 'panel', target: 'pdu:strip-off' }] }
+    : url.includes('/api/flow/devices') ? { ok: true, devices, wiring: [{ source: 'panel', target: 'pdu:strip-off' }], ratings: [{ node: 'b13', amps: 200, breaker: 200, wire: null }] }
     : url.includes('/api/flow/readings') ? { ok: true, nodes: [{ node: 'outlet:rack-1:3', readings: [{ metric: 'energy_d', value: 0.274, units: 'kWh' }] }] }
     : url.includes('/api/flow') ? graph : { ok: true }; },
 });
@@ -111,6 +111,35 @@ const [x2, y2, z2] = at0();
 if (z2 !== z1 || Math.abs(x2 - x1 - 40) > 0.1 || Math.abs(y2 - y1 - 30) > 0.1) fail(`a drag did not pan: ${x1},${y1} to ${x2},${y2}`);
 taken = 0; send('click', {});
 if (!taken) fail('a drag ends in a click');
+
+// Cables coloured by their circuit's load, with Current only.
+{
+  const loads = { nodes: [{ id: 'p', kind: 'panel', value: 40 }, { id: 'b', kind: 'breaker', value: 12 }, { id: 'c', kind: 'breaker', value: null }, { id: 'x', kind: 'node', value: 9 }], edges: [] };
+  const rated = new Map([['b', { node: 'b', amps: 15 }], ['c', { node: 'c', amps: 15 }], ['p', { node: 'p', amps: 100 }]]);
+  for (const [from, to, value, want] of [['p', 'b', 12, 0.8], ['b', 'x', 9, 0.6], ['p', 'c', null, null], ['p', 'x', 9, null], ['x', 'y', 9, null]])
+    if (sandbox.pmLoad(loads, { from, to, value }, rated) !== want) fail(`the load of ${from} to ${to} is ${sandbox.pmLoad(loads, { from, to, value }, rated)}`);
+  for (const [share, want] of [[0.59, 'good'], [0.6, 'warn'], [0.8, 'bad'], [1.4, 'bad'], [null, 'muted']])
+    if (sandbox.pmLoadTint(share) !== `var(--${want})`) fail(`a load of ${share} is ${sandbox.pmLoadTint(share)}`);
+
+  const toggle = () => query(sec, 'label', true).find(l => /Circuit load/.test(l.textContent || ''));
+  const tint = () => query(sec, 'g', true).find(g => g.attrs['data-from'] === 'panel' && g.attrs['data-to'] === 'b13').attrs.style;
+  if (toggle()) fail('Circuit load is offered for power');
+  const metric = query(sec, 'select', true).find(s => query(s, 'option', true).some(o => o.value === 'current'));
+  Object.assign(graph, { metric: 'current', units: 'A' });
+  metric.value = 'current'; metric.onchange();
+  await wait(150);
+  if (!toggle()) fail('Circuit load is not offered for current');
+  if (/%/.test(text(card('b13')).join())) fail('the load shows before it is asked for');
+  const box = query(toggle(), 'input'); box.checked = true; box.onchange();
+  await wait(50);
+  if (!text(card('b13')).includes('130 A · 65%')) fail(`the card gives no load: ${text(card('b13'))}`);
+  if (tint() !== '--pm-tint:var(--warn)') fail(`a cable at 65% is ${tint()}`);
+  if (!/80% and over/.test(query(sec, '.pm-legend').textContent)) fail('the legend does not give the load bands');
+  Object.assign(graph, { metric: 'realpower', units: 'W' });
+  metric.value = 'realpower'; metric.onchange();
+  await wait(150);
+  if (/%/.test(text(card('b13')).join())) fail('the load shows for power');
+}
 
 // The menu drills, and the filters are Flow's own.
 card('pdu:rack-2')._on.click[0]({ clientX: 1, clientY: 1, preventDefault() { }, stopPropagation() { } });

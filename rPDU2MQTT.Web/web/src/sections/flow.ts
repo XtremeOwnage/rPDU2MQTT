@@ -11,7 +11,7 @@ import { stepToFit } from './trends-shared.js';
 import type { Line } from '../charts.js';
 import { withheldBanner, contradictionBanner, contradictionShare } from '../flow-banners.js';
 import { focusPath, clearFocus, focusedNode, focusTag, tagToggles, activeTag, showNodeCard, moveNodeCard, hideNodeCard, updateNodeCard } from '../flow-focus.js';
-import { applyHideEmptyPref, applyHideNoDataPref, applyHideSmallPref, groupChips, viewSwitches, applyUnmeasuredPref, collapseGraph, ensureGroupState, hideHiddenNodes, explodeExpandedGroups, nestExpandedGroups, toggleGroup, drawnMembers, expandMode, foldedInto, flowGroups, groupToggles, ribbonStyle, fixFlowView, adaptiveHide, collapsedGroups, hideEmpty, hideNoData, hideSmallPercent, mapDirection, showUnmeasured, type FlowView } from '../flow-view.js';
+import { applyHideEmptyPref, applyHideNoDataPref, applyHideSmallPref, groupChips, viewSwitches, applyUnmeasuredPref, collapseGraph, ensureGroupState, hideHiddenNodes, explodeExpandedGroups, nestExpandedGroups, toggleGroup, drawnMembers, expandMode, foldedInto, flowGroups, groupToggles, ribbonStyle, fixFlowView, adaptiveHide, collapsedGroups, hideEmpty, hideNoData, hideSmallPercent, mapDirection, circuitLoadToggle, showCircuitLoad, showUnmeasured, type FlowView } from '../flow-view.js';
 import { editNodeOnNextOpen, flowCandidates, renderNodeManager, syncNodeModal, wouldLoop } from './nodes.js';
 import { renderNodeEditor } from './node-editor.js';
 import { makeMenu } from '../context-menu.js';
@@ -441,7 +441,9 @@ export function addFlowSection(nav: any, sections: any, fixed?: FixedFlow) {
     viewBody.innerHTML = '';
     const viewSection = (title: string, body: HTMLElement) =>
       viewBody.appendChild(el('div', { class: 'flow-view-section' }, el('div', { class: 'flow-view-title', text: title }), body));
-    viewSection('Display', viewSwitches(redrawBoth, mapped ? () => { refit = true; redrawBoth(); } : undefined));
+    const switches = viewSwitches(redrawBoth, mapped ? () => { refit = true; redrawBoth(); } : undefined);
+    if (mapped && measured() === 'current') switches.append(circuitLoadToggle(redrawBoth));
+    viewSection('Display', switches);
     const chips = groupChips(redrawBoth);
     if (chips) viewSection('Groups', chips);
     const controls = el('div');
@@ -596,7 +598,7 @@ export function addFlowSection(nav: any, sections: any, fixed?: FixedFlow) {
       const toggle = (g: any) => { toggleGroup(g); redrawBoth(); };
       const map = flowMap.draw(wrap, {
         nodes, links, pool: expanded, units, metric: measured(), live: !historyQuery(hist), animate: animateFlow(), tag: activeTag,
-        direction, most: fixed ? 2.5 : undefined,
+        direction, most: fixed ? 2.5 : undefined, load: !fixed && measured() === 'current' && showCircuitLoad,
         key: [drillTo || '', metricSel.value, historyQuery(hist), instSel.get()].join('\n'),
         banner: withheldSources.length ? withheldBanner(withheldSources) : null,
         devicesPath: withInstance('/api/flow/devices', instSel),

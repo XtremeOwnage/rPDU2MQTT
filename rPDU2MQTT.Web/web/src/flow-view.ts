@@ -440,6 +440,26 @@ export function animateToggle(onToggle: () => void): HTMLElement {
 }
 
 
+/// "Circuit load" switch: map cables coloured by share of the circuit's rating.
+export let showCircuitLoad = (() => { try { return localStorage.getItem('rpdu-flow-circuit-load') === '1'; } catch { return false; } })();
+
+export function circuitLoadToggle(onToggle: () => void): HTMLElement {
+  const lbl = el('label', {
+    class: 'desc',
+    style: { margin: '0', display: 'inline-flex', alignItems: 'center', gap: '4px', cursor: 'pointer' },
+    title: 'Percent of the breaker or wire rating, whichever is lower.',
+  });
+  const cb: any = el('input', { type: 'checkbox' });
+  cb.checked = showCircuitLoad;
+  cb.onchange = () => {
+    showCircuitLoad = cb.checked;
+    try { localStorage.setItem('rpdu-flow-circuit-load', cb.checked ? '1' : '0'); } catch { /* private mode: this session only */ }
+    onToggle();
+  };
+  lbl.append(cb, document.createTextNode('Circuit load'));
+  return lbl;
+}
+
 /// Which way the map runs.
 const MAP_DIRECTIONS: [string, string][] = [['down', 'Vertical'], ['across', 'Horizontal'], ['auto', 'Auto']];
 export let mapDirection = (() => {
