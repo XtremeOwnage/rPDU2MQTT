@@ -14,7 +14,7 @@ public class KioskHelpTests
     [InlineData("Metric", "realpower", "energy_d", "cost_d", "apparentpower", "current")]
     [InlineData("Routing", "curved", "ortho", "ortho-round")]
     [InlineData("Direction", "auto", "down", "across")]
-    [InlineData("Reading", "power", "vin", "iin", "temp", "dev")]
+    [InlineData("Reading", "power", "vin", "iin", "temp", "dev", "rated")]
     [InlineData("Period", "now", "today", "week", "circuits")]
     [InlineData("HideItems[]", "outlets", "lights", "appliances", "power", "network")]
     public void OptionsMatchTheKioskPage(string key, params string[] values)

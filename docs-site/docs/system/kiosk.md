@@ -84,7 +84,7 @@ Each row is a view with its address. **Copy** copies the address. The checkbox t
 | Direction | Map | Vertical, horizontal, or auto for whichever is larger on the display |
 | Expanded groups | Diagrams | Groups drawn as their members. **All** includes groups added later |
 | Text size | Diagrams, Floor Plan | 50 to 300% |
-| Reading | Solar Array | Power, volts, amps, temperature or deviation |
+| Reading | Solar Array | Power, volts, amps, temperature, deviation or % of rated |
 | Floor, Shade by, Wiring, Sizes | Floor Plan | Same as the Floor Plans page |
 | Outdoor areas, Items | Floor Plan | Rooms and item types to draw. The plan is enlarged to what is left |
 

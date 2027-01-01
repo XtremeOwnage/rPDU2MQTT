@@ -12,7 +12,9 @@ const SA_SHOWS: [string, string, string][] = [
   ['iin', 'Amps', 'current'],
   ['temp', 'Temp', 'temperature'],
   ['dev', 'Deviation', 'realpower'],
+  ['rated', '% of rated', 'realpower'],
 ];
+const SA_READINGS = ['power', 'vin', 'iin'];
 /// Deviation from the string's average that flags a panel.
 const SA_DEV_FLAG = 5;
 /// Panel power vs the string's average, in percent.
@@ -39,6 +41,19 @@ const saTypes = (): any[] => state.data?.Plugins?.tigo?.PanelTypes || [];
 const saTypeName = (t: any) => [t.Manufacturer, t.Model].filter(Boolean).join(' ') || t.Id;
 export const typeOf = (n: any): string | null =>
   (n?.Sources || []).find((s: any) => saSame(s.Type, 'tigo') && s.Settings?.PanelType)?.Settings.PanelType || null;
+
+/// The panel type's Pmax in watts, or 0 when not set.
+export const ratedOf = (n: any): number => {
+  const id = typeOf(n);
+  return Math.max(0, Number(id && saTypes().find(t => t.Id === id)?.Watts) || 0);
+};
+
+/// Output as a percent of rated watts, over the panels that report and have a rating. Null when none do.
+export function percentOfRated(panels: { power: number, rated: number }[]): number | null {
+  const known = panels.filter(p => p.rated > 0);
+  const rated = known.reduce((a, p) => a + p.rated, 0);
+  return rated > 0 ? known.reduce((a, p) => a + p.power, 0) / rated * 100 : null;
+}
 
 export function setType(n: any, typeId: string | null) {
   (n?.Sources || []).filter((s: any) => saSame(s.Type, 'tigo')).forEach((s: any) => {
@@ -367,7 +382,15 @@ export default function mount(sec: any, host: any) {
   const stale = (o: any) => !o || o.ageSeconds > (snap?.staleSeconds ?? 180);
   const changed = () => { syncGroups(); refreshDirty(); render(); };
 
-  const tile = (panelId: string, stringId: string, scale: { max: number; median: number; mean: number }) => {
+  const valueOf = (o: any) => show === 'vin' ? o.vin : show === 'iin' ? o.iin : show === 'temp' ? o.temp : o.power;
+  const ratedReadings = (ids: string[]) => ids.map(id => ({ o: readingOf(id), rated: ratedOf(saNode(id)) }))
+    .filter(x => x.o && !stale(x.o)).map(x => ({ power: x.o.power, rated: x.rated }));
+  const ratedText = (ids: string[]) => {
+    const pct = show === 'rated' ? percentOfRated(ratedReadings(ids)) : null;
+    return pct != null ? `${Math.round(pct)} % · ` : '';
+  };
+
+  const tile = (panelId: string, stringId: string, scale: { max: number; median: number; mean: number; medianPct: number }) => {
     const node = saNode(panelId);
     const serial = serialOf(node);
     const o = readingOf(panelId);
@@ -375,14 +398,19 @@ export default function mount(sec: any, host: any) {
     const t = el('div', { class: 'sa-panel' + (quiet ? ' is-quiet' : '') });
     t.dataset.node = panelId;
     const dev = show === 'dev' && !quiet ? deviationOf(o.power, scale.mean) : null;
-    const value = o && !quiet ? (show === 'power' || show === 'dev' ? o.power : show === 'vin' ? o.vin : show === 'iin' ? o.iin : o.temp) : 0;
-    const frac = scale.max > 0 ? Math.max(0, Math.min(1, value / scale.max)) : 0;
+    const rated = ratedOf(node);
+    const pct = show === 'rated' && !quiet ? percentOfRated([{ power: o.power, rated }]) : null;
+    const value = o && !quiet ? valueOf(o) : 0;
+    const frac = show === 'rated' ? Math.max(0, Math.min(1, (pct || 0) / 100)) : scale.max > 0 ? Math.max(0, Math.min(1, value / scale.max)) : 0;
     t.style.setProperty?.('--sa-fill', String(frac));
     if (!quiet && show === 'power' && scale.median > 20 && o.power < 0.75 * scale.median) t.classList.add('is-low');
+    if (pct != null && scale.median > 20 && pct < 0.75 * scale.medianPct) t.classList.add('is-low');
     if (dev != null && scale.mean > 20 && Math.abs(dev) >= SA_DEV_FLAG) t.classList.add(dev < 0 ? 'is-low' : 'is-high');
-    const [num, unit] = quiet ? ['—', ''] : dev != null ? fmtDev(dev).split(' ') : fmt(o, show).split(' ');
+    const [num, unit] = quiet ? ['—', ''] : dev != null ? fmtDev(dev).split(' ')
+      : show === 'rated' ? (pct != null ? [String(Math.round(pct)), '%'] : ['—', '']) : fmt(o, show).split(' ');
     const others = quiet ? (o ? 'quiet' : 'not heard')
-      : SA_SHOWS.filter(([k]) => k !== show && k !== 'temp' && k !== 'dev').slice(0, 2).map(([k]) => short(o, k)).join(' ');
+      : show === 'rated' ? (rated ? `${Math.round(o.power)} of ${rated}W` : 'no rating')
+      : SA_READINGS.filter(k => k !== show).slice(0, 2).map(k => short(o, k)).join(' ');
     t.append(
       el('div', { class: 'sa-panel-label', text: node?.Label || panelId }),
       el('div', { class: 'sa-panel-value' }, num + (unit ? ' ' : ''), el('span', { class: 'sa-unit', text: unit })),
@@ -396,6 +424,7 @@ export default function mount(sec: any, host: any) {
     const type = saTypes().find(x => x.Id === typeOf(node));
     t.title = `${node?.Label || panelId} · optimizer ${serial}` + (type ? ` · ${saTypeName(type)}` : '')
       + (dev != null ? ` · ${fmtDev(dev)} vs the string's average of ${Math.round(scale.mean)} W` : '')
+      + (show === 'rated' && !rated ? ' · set its panel type and Pmax' : '')
       + (o ? ` · reported ${Math.round(o.ageSeconds)} s ago` : ' · not heard on the bus');
 
     if (editing) {
@@ -471,12 +500,11 @@ export default function mount(sec: any, host: any) {
     array.classList.toggle('is-editing', editing);
     const strings = stringsOf();
     const all = (at ? Object.values(hist) : snap?.optimizers || []).filter((o: any) => !stale(o));
-    const valueOf = (o: any) => show === 'power' || show === 'dev' ? o.power : show === 'vin' ? o.vin : show === 'iin' ? o.iin : o.temp;
     const max = all.reduce((m: number, o: any) => Math.max(m, valueOf(o)), 0);
     const placed = strings.flatMap(st => panelsOf(st.Id));
     const placedLive = placed.map(readingOf).filter((o: any) => o && !stale(o));
     total.textContent = placedLive.length
-      ? `${(placedLive.reduce((w: number, o: any) => w + o.power, 0) / 1000).toFixed(2)} kW · ${placedLive.length}/${placed.length} reporting` : '';
+      ? `${ratedText(placed)}${(placedLive.reduce((w: number, o: any) => w + o.power, 0) / 1000).toFixed(2)} kW · ${placedLive.length}/${placed.length} reporting` : '';
     const cards: { s: any; card: any; mppt: string }[] = [];
     strings.forEach(s => {
       const panels = panelsOf(s.Id);
@@ -487,6 +515,8 @@ export default function mount(sec: any, host: any) {
       const sorted = readings.map((o: any) => o.power).sort((a: number, b: number) => a - b);
       const median = sorted.length ? sorted[Math.floor(sorted.length / 2)] : 0;
       const mean = readings.length ? watts / readings.length : 0;
+      const pcts = ratedReadings(panels).filter(p => p.rated > 0).map(p => p.power / p.rated * 100).sort((a, b) => a - b);
+      const medianPct = pcts.length ? pcts[Math.floor(pcts.length / 2)] : 0;
       const volts = readings.some((o: any) => o.vout != null) ? readings.reduce((sum: number, o: any) => sum + (o.vout || 0), 0) : null;
 
       const card = el('div', { class: 'sa-string' + (isHidden(s) ? ' is-string-hidden' : '') });
@@ -548,7 +578,7 @@ export default function mount(sec: any, host: any) {
       }
       const count = panels.length + (extra.Panels || 0);
       headRow.appendChild(el('span', { class: 'sa-string-total', text: readings.length
-        ? `${(watts / 1000).toFixed(2)} kW` + (volts != null ? ` · ${Math.round(volts)} V` : '') + (readings.length < panels.length ? ` · ${readings.length}/${panels.length}` : '')
+        ? `${ratedText(panels)}${(watts / 1000).toFixed(2)} kW` + (volts != null ? ` · ${Math.round(volts)} V` : '') + (readings.length < panels.length ? ` · ${readings.length}/${panels.length}` : '')
         : `${count} panel${count === 1 ? '' : 's'}` }));
       card.appendChild(headRow);
       if (editing) {
@@ -566,7 +596,7 @@ export default function mount(sec: any, host: any) {
 
       const row = el('div', { class: 'sa-panels' });
       row.style.setProperty?.('--sa-cols', String(colsOf(s.Id)));
-      panels.forEach(id => row.appendChild(tile(id, s.Id, { max, median, mean })));
+      panels.forEach(id => row.appendChild(tile(id, s.Id, { max, median, mean, medianPct })));
       for (let i = 0; i < (extra.Panels || 0); i++)
         row.appendChild(el('div', { class: 'sa-panel is-untracked', title: 'No optimizer' },
           el('div', { class: 'sa-panel-label', text: `#${panels.length + i + 1}` }),
