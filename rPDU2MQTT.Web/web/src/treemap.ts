@@ -4,7 +4,7 @@
 // the boxes it feeds, down to the leaves. A node that keeps some for itself leaves that much of its box
 // empty. Where the sunburst shows the hierarchy's shape, this is for comparing: forty loads side by side,
 // the big ones big, every label horizontal.
-import { formatMeasure, el } from './helpers.js';
+import { formatFlow, el } from './helpers.js';
 import { findHub, flowTree, treeFill, treePath, type TreeNode } from './flow-tree.js';
 import { opens, type TreeViewOpts } from './sunburst.js';
 import { showNodeCard, moveNodeCard, hideNodeCard } from './flow-focus.js';
@@ -83,7 +83,7 @@ export function drawTreemap(nodes: any[], links: any[], opts: TreeViewOpts & { w
   const { root, hub, total, cells, rests } = layoutTreemap(nodes, links, W, H, opts.dir);
   const inward = !!hub && opts.dir === 'in';
   const byId = new Map(nodes.map(n => [n.id, n]));
-  const fmt = (v: number) => formatMeasure(v, opts.units);
+  const fmt = (v: number) => formatFlow(v, opts.units);
   const hubNode = hub ? byId.get(hub) : null;
   const rootLabel = hubNode ? (hubNode.label || hub) : null;
   const box = el('div', { class: 'treemap' }) as HTMLElement;

@@ -1,5 +1,5 @@
 // The node details card, and the readings it lists.
-import { api, el, formatMeasure } from './helpers.js';
+import { api, el, formatFlow } from './helpers.js';
 import { metricLabel } from './flow-vocabulary.js';
 
 /// Where the piece under the pointer sits in the drawn tree.
@@ -20,7 +20,7 @@ const pct = (part: number, whole: number) => {
 
 export function flowCardRows(n: any, place: TreePlace, ctx: { units: string; metric: string; nodes: any[]; links: any[]; readings?: any[] }): any[] {
   const { units } = ctx;
-  const fmt = (v: number) => formatMeasure(v, units);
+  const fmt = (v: number) => formatFlow(v, units);
   const byId = new Map(ctx.nodes.map((x: any) => [x.id, x]));
   const rows: any[] = [];
   rows.push(el('div', { class: 'nh-title', text: n.label || n.id }));
@@ -94,6 +94,6 @@ export function readingRows(id: string, drawn: string): any[] {
     .filter(x => x.r && x.r.metric !== drawn)
     .map(({ label, r }) => el('div', { class: 'nh-row' },
       el('span', { class: 'nh-name', text: label }),
-      el('span', { class: 'nh-num', text: formatMeasure(r.value, r.units || '') })));
+      el('span', { class: 'nh-num', text: formatFlow(r.value, r.units || '') })));
   return rows.length ? [el('div', { class: 'nh-head', text: 'Readings' }), ...rows] : [];
 }

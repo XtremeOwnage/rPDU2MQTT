@@ -1,5 +1,5 @@
 // Flow map: a card per node, with cables between them.
-import { api, btn, el, formatMeasure, svgEl } from './helpers.js';
+import { api, btn, el, formatFlow, svgEl } from './helpers.js';
 import { KIND_COLOR, SOURCE_COLOR, sourceColor } from './charts.js';
 import { polyline } from './ribbons.js';
 import { hideNodeCard, moveNodeCard } from './flow-focus.js';
@@ -57,11 +57,7 @@ export function makeFlowMap(menu: any, active: () => boolean, onStill: () => voi
   const seenNodes = new Map<string, any>(), seenLinks = new Map<string, any>();
   const parts = { node: new Map<string, any>(), edge: [] as any[] };
 
-  const reading = (v: number | null) => {
-    if (v == null) return 'no data';
-    const places = Math.abs(v) >= 10 ? 1 : /^(W|VA)$/.test(now!.units) ? 10 : 100;
-    return formatMeasure(Math.round(v * places) / places, now!.units);
-  };
+  const reading = (v: number | null) => v == null ? 'no data' : formatFlow(v, now!.units);
   const feedsOf = (id: string) => map.edges.filter(e => e.to === id);
   const fedBy = (id: string) => map.edges.filter(e => e.from === id);
   const nameOf = (id: string) => map.nodes.find(n => n.id === id)?.label || id;

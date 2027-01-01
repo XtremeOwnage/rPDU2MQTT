@@ -91,6 +91,13 @@ function formatMeasure(value     , units         )         {
   return `${v.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })} ${ladder [i]}`;
 }
 
+/// A Flow chart value: whole from 5 up, one decimal from 1, two below. Cost excepted.
+function formatFlow(value     , units         )         {
+  if (typeof value !== 'number' || (energyPrice() && (units || '').trim() === currency())) return formatMeasure(value, units);
+  const size = Math.abs(value);
+  return formatMeasure(Number(value.toFixed(size >= 5 ? 0 : size >= 1 ? 1 : 2)), units);
+}
+
 // SVG element helper (separate namespace from el()).
 function svgEl(tag        , attrs      )      {
   const e      = document.createElementNS('http://www.w3.org/2000/svg', tag);
@@ -5686,7 +5693,7 @@ const pct = (part        , whole        ) => {
 
 function flowCardRows(n     , place           , ctx                                                                                 )        {
   const { units } = ctx;
-  const fmt = (v        ) => formatMeasure(v, units);
+  const fmt = (v        ) => formatFlow(v, units);
   const byId = new Map(ctx.nodes.map((x     ) => [x.id, x]));
   const rows        = [];
   rows.push(el('div', { class: 'nh-title', text: n.label || n.id }));
@@ -5760,7 +5767,7 @@ function readingRows(id        , drawn        )        {
     .filter(x => x.r && x.r.metric !== drawn)
     .map(({ label, r }) => el('div', { class: 'nh-row' },
       el('span', { class: 'nh-name', text: label }),
-      el('span', { class: 'nh-num', text: formatMeasure(r.value, r.units || '') })));
+      el('span', { class: 'nh-num', text: formatFlow(r.value, r.units || '') })));
   return rows.length ? [el('div', { class: 'nh-head', text: 'Readings' }), ...rows] : [];
 }
 
@@ -5891,7 +5898,7 @@ function drawSunburst(nodes       , links       , opts              )           
   const defs = svgEl('defs', {});
   svg.appendChild(defs);
   const ringW = Math.max(26, Math.min(70, (C - 8 - RING0) / Math.max(1, depth)));
-  const fmt = (v        ) => formatMeasure(v, opts.units);
+  const fmt = (v        ) => formatFlow(v, opts.units);
   const hubNode = hub ? byId.get(hub) : null;
   const rootLabel = hubNode ? (hubNode.label || hub) : null;
 
@@ -6079,7 +6086,7 @@ function drawTreemap(nodes       , links       , opts                           
   const { root, hub, total, cells, rests } = layoutTreemap(nodes, links, W, H, opts.dir);
   const inward = !!hub && opts.dir === 'in';
   const byId = new Map(nodes.map(n => [n.id, n]));
-  const fmt = (v        ) => formatMeasure(v, opts.units);
+  const fmt = (v        ) => formatFlow(v, opts.units);
   const hubNode = hub ? byId.get(hub) : null;
   const rootLabel = hubNode ? (hubNode.label || hub) : null;
   const box = el('div', { class: 'treemap' })               ;
@@ -7190,11 +7197,7 @@ function makeFlowMap(menu     , active               , onStill            ) {
   const seenNodes = new Map             (), seenLinks = new Map             ();
   const parts = { node: new Map             (), edge: []          };
 
-  const reading = (v               ) => {
-    if (v == null) return 'no data';
-    const places = Math.abs(v) >= 10 ? 1 : /^(W|VA)$/.test(now .units) ? 10 : 100;
-    return formatMeasure(Math.round(v * places) / places, now .units);
-  };
+  const reading = (v               ) => v == null ? 'no data' : formatFlow(v, now .units);
   const feedsOf = (id        ) => map.edges.filter(e => e.to === id);
   const fedBy = (id        ) => map.edges.filter(e => e.from === id);
   const nameOf = (id        ) => map.nodes.find(n => n.id === id)?.label || id;
@@ -7990,7 +7993,7 @@ function addFlowSection(nav     , sections     , fixed            ) {
     const legs = legsOf(id);
     const perLeg = () => !legs.length ? [] : [el('div', { class: 'nh-head', text: 'Legs' }), ...legs.map(l => el('div', { class: 'nh-row' },
       el('span', { class: 'nh-name', text: l.label }),
-      el('span', { class: 'nh-num', text: l.value == null ? '—' : formatMeasure(l.value, drawnUnits) })))];
+      el('span', { class: 'nh-num', text: l.value == null ? '—' : formatFlow(l.value, drawnUnits) })))];
     const build = (readings       ) => rows([...perLeg(), ...readings]);
     if (historyQuery(hist)) return build([]);
     refreshReadings(withInstance('/api/flow/readings', instSel))
@@ -8178,10 +8181,10 @@ function addFlowSection(nav     , sections     , fixed            ) {
     // A node whose legs differ reads each leg.
     const legLine = (n     ) => {
       const [a, b] = Array.isArray(n?.legs) ? n.legs : [];
-      const [x, y] = [formatMeasure(a, units), formatMeasure(b, units)];
-      return a > 0 && b > 0 && x !== y ? [`L1 ${x}`, `L2 ${y}`] : null;
+      return a > 0 && b > 0 && formatMeasure(a, units) !== formatMeasure(b, units)
+        ? [`L1 ${formatFlow(a, units)}`, `L2 ${formatFlow(b, units)}`] : null;
     };
-    const legReading = (n     ) => legLine(n)?.join(' · ') ?? formatMeasure(nodeValue(n.id), units);
+    const legReading = (n     ) => legLine(n)?.join(' · ') ?? formatFlow(nodeValue(n.id), units);
 
     const nodeHistory = (n     , window         ) => {
       const named = n.label || n.id;
@@ -8656,14 +8659,14 @@ function addFlowSection(nav     , sections     , fixed            ) {
           contradicted.push({ id: n.id, label: n.label, share });
         }
         explain(n.derivation === 'measured'
-          ? `This node reports ${formatMeasure(reading, units)}, but ${formatMeasure(reading + n.imbalance, units)} `
-            + `passes through it — ${formatMeasure(n.imbalance, units)} more than it accounts for. Its sensor is `
+          ? `This node reports ${formatFlow(reading, units)}, but ${formatFlow(reading + n.imbalance, units)} `
+            + `passes through it — ${formatFlow(n.imbalance, units)} more than it accounts for. Its sensor is `
             + 'probably measuring one leg rather than the whole node (an inverter bound to its AC-load output '
             + 'while it also charges a battery), or a source is scaled wrongly. The bar is drawn to the '
             + 'throughput so the ribbons fit; the label is the reading.'
-          : `This node passes ${formatMeasure(reading, units)} to what it feeds, but only `
-            + `${formatMeasure(reading - n.imbalance, units)} arrives from its feeders — a shortfall of `
-            + `${formatMeasure(n.imbalance, units)}, which no supply accounts for.`
+          : `This node passes ${formatFlow(reading, units)} to what it feeds, but only `
+            + `${formatFlow(reading - n.imbalance, units)} arrives from its feeders — a shortfall of `
+            + `${formatFlow(n.imbalance, units)}, which no supply accounts for.`
             + (measured() === 'energy'
               ? ' On lifetime energy this is expected: these counters started at different times and cannot be compared. Switch to "Energy", where every figure covers the same window.'
               : ' Check that the feeders into this node are all wired and reporting.'));
@@ -8697,10 +8700,10 @@ function addFlowSection(nav     , sections     , fixed            ) {
         if (n.partial)
           rows.push(el('div', { class: 'nh-warn', text: 'not every feeder is reporting' }));
         if (n.imbalance != null)
-          rows.push(el('div', { class: 'nh-warn', text: `${formatMeasure(n.imbalance, units)} more leaves than arrives` }));
+          rows.push(el('div', { class: 'nh-warn', text: `${formatFlow(n.imbalance, units)} more leaves than arrives` }));
         if (n.throughput != null)
           rows.push(el('div', { class: 'desc', style: { margin: '2px 0 0' },
-            text: `its sensor covers this leg; ${formatMeasure(n.throughput, units)} passes through the node` }));
+            text: `its sensor covers this leg; ${formatFlow(n.throughput, units)} passes through the node` }));
         rows.push(...readings);
 
         const side = (title        , ls       , other                    ) => {
@@ -8708,7 +8711,7 @@ function addFlowSection(nav     , sections     , fixed            ) {
           rows.push(el('div', { class: 'nh-head', text: title }));
           ls.forEach((l     ) => rows.push(el('div', { class: 'nh-row' },
             el('span', { class: 'nh-name', text: byId[other(l)]?.label || other(l) }),
-            el('span', { class: 'nh-num', text: l.known === false ? '—' : formatMeasure(l.value, units) }))));
+            el('span', { class: 'nh-num', text: l.known === false ? '—' : formatFlow(l.value, units) }))));
         };
         side('Fed by', incoming[n.id] || [], (l     ) => l.source);
         side('Feeds', outgoing[n.id] || [], (l     ) => l.target);

@@ -1,5 +1,5 @@
 // Flow page.
-import { activate, api, attachZoom, btn, closeSheet, el, ensure, formatMeasure, formatNum, instanceSelector, navLink, svgEl, toast, withInstance } from '../helpers.js';
+import { activate, api, attachZoom, btn, closeSheet, el, ensure, formatFlow, formatMeasure, formatNum, instanceSelector, navLink, svgEl, toast, withInstance } from '../helpers.js';
 import { busyInSection, liveWhileActive, realtimeLive } from '../realtime.js';
 import { configSaveUrl, setBaseline, refreshDirty, invalidText } from '../dirty.js';
 import { state } from '../state.js';
@@ -348,7 +348,7 @@ export function addFlowSection(nav: any, sections: any, fixed?: FixedFlow) {
     const legs = legsOf(id);
     const perLeg = () => !legs.length ? [] : [el('div', { class: 'nh-head', text: 'Legs' }), ...legs.map(l => el('div', { class: 'nh-row' },
       el('span', { class: 'nh-name', text: l.label }),
-      el('span', { class: 'nh-num', text: l.value == null ? '—' : formatMeasure(l.value, drawnUnits) })))];
+      el('span', { class: 'nh-num', text: l.value == null ? '—' : formatFlow(l.value, drawnUnits) })))];
     const build = (readings: any[]) => rows([...perLeg(), ...readings]);
     if (historyQuery(hist)) return build([]);
     refreshReadings(withInstance('/api/flow/readings', instSel))
@@ -536,10 +536,10 @@ export function addFlowSection(nav: any, sections: any, fixed?: FixedFlow) {
     // A node whose legs differ reads each leg.
     const legLine = (n: any) => {
       const [a, b] = Array.isArray(n?.legs) ? n.legs : [];
-      const [x, y] = [formatMeasure(a, units), formatMeasure(b, units)];
-      return a > 0 && b > 0 && x !== y ? [`L1 ${x}`, `L2 ${y}`] : null;
+      return a > 0 && b > 0 && formatMeasure(a, units) !== formatMeasure(b, units)
+        ? [`L1 ${formatFlow(a, units)}`, `L2 ${formatFlow(b, units)}`] : null;
     };
-    const legReading = (n: any) => legLine(n)?.join(' · ') ?? formatMeasure(nodeValue(n.id), units);
+    const legReading = (n: any) => legLine(n)?.join(' · ') ?? formatFlow(nodeValue(n.id), units);
 
     const nodeHistory = (n: any, window?: string) => {
       const named = n.label || n.id;
@@ -1014,14 +1014,14 @@ export function addFlowSection(nav: any, sections: any, fixed?: FixedFlow) {
           contradicted.push({ id: n.id, label: n.label, share });
         }
         explain(n.derivation === 'measured'
-          ? `This node reports ${formatMeasure(reading, units)}, but ${formatMeasure(reading + n.imbalance, units)} `
-            + `passes through it — ${formatMeasure(n.imbalance, units)} more than it accounts for. Its sensor is `
+          ? `This node reports ${formatFlow(reading, units)}, but ${formatFlow(reading + n.imbalance, units)} `
+            + `passes through it — ${formatFlow(n.imbalance, units)} more than it accounts for. Its sensor is `
             + 'probably measuring one leg rather than the whole node (an inverter bound to its AC-load output '
             + 'while it also charges a battery), or a source is scaled wrongly. The bar is drawn to the '
             + 'throughput so the ribbons fit; the label is the reading.'
-          : `This node passes ${formatMeasure(reading, units)} to what it feeds, but only `
-            + `${formatMeasure(reading - n.imbalance, units)} arrives from its feeders — a shortfall of `
-            + `${formatMeasure(n.imbalance, units)}, which no supply accounts for.`
+          : `This node passes ${formatFlow(reading, units)} to what it feeds, but only `
+            + `${formatFlow(reading - n.imbalance, units)} arrives from its feeders — a shortfall of `
+            + `${formatFlow(n.imbalance, units)}, which no supply accounts for.`
             + (measured() === 'energy'
               ? ' On lifetime energy this is expected: these counters started at different times and cannot be compared. Switch to "Energy", where every figure covers the same window.'
               : ' Check that the feeders into this node are all wired and reporting.'));
@@ -1055,10 +1055,10 @@ export function addFlowSection(nav: any, sections: any, fixed?: FixedFlow) {
         if (n.partial)
           rows.push(el('div', { class: 'nh-warn', text: 'not every feeder is reporting' }));
         if (n.imbalance != null)
-          rows.push(el('div', { class: 'nh-warn', text: `${formatMeasure(n.imbalance, units)} more leaves than arrives` }));
+          rows.push(el('div', { class: 'nh-warn', text: `${formatFlow(n.imbalance, units)} more leaves than arrives` }));
         if (n.throughput != null)
           rows.push(el('div', { class: 'desc', style: { margin: '2px 0 0' },
-            text: `its sensor covers this leg; ${formatMeasure(n.throughput, units)} passes through the node` }));
+            text: `its sensor covers this leg; ${formatFlow(n.throughput, units)} passes through the node` }));
         rows.push(...readings);
 
         const side = (title: string, ls: any[], other: (l: any) => string) => {
@@ -1066,7 +1066,7 @@ export function addFlowSection(nav: any, sections: any, fixed?: FixedFlow) {
           rows.push(el('div', { class: 'nh-head', text: title }));
           ls.forEach((l: any) => rows.push(el('div', { class: 'nh-row' },
             el('span', { class: 'nh-name', text: byId[other(l)]?.label || other(l) }),
-            el('span', { class: 'nh-num', text: l.known === false ? '—' : formatMeasure(l.value, units) }))));
+            el('span', { class: 'nh-num', text: l.known === false ? '—' : formatFlow(l.value, units) }))));
         };
         side('Fed by', incoming[n.id] || [], (l: any) => l.source);
         side('Feeds', outgoing[n.id] || [], (l: any) => l.target);
