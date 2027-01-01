@@ -10,8 +10,8 @@ import { timelineStrip } from './timeline.js';
 import { stepToFit } from './trends-shared.js';
 import type { Line } from '../charts.js';
 import { withheldBanner, contradictionBanner, contradictionShare } from '../flow-banners.js';
-import { focusPath, clearFocus, focusedNode, focusTag, tagToggles, activeTag, showNodeCard, moveNodeCard, hideNodeCard, updateNodeCard } from '../flow-focus.js';
-import { applyHideEmptyPref, applyHideNoDataPref, applyHideSmallPref, groupChips, viewSwitches, applyUnmeasuredPref, collapseGraph, ensureGroupState, hideHiddenNodes, explodeExpandedGroups, nestExpandedGroups, toggleGroup, drawnMembers, expandMode, foldedInto, flowGroups, groupToggles, ribbonStyle, fixFlowView, adaptiveHide, collapsedGroups, hideEmpty, hideNoData, hideSmallPercent, mapDirection, circuitLoadToggle, showCircuitLoad, showUnmeasured, type FlowView } from '../flow-view.js';
+import { focusPath, clearFocus, focusedNode, focusTag, tagToggles, activeTag, showNodeCard, moveNodeCard, hideNodeCard, recheckNodeCard, updateNodeCard } from '../flow-focus.js';
+import { applyHideEmptyPref, applyHideNoDataPref, applyHideSmallPref, groupChips, mapDirectionRadios, viewSwitches, applyUnmeasuredPref, collapseGraph, ensureGroupState, hideHiddenNodes, explodeExpandedGroups, nestExpandedGroups, toggleGroup, drawnMembers, expandMode, foldedInto, flowGroups, groupToggles, ribbonStyle, fixFlowView, adaptiveHide, collapsedGroups, hideEmpty, hideNoData, hideSmallPercent, mapDirection, circuitLoadToggle, showCircuitLoad, showUnmeasured, type FlowView } from '../flow-view.js';
 import { editNodeOnNextOpen, flowCandidates, renderNodeManager, syncNodeModal, wouldLoop } from './nodes.js';
 import { renderNodeEditor } from './node-editor.js';
 import { makeMenu } from '../context-menu.js';
@@ -384,7 +384,7 @@ export function addFlowSection(nav: any, sections: any, fixed?: FixedFlow) {
     const paneH = fixed ? Number((sec as any).clientHeight) || 0 : Math.round((Number((globalThis as any).innerHeight) || 0) - Math.max(0, paneTop) - 80);
     const mapped = modeSel.value === 'map';
     if (!mapped) flowMap.drop();
-    if (!mapped || !flowMap.holds(wrap)) wrap.innerHTML = '';
+    if (!mapped || !flowMap.holds(wrap)) { wrap.innerHTML = ''; Promise.resolve().then(() => recheckNodeCard(wrap)); }
     ensureGroupState();
     const whole = graph;
     breakerLegsNow = whole.legs || [];
@@ -441,15 +441,16 @@ export function addFlowSection(nav: any, sections: any, fixed?: FixedFlow) {
     viewBody.innerHTML = '';
     const viewSection = (title: string, body: HTMLElement) =>
       viewBody.appendChild(el('div', { class: 'flow-view-section' }, el('div', { class: 'flow-view-title', text: title }), body));
-    const switches = viewSwitches(redrawBoth, mapped ? () => { refit = true; redrawBoth(); } : undefined);
+    const switches = viewSwitches(redrawBoth, !mapped);
     if (mapped && measured() === 'current') switches.append(circuitLoadToggle(redrawBoth));
     viewSection('Display', switches);
+    if (mapped) viewSection('Direction', mapDirectionRadios(() => { refit = true; redrawBoth(); }));
     const chips = groupChips(redrawBoth);
     if (chips) viewSection('Groups', chips);
     const controls = el('div');
     const links = folded.links;
     const nodes = folded.nodes;
-    if (!links.length) { flowMap.drop(); wrap.innerHTML = '<div class="desc" style="color:var(--muted)">No measured power flow to display. Define an EnergyFlow hierarchy, or check that outlets report power.</div>'; count.textContent = ''; return; }
+    if (!links.length) { hideNodeCard(); flowMap.drop(); wrap.innerHTML = '<div class="desc" style="color:var(--muted)">No measured power flow to display. Define an EnergyFlow hierarchy, or check that outlets report power.</div>'; count.textContent = ''; return; }
 
     if (modeSel.value === 'sunburst' || modeSel.value === 'treemap') {
       if (withheldSources.length) wrap.appendChild(withheldBanner(withheldSources));
@@ -602,7 +603,6 @@ export function addFlowSection(nav: any, sections: any, fixed?: FixedFlow) {
         key: [drillTo || '', metricSel.value, historyQuery(hist), instSel.get()].join('\n'),
         banner: withheldSources.length ? withheldBanner(withheldSources) : null,
         devicesPath: withInstance('/api/flow/devices', instSel),
-        readings: (again) => { refreshReadings(withInstance('/api/flow/readings', instSel)).then(fresh => { if (fresh) again(); }); },
         onHover: (e, n, rows) => showNodeCard(sec, e, withReadings(n.ids[0], rows)),
         onOut: () => { if (drillTo) drill(null); },
         onMenu: (e, n) => {
@@ -1533,7 +1533,7 @@ export function addFlowSection(nav: any, sections: any, fixed?: FixedFlow) {
     if (past) path += (path.includes('?') ? '&' : '?') + past.slice(1);
     const [r, w] = await Promise.all([api(path), fixed ? { body: null } as any : api('/api/flow/withheld')]);
     withheldSources = (w.body && w.body.ok && w.body.sources) || [];
-    if (!r.body.ok) { flowMap.drop(); wrap.innerHTML = '<div class="desc" style="color:var(--bad)">' + (r.body.message || 'Could not load flow data.') + '</div>'; count.textContent = ''; lastGraph = null; redrawSubPages(); return; }
+    if (!r.body.ok) { hideNodeCard(); flowMap.drop(); wrap.innerHTML = '<div class="desc" style="color:var(--bad)">' + (r.body.message || 'Could not load flow data.') + '</div>'; count.textContent = ''; lastGraph = null; redrawSubPages(); return; }
     hist.setNote(historyNote(r.body));
     lastGraph = priced(r.body);
     draw(lastGraph);

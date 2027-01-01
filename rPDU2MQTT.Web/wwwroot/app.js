@@ -3308,21 +3308,26 @@ function clearFocus(svg     ) {
 
 // --- Node hover card ------------------------------------------------------------------------------
 let nodeCardEl      = null;
+/// The element the card is shown for, and the pointer's last place over it.
+let nodeCardOver      = null, nodeCardAt = { clientX: 0, clientY: 0 };
 
 function showNodeCard(host     , ev     , rows       ) {
   if (!nodeCardEl) {
     nodeCardEl = el('div', { class: 'node-card' });
     document.body.appendChild(nodeCardEl);
+    document.addEventListener('mousemove', (e     ) => { if (nodeCardOver && !nodeCardOver.contains(e.target)) hideNodeCard(); });
   }
   nodeCardEl.innerHTML = '';
   rows.forEach(r => nodeCardEl.appendChild(r));
   nodeCardEl.classList.add('show');
+  nodeCardOver = ev.currentTarget || null;
   moveNodeCard(ev);
 }
 
 // Follow the pointer, but flip to the other side rather than hanging off the edge of the window.
 function moveNodeCard(ev     ) {
   if (!nodeCardEl || !nodeCardEl.classList.contains('show')) return;
+  nodeCardAt = { clientX: ev.clientX, clientY: ev.clientY };
   const pad = 14;
   const w = nodeCardEl.offsetWidth || 260, h = nodeCardEl.offsetHeight || 120;
   const vw = window.innerWidth || 1200, vh = window.innerHeight || 800;
@@ -3339,7 +3344,17 @@ function updateNodeCard(rows       ) {
   rows.forEach(r => nodeCardEl.appendChild(r));
 }
 
-function hideNodeCard() { if (nodeCardEl) nodeCardEl.classList.remove('show'); }
+function hideNodeCard() { nodeCardOver = null; if (nodeCardEl) nodeCardEl.classList.remove('show'); }
+
+/// After a redraw: show the card of what is now under the pointer, or none.
+function recheckNodeCard(host     ) {
+  if (!nodeCardEl || !nodeCardEl.classList.contains('show')) return;
+  nodeCardOver = null;
+  const under      = document.elementFromPoint(nodeCardAt.clientX, nodeCardAt.clientY);
+  if (under && host.contains(under))
+    for (let e = under; e && e !== host && !nodeCardOver; e = e.parentElement) e.dispatchEvent(new MouseEvent('mouseenter', nodeCardAt));
+  if (!nodeCardOver) hideNodeCard();
+}
 
 // Device templates and the panels that import them live in node-templates.ts.
 
@@ -3869,7 +3884,7 @@ let mapDirection = (() => {
 
 /// Map direction picker.
 function mapDirectionRadios(onChange            )              {
-  const row = el('span', { class: 'desc flow-direction', role: 'radiogroup', 'aria-label': 'Direction' }, 'Direction');
+  const row = el('span', { class: 'desc flow-direction', role: 'radiogroup', 'aria-label': 'Direction' });
   MAP_DIRECTIONS.forEach(([id, label]) => {
     const r      = el('input', { type: 'radio', name: 'flow-map-direction', value: id });
     r.checked = id === mapDirection;
@@ -3884,10 +3899,11 @@ function mapDirectionRadios(onChange            )              {
 }
 
 /// The diagram view switches.
-function viewSwitches(onToggle            , onDirection             )              {
+function viewSwitches(onToggle            , ribbons = true)              {
   const row = el('div', { class: 'flow-view-switches' });
   row.append(hideEmptyToggle(onToggle), hideSmallSelect(onToggle), hideNoDataToggle(onToggle),
-             unmeasuredToggle(onToggle), animateToggle(onToggle), onDirection ? mapDirectionRadios(onDirection) : ribbonStyleSelect(onToggle));
+             unmeasuredToggle(onToggle), animateToggle(onToggle));
+  if (ribbons) row.append(ribbonStyleSelect(onToggle));
   return row;
 }
 
@@ -5736,12 +5752,6 @@ function refreshReadings(path        )                   {
   return readingsPending;
 }
 
-/// One held reading of a node, or null.
-function heldReading(id        , metric        )                                          {
-  const r = readings?.byNode.get(id)?.find((x     ) => x.metric === metric);
-  return r ? { value: r.value, units: r.units || '' } : null;
-}
-
 /// A node's readings, without the one the diagram is drawn by.
 function readingRows(id        , drawn        )        {
   const held = readings?.byNode.get(id) || [];
@@ -7193,17 +7203,13 @@ function makeFlowMap(menu     , active               , onStill            ) {
     const r = now .load && ratings.get(n.id);
     return r && n.value != null && n.status !== 'none' ? `${Math.round(Math.abs(n.value) / r.amps * 100)}%` : '';
   };
-  /// Under the name: what the cable's pill does not already say.
+  /// Under the name: the chosen metric.
   const subOf = (n        )         => {
     const load = percent(n);
     if (load) return `${reading(n.value)} · ${load}`;
     if (n.series) return `${reading(n.value)} · ${n.series.length} in series`;
     if (n.value == null || n.status === 'none') return n.status === 'none' && n.note ? n.note : PM_STATUS.none;
-    const feeds = feedsOf(n.id);
-    if (n.kind !== 'outlet' || feeds.length !== 1 || feeds[0].outlet == null) return reading(n.value);
-    const other = !now .live ? null : heldReading(n.ids[0], now .metric === 'energy_d' ? 'realpower' : 'energy_d');
-    if (!other) return PM_STATUS[n.status];
-    return formatMeasure(Math.round(other.value * 100) / 100, other.units) + (now .metric === 'energy_d' ? ' now' : ' today');
+    return n.kind === 'outlet' && n.status === 'off' ? PM_STATUS.off : reading(n.value);
   };
   const pillOf = (e        ) => `Outlet ${e.outlet} · ${e.status === 'off' ? 'off' : reading(e.value)}`;
   const put = (g     , name        , value        ) => { if (g.getAttribute(name) !== value) g.setAttribute(name, value); };
@@ -7490,7 +7496,6 @@ function makeFlowMap(menu     , active               , onStill            ) {
       if (d.banner) banners.appendChild(d.banner);
       render();
       loadDevices();
-      if (d.live) d.readings(paint);
       return map;
     },
     /// The next draw starts from what the filters leave.
@@ -8021,7 +8026,7 @@ function addFlowSection(nav     , sections     , fixed            ) {
     const paneH = fixed ? Number((sec       ).clientHeight) || 0 : Math.round((Number((globalThis       ).innerHeight) || 0) - Math.max(0, paneTop) - 80);
     const mapped = modeSel.value === 'map';
     if (!mapped) flowMap.drop();
-    if (!mapped || !flowMap.holds(wrap)) wrap.innerHTML = '';
+    if (!mapped || !flowMap.holds(wrap)) { wrap.innerHTML = ''; Promise.resolve().then(() => recheckNodeCard(wrap)); }
     ensureGroupState();
     const whole = graph;
     breakerLegsNow = whole.legs || [];
@@ -8078,15 +8083,16 @@ function addFlowSection(nav     , sections     , fixed            ) {
     viewBody.innerHTML = '';
     const viewSection = (title        , body             ) =>
       viewBody.appendChild(el('div', { class: 'flow-view-section' }, el('div', { class: 'flow-view-title', text: title }), body));
-    const switches = viewSwitches(redrawBoth, mapped ? () => { refit = true; redrawBoth(); } : undefined);
+    const switches = viewSwitches(redrawBoth, !mapped);
     if (mapped && measured() === 'current') switches.append(circuitLoadToggle(redrawBoth));
     viewSection('Display', switches);
+    if (mapped) viewSection('Direction', mapDirectionRadios(() => { refit = true; redrawBoth(); }));
     const chips = groupChips(redrawBoth);
     if (chips) viewSection('Groups', chips);
     const controls = el('div');
     const links = folded.links;
     const nodes = folded.nodes;
-    if (!links.length) { flowMap.drop(); wrap.innerHTML = '<div class="desc" style="color:var(--muted)">No measured power flow to display. Define an EnergyFlow hierarchy, or check that outlets report power.</div>'; count.textContent = ''; return; }
+    if (!links.length) { hideNodeCard(); flowMap.drop(); wrap.innerHTML = '<div class="desc" style="color:var(--muted)">No measured power flow to display. Define an EnergyFlow hierarchy, or check that outlets report power.</div>'; count.textContent = ''; return; }
 
     if (modeSel.value === 'sunburst' || modeSel.value === 'treemap') {
       if (withheldSources.length) wrap.appendChild(withheldBanner(withheldSources));
@@ -8239,7 +8245,6 @@ function addFlowSection(nav     , sections     , fixed            ) {
         key: [drillTo || '', metricSel.value, historyQuery(hist), instSel.get()].join('\n'),
         banner: withheldSources.length ? withheldBanner(withheldSources) : null,
         devicesPath: withInstance('/api/flow/devices', instSel),
-        readings: (again) => { refreshReadings(withInstance('/api/flow/readings', instSel)).then(fresh => { if (fresh) again(); }); },
         onHover: (e, n, rows) => showNodeCard(sec, e, withReadings(n.ids[0], rows)),
         onOut: () => { if (drillTo) drill(null); },
         onMenu: (e, n) => {
@@ -9170,7 +9175,7 @@ function addFlowSection(nav     , sections     , fixed            ) {
     if (past) path += (path.includes('?') ? '&' : '?') + past.slice(1);
     const [r, w] = await Promise.all([api(path), fixed ? { body: null }        : api('/api/flow/withheld')]);
     withheldSources = (w.body && w.body.ok && w.body.sources) || [];
-    if (!r.body.ok) { flowMap.drop(); wrap.innerHTML = '<div class="desc" style="color:var(--bad)">' + (r.body.message || 'Could not load flow data.') + '</div>'; count.textContent = ''; lastGraph = null; redrawSubPages(); return; }
+    if (!r.body.ok) { hideNodeCard(); flowMap.drop(); wrap.innerHTML = '<div class="desc" style="color:var(--bad)">' + (r.body.message || 'Could not load flow data.') + '</div>'; count.textContent = ''; lastGraph = null; redrawSubPages(); return; }
     hist.setNote(historyNote(r.body));
     lastGraph = priced(r.body);
     draw(lastGraph);

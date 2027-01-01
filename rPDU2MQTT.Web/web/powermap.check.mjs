@@ -60,7 +60,7 @@ for (const want of ['Outlet 8 · 4 W', 'Outlet 10 · 289 W', 'Outlet 12 · 60 W'
   if (!pills().includes(want)) fail(`no pill reads "${want}": ${pills().join(', ')}`);
 if (card('outlet:rack-1:11') || card('device:strip feed')) fail('an outlet feeding a strip is drawn as a device');
 if (!cables().includes('pdu:rack-1>pdu:strip')) fail(`the strip is not cabled to its PDU: ${cables().join(', ')}`);
-if (!text(card('device:kube06')).includes('0.27 kWh today')) fail(`today's energy is not shown: ${text(card('device:kube06'))}`);
+if (!text(card('device:kube06')).includes('24 W') || cards().some(c => /kWh/.test(text(c).join()))) fail(`a power map shows energy: ${text(card('device:kube06'))}`);
 for (const [id, want] of [['device:kube06', 'on'], ['device:old nas', 'off'], ['device:nas', 'warn'], ['device:ups', 'bad'], ['device:pair', 'warn'], ['pdu:gone', 'none'], ['device:attic', 'none']])
   if (statusOf(id) !== want) fail(`${id} reads ${statusOf(id)}, not ${want}`);
 
@@ -88,6 +88,8 @@ if (Math.abs(widthOf('pdu:rack-2') / widthOf('pdu:rack-1') - 294 / 134) > 0.1) f
 if (!query(cable('pdu:rack-2'), 'path', true)[1].attrs.d || query(cable('device:old nas'), 'path', true)[1].attrs.d) fail('the arrows do not show which cables carry load');
 
 // Horizontal puts what a panel feeds to its right.
+const directionRow = query(sec, '.flow-view-section', true).find(s => query(s, '.flow-view-title')?.textContent === 'Direction');
+if (!directionRow || query(directionRow, 'input', true).length !== 3) fail('Direction is not a row of its own');
 const way = (v) => { const r = query(sec, 'input', true).find(i => (i.name || i.attrs.name) === 'flow-map-direction' && (i.value || i.attrs.value) === v); r.checked = true; r.onchange(); };
 const boxOf = (id) => query(card(id), 'rect', true)[0].attrs;
 if (!(Number(boxOf('pdu:rack-2').y) > Number(boxOf('panel').y))) fail('the map does not start vertical');

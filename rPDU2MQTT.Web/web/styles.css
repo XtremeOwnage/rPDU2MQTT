@@ -1241,7 +1241,7 @@
   .flow-view-section { display:grid; grid-template-columns:90px minmax(0,1fr); gap:var(--sp-3); align-items:start; }
   .flow-view-title { font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); padding-top:6px; }
   .flow-direction, .flow-direction label { display:inline-flex; align-items:center; gap:4px; margin:0; }
-  .flow-direction { gap:var(--sp-3); }
+  .flow-direction { gap:var(--sp-3); min-height:28px; }
   .flow-view-switches, .flow-view-chips { display:flex; flex-wrap:wrap; gap:var(--sp-2) var(--sp-4); align-items:center; }
   .flow-view-chips { gap:6px; }
   /* Hide the strip's own label under the section title. */

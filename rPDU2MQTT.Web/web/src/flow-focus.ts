@@ -83,21 +83,26 @@ export function clearFocus(svg: any) {
 
 // --- Node hover card ------------------------------------------------------------------------------
 export let nodeCardEl: any = null;
+/// The element the card is shown for, and the pointer's last place over it.
+let nodeCardOver: any = null, nodeCardAt = { clientX: 0, clientY: 0 };
 
 export function showNodeCard(host: any, ev: any, rows: any[]) {
   if (!nodeCardEl) {
     nodeCardEl = el('div', { class: 'node-card' });
     document.body.appendChild(nodeCardEl);
+    document.addEventListener('mousemove', (e: any) => { if (nodeCardOver && !nodeCardOver.contains(e.target)) hideNodeCard(); });
   }
   nodeCardEl.innerHTML = '';
   rows.forEach(r => nodeCardEl.appendChild(r));
   nodeCardEl.classList.add('show');
+  nodeCardOver = ev.currentTarget || null;
   moveNodeCard(ev);
 }
 
 // Follow the pointer, but flip to the other side rather than hanging off the edge of the window.
 export function moveNodeCard(ev: any) {
   if (!nodeCardEl || !nodeCardEl.classList.contains('show')) return;
+  nodeCardAt = { clientX: ev.clientX, clientY: ev.clientY };
   const pad = 14;
   const w = nodeCardEl.offsetWidth || 260, h = nodeCardEl.offsetHeight || 120;
   const vw = window.innerWidth || 1200, vh = window.innerHeight || 800;
@@ -114,6 +119,16 @@ export function updateNodeCard(rows: any[]) {
   rows.forEach(r => nodeCardEl.appendChild(r));
 }
 
-export function hideNodeCard() { if (nodeCardEl) nodeCardEl.classList.remove('show'); }
+export function hideNodeCard() { nodeCardOver = null; if (nodeCardEl) nodeCardEl.classList.remove('show'); }
+
+/// After a redraw: show the card of what is now under the pointer, or none.
+export function recheckNodeCard(host: any) {
+  if (!nodeCardEl || !nodeCardEl.classList.contains('show')) return;
+  nodeCardOver = null;
+  const under: any = document.elementFromPoint(nodeCardAt.clientX, nodeCardAt.clientY);
+  if (under && host.contains(under))
+    for (let e = under; e && e !== host && !nodeCardOver; e = e.parentElement) e.dispatchEvent(new MouseEvent('mouseenter', nodeCardAt));
+  if (!nodeCardOver) hideNodeCard();
+}
 
 // Device templates and the panels that import them live in node-templates.ts.

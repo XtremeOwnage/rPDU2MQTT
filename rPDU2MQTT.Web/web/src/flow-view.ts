@@ -471,7 +471,7 @@ export let mapDirection = (() => {
 
 /// Map direction picker.
 export function mapDirectionRadios(onChange: () => void): HTMLElement {
-  const row = el('span', { class: 'desc flow-direction', role: 'radiogroup', 'aria-label': 'Direction' }, 'Direction');
+  const row = el('span', { class: 'desc flow-direction', role: 'radiogroup', 'aria-label': 'Direction' });
   MAP_DIRECTIONS.forEach(([id, label]) => {
     const r: any = el('input', { type: 'radio', name: 'flow-map-direction', value: id });
     r.checked = id === mapDirection;
@@ -486,10 +486,11 @@ export function mapDirectionRadios(onChange: () => void): HTMLElement {
 }
 
 /// The diagram view switches.
-export function viewSwitches(onToggle: () => void, onDirection?: () => void): HTMLElement {
+export function viewSwitches(onToggle: () => void, ribbons = true): HTMLElement {
   const row = el('div', { class: 'flow-view-switches' });
   row.append(hideEmptyToggle(onToggle), hideSmallSelect(onToggle), hideNoDataToggle(onToggle),
-             unmeasuredToggle(onToggle), animateToggle(onToggle), onDirection ? mapDirectionRadios(onDirection) : ribbonStyleSelect(onToggle));
+             unmeasuredToggle(onToggle), animateToggle(onToggle));
+  if (ribbons) row.append(ribbonStyleSelect(onToggle));
   return row;
 }
 
