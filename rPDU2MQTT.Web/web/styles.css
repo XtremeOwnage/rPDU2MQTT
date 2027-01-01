@@ -1898,6 +1898,15 @@
 .choice-boxes { display:flex; flex-wrap:wrap; gap:4px 14px; }
 .choice-search { margin-bottom:4px; }
 .choice-pick { max-width:420px; }
+.setting-page { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 400px), 1fr)); column-gap:var(--sp-4); align-items:start; }
+.setting-page > * { min-width:0; }
+.setting-page > :not(.plain-list) { grid-column:1 / -1; }
+.setting-page > .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 340px), 1fr)); align-items:start; }
+.plain-list > .desc { margin-bottom:var(--sp-2); }
+.list-row { display:flex; align-items:center; gap:var(--sp-2); max-width:480px; margin:0 0 6px; }
+.list-row > .field { flex:1; min-width:0; margin:0; }
+.list-row > .field > input, .list-row > .field > select { width:100%; max-width:none; }
+.custom-choice { display:grid; gap:6px; }
 .choice-box { display:inline-flex; align-items:center; gap:4px; }
 
 /* Diagnostics: the directories this process writes to. */

@@ -107,4 +107,22 @@ public class VisibleWhenTests
         Assert.Equal(["prometheus", "emoncms", "homeassistant"], history.Properties!.Single(p => p.Key == "ValueFallback").VisibleWhen!.Values);
         Assert.DoesNotContain(history.Properties!.Where(p => p.Key is not ("PrometheusUrl" or "ValueFallback")), p => p.VisibleWhen is not null);
     }
+
+    [Fact]
+    public void AuthenticationSettingsHaveTheirOwnPage()
+    {
+        var gui = ConfigSchema.Build().Single(n => n.Key == "Gui").Properties!;
+        Assert.Equal(["AuthType", "Username", "Password", "Oidc", "TrustedNetworks", "TrustedProxies"],
+            gui.Where(p => p.Page == "Authentication").Select(p => p.Key));
+    }
+
+    [Fact]
+    public void CurrencyOffersChoicesAndTakesAnyText()
+    {
+        var currency = ConfigSchema.Build().Single(n => n.Key == "Gui").Properties!.Single(p => p.Key == "Currency");
+        Assert.Contains("€", currency.EnumValues!);
+        Assert.Equal("€ Euro", currency.EnumLabels!["€"]);
+        Assert.True(currency.CustomValue);
+        Assert.True(currency.DynamicChoices);
+    }
 }

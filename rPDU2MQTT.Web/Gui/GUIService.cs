@@ -1061,6 +1061,9 @@ public sealed partial class GUIService : IHostedService, IAsyncDisposable
                 config.PlanStorage = reloaded.PlanStorage;
                 config.Network = reloaded.Network;
                 config.Gui.DistanceUnits = reloaded.Gui.DistanceUnits;
+                config.Gui.TemperatureUnits = reloaded.Gui.TemperatureUnits;
+                config.Gui.EnergyPrice = reloaded.Gui.EnergyPrice;
+                config.Gui.Currency = reloaded.Gui.Currency;
                 config.Gui.KioskAuth = reloaded.Gui.KioskAuth;
                 foreach (var p in (integrations?.All ?? []).OfType<Core.Integrations.IGuiPageProvider>().Where(p => p.PageSettings.Count > 0))
                     ConfigApply.CopyPluginKeys(config, reloaded, ((Core.Integrations.IIntegration)p).Id, p.PageSettings);

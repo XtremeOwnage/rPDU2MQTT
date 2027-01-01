@@ -62,6 +62,29 @@ function choicePicker(current: () => string, set: (v: string) => void): any {
   return wrap;
 }
 
+/// A dropdown whose last choice, Other, opens a text box.
+function customChoice(node: any, obj: any): any {
+  const OTHER = '__other';
+  const labels = node.enumLabels || {};
+  const known: string[] = node.enumValues || [];
+  const value = String(obj[node.key] ?? node.default ?? '');
+  const select: any = el('select', {}, ...known.map(v => el('option', { value: v, text: labels[v] ?? v, title: choiceHelp(node, v) })), el('option', { value: OTHER, text: 'Other…' }));
+  const text: any = el('input', { type: 'text', placeholder: node.default ?? '' });
+  select.value = known.includes(value) ? value : OTHER;
+  text.value = known.includes(value) ? '' : value;
+  const save = () => {
+    show(text, select.value === OTHER);
+    obj[node.key] = (select.value === OTHER ? text.value.trim() : select.value) || undefined;
+    refreshDirty();
+  };
+  select.onchange = () => { save(); if (select.value === OTHER) text.focus(); };
+  text.oninput = text.onchange = save;
+  show(text, select.value === OTHER);
+  const wrap: any = el('div', { class: 'custom-choice' }, select, text);
+  Object.defineProperty(wrap, 'value', { get: () => select.value });
+  return wrap;
+}
+
 function scalarInput(node: any, obj: any): any {
   const touched = () => refreshDirty();
   let el: any;
@@ -72,6 +95,8 @@ function scalarInput(node: any, obj: any): any {
     el = choicePicker(() => obj[node.key] == null ? '' : String(obj[node.key]),
       v => { obj[node.key] = v === '' ? undefined : v; touched(); });
     fetchChoices(node.choicesFrom).then(el.fill);
+  } else if (node.type === 'enum' && node.customValue) {
+    el = customChoice(node, obj);
   } else if (node.type === 'enum') {
     el = document.createElement('select');
     // A blank choice means unset; leave the field out.
@@ -151,8 +176,11 @@ export function renderObjectBody(properties: any[], target: any, container: any,
     container.appendChild(box);
   });
 
-  if (scalars.length) wireVisibility(scalars, target, fields);
-  complex.forEach(child => renderNode(child, target, container, path));
+  complex.forEach(child => {
+    renderNode(child, target, container, path);
+    fields.set(child.key, container.children[container.children.length - 1]);
+  });
+  wireVisibility(properties, target, fields);
 }
 
 // Shown only for given values of another setting (schema visibleWhen).
@@ -414,10 +442,25 @@ function renderList(node: any, arr: any[], path: string[]) {
   }
 
   const entries = document.createElement('div'); fs.appendChild(entries);
+  // Single values are one row each.
+  const plain = !!node.valueSchema && node.valueSchema.type !== 'object';
+  if (plain) {
+    fs.classList.add('plain-list');
+    if (node.description) fs.insertBefore(el('div', { class: 'desc', text: node.description }), entries);
+  }
   // A fixed list, titled by fixedListKey: no Add or Remove.
   const fixedKey: string | undefined = node.fixedListKey;
   const draw = (idx: number) => {
-    const wrap = document.createElement('div'); wrap.className = 'list-entry';
+    const wrap = document.createElement('div'); wrap.className = plain ? 'list-row' : 'list-entry';
+    if (plain) {
+      renderValue(node.valueSchema, arr, idx, wrap, [...path, String(idx)], true);
+      wrap.querySelector('input, select')?.setAttribute('aria-label', `${node.label} ${idx + 1}`);
+      const del = btn('Remove', 'danger');
+      del.onclick = () => { arr.splice(idx, 1); rebuild(); refreshDirty(); };
+      wrap.appendChild(del);
+      entries.appendChild(wrap);
+      return;
+    }
     if (fixedKey) {
       const head = document.createElement('div'); head.className = 'head';
       const name = document.createElement('strong');
@@ -447,7 +490,7 @@ function renderList(node: any, arr: any[], path: string[]) {
   rebuild();
   if (!fixedKey) {
     const add = btn('+ Add');
-    add.onclick = () => { arr.push(node.valueSchema.type === 'object' ? {} : ''); rebuild(); refreshDirty(); };
+    add.onclick = () => { arr.push(node.valueSchema.type === 'object' ? {} : ''); rebuild(); refreshDirty(); if (plain) entries.lastElementChild?.querySelector<HTMLElement>('input, select')?.focus(); };
     fs.appendChild(add);
   }
   return fs;
@@ -481,7 +524,7 @@ const LABEL_OVERRIDES: Record<string, string> = { Pdus: 'Vertiv rPDU', Api: 'API
 const NAV_ICONS: Record<string, string> = {
   'Vertiv rPDU': '▤', 'Overrides': '✎', 'MQTT': '⇅', 'Modbus TCP': '⧉', 'EmonCMS': '▦',
   'Home Assistant': '⌂', 'Prometheus': '◎', 'GUI': '▭', 'API': '⚙',
-  'Health': '♥', 'Logging': '☰', 'Debug': '⚑', 'Operator': '⎈',
+  'Authentication': '⚿', 'Health': '♥', 'Logging': '☰', 'Debug': '⚑', 'Operator': '⎈',
 };
 function navIcon(label: string) { return NAV_ICONS[label] || '•'; }
 
@@ -844,6 +887,19 @@ function hideWhileOff(link: any, sectionKey: string, feature: any) {
   visibilitySyncs.push(sync);
 }
 
+/// A section's settings that have their own page, listed under it.
+function renderSettingPage(page: string, props: any[], target: any, path: string[], nav: any, sections: any) {
+  const link = navLink(nav, page, navIcon(page));
+  link.classList.add('nav-child');
+  link.dataset.section = props.map(p => [...path, p.key].join('.')).join(',');
+  const sec = el('div', { class: 'section' }, el('h2', { text: page }));
+  sections.appendChild(sec);
+  const body = el('div', { class: 'setting-page' });
+  sec.appendChild(body);
+  renderObjectBody(props, target, body, path);
+  link.onclick = () => activate(link, sec);
+}
+
 // Render one config section; returns the nav link.
 function renderConfigSection(node: any, nav: any, sections: any) {
   const label = LABEL_OVERRIDES[node.key] || node.label;
@@ -882,14 +938,16 @@ function renderConfigSection(node: any, nav: any, sections: any) {
         ? ensure(ensure(state.data, 'Plugins', {}), node.key, {})
         : state.data[node.key];
       const path = node.isPlugin ? ['Plugins', node.key] : [node.key];
-      renderObjectBody(props, target, sec, path);
+      const pages = [...new Set<string>((props || []).map((p: any) => p.page).filter(Boolean))];
+      if (pages.length) link.dataset.section = node.key + '.*';
+      renderObjectBody((props || []).filter((p: any) => !p.page), target, sec, path);
+      pages.forEach(page => renderSettingPage(page, props.filter((p: any) => p.page === page), target, path, nav, sections));
     }
     else renderNode(node, state.data, sec, []);
     if (node.isPlugin) integrationActionBar(node.key).then(bar => { if (bar) sec.appendChild(bar); });
     if (node.key === 'HomeAssistant') addDiscoveryCleanup(sec);
     if (node.key === 'History') wireHistoryProvider(sec);
-    if (node.key === 'Gui') wireGuiAuth(sec);
-    else if (node.key === 'EmonCMS') wireEmonCmsTransport(sec);
+    if (node.key === 'EmonCMS') wireEmonCmsTransport(sec);
     else if (node.key === 'Api') wireApiDocs(sec);
     else if (node.key === 'Operator') { wireOperatorCheck(sec); wireOperatorSwitch(sec); }
     link.onclick = () => activate(link, sec);
@@ -1008,25 +1066,6 @@ function wireNavBadges(nav: any) {
     if (existing) existing.textContent = String(n);
     else a.appendChild(el('span', { class: 'nav-badge', text: String(n), title: n + ' unsaved change(s) on this page' }));
   }));
-}
-
-// Disable auth fields that do not apply to the AuthType.
-function wireGuiAuth(sec: any) {
-  const oidcFs = [...sec.querySelectorAll('fieldset')].find((fs: any) => fs.querySelector('legend')?.textContent === 'Oidc') as any;
-  // The only select in the Gui section outside Oidc.
-  const authSelect = [...sec.querySelectorAll('.field select')].find((s: any) => !oidcFs || !oidcFs.contains(s)) as any;
-  if (!authSelect) return;
-  // Basic-auth fields, outside Oidc.
-  const basicInputs = [...sec.querySelectorAll('.field input')].filter((i: any) => (!oidcFs || !oidcFs.contains(i)) && (i.type === 'text' || i.type === 'password'));
-  const oidcInputs = oidcFs ? [...oidcFs.querySelectorAll('input, select, textarea')] : [];
-  const setOff = (els: any[], off: boolean) => els.forEach((e: any) => { e.disabled = off; e.style.opacity = off ? '0.5' : '1'; });
-  const apply = () => {
-    const t = authSelect.value;
-    setOff(basicInputs, t !== 'Basic');
-    setOff(oidcInputs, t !== 'Oidc');
-  };
-  authSelect.addEventListener('change', apply);
-  apply();
 }
 
 // Hide EmonCMS fields that do not apply to the Transport.

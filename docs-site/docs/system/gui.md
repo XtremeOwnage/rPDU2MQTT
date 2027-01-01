@@ -13,16 +13,25 @@ GUI: **System › GUI**.
 | Field | Setting | Default | Notes |
 | --- | --- | --- | --- |
 | Port | `Gui.Port` | `8080` | Restart to apply |
-| Authentication | `Gui.AuthType` | `Basic` | `Basic`, `Oidc`, `None` |
-| Username | `Gui.Username` | | Basic |
-| Password | `Gui.Password` | | Basic. Or `RPDU2MQTT_GUI_PASSWORD` |
-| Trusted networks | `Gui.TrustedNetworks` | empty | Read-only access without signing in. Or `RPDU2MQTT_GUI_TRUSTED_NETWORKS` |
-| Trusted proxies | `Gui.TrustedProxies` | empty | Proxies whose `X-Forwarded-For` is read. Or `RPDU2MQTT_GUI_TRUSTED_PROXIES` |
 | Show Project Link | `Gui.ShowProjectLink` | on | Docs and GitHub links in the footer |
 | Distance Units | `Gui.DistanceUnits` | `auto` | `auto`, `imperial`, `metric`. Floor plans |
 | Temperature Units | `Gui.TemperatureUnits` | `auto` | `auto`, `celsius`, `fahrenheit`. Stored values stay °C |
 | Price per kWh | `Gui.EnergyPrice` | blank | Enables cost charts on Trends |
-| Currency | `Gui.Currency` | `$` | |
+| Currency | `Gui.Currency` | `$` | **Other…** takes any symbol |
+
+## Authentication
+
+GUI: **System › GUI › Authentication**.
+
+![Authentication settings page](../assets/screenshots/gui-authentication.webp)
+
+| Field | Setting | Default | Notes |
+| --- | --- | --- | --- |
+| Method | `Gui.AuthType` | `Basic` | `Basic`, `Oidc`, `None` |
+| Username | `Gui.Username` | | Basic |
+| Password | `Gui.Password` | | Basic. Or `RPDU2MQTT_GUI_PASSWORD` |
+| Trusted networks | `Gui.TrustedNetworks` | empty | Read-only access without signing in. Or `RPDU2MQTT_GUI_TRUSTED_NETWORKS` |
+| Trusted proxies | `Gui.TrustedProxies` | empty | Proxies whose `X-Forwarded-For` is read. Or `RPDU2MQTT_GUI_TRUSTED_PROXIES` |
 
 ## Basic
 
@@ -30,7 +39,7 @@ Username and password over HTTP Basic auth. Use TLS (reverse proxy) outside a tr
 
 ## OIDC
 
-Set **Authentication** to `Oidc` and fill the **OIDC** box.
+Set **Method** to `OIDC` and fill the **OIDC** box.
 
 | Field | Setting | Default |
 | --- | --- | --- |
