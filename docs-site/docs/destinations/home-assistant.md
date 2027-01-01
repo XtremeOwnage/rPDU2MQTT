@@ -26,7 +26,7 @@ GUI: **Destinations › Home Assistant**.
 
 `HomeAssistant.DiscoveryEnabled` turns discovery on or off.
 
-Devices created: the bridge, each PDU, every outlet, each OneView group, and every energy-flow tier when **Export tiers to MQTT** is on ([Flow settings](../energy-flow/flow.md#settings)). Topics: [MQTT topics](../reference/mqtt-topics.md).
+Devices created: the bridge, each PDU, every outlet, each OneView group, and every energy-flow tier when **Export tiers to MQTT** is on ([Energy Settings](../energy-flow/flow.md#energy-settings)). Topics: [MQTT topics](../reference/mqtt-topics.md).
 
 Each PDU and Kasa device carries its IP address, MAC address, firmware and hardware version.
 

@@ -84,7 +84,14 @@ export function makeEl(tag = 'div') {
       if (next && next.tag) { next.parent = p; p.children[i] = next; } else p.children.splice(i, 1);
       this.parent = null;
     },
-    insertBefore(c) { if (c && c.tag) { c.parent = this; this.children.push(c); } return c; },
+    insertBefore(c, before) {
+      if (!c || !c.tag) return c;
+      c.parent?.removeChild(c);
+      const i = before ? this.children.indexOf(before) : -1;
+      c.parent = this;
+      this.children.splice(i < 0 ? this.children.length : i, 0, c);
+      return c;
+    },
     focus() { focused = this; },
     blur() { if (focused === this) focused = null; },
     contains(n) { if (n === this) return true; for (const d of descendants(this)) if (d === n) return true; return false; },

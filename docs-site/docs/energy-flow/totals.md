@@ -19,7 +19,7 @@ title: Totals and counters
 - When a counter is silent across the day boundary for more than 15 minutes and has risen by more than 0.1 kWh when it returns, that rise is added to the lifetime total only. `energy_d` is left empty until the next day boundary.
 - Set `PeriodTimeZone` or `TZ`. Diagnostics flags an unset or unknown zone.
 
-Settings: [Flow settings](flow.md#settings).
+Settings: [Energy Settings](flow.md#energy-settings).
 
 ## Where daily totals are stored
 
